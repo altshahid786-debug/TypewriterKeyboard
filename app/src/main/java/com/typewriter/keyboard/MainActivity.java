@@ -23,7 +23,7 @@ public class MainActivity extends Activity {
     private TypewriterKeyView preview;
     private TextView statusTv;
     private EditText testBox;
-    private LinearLayout themesWrap, bsRow, togglesWrap, feelRow;
+    private LinearLayout themesWrap, bsRow, togglesWrap, feelRow, langsWrap;
 
     private int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density); }
     private float dpf(float v) { return v * getResources().getDisplayMetrics().density; }
@@ -63,7 +63,7 @@ public class MainActivity extends Activity {
         TextView t1 = new TextView(this);
         t1.setText("Typewriter Keyboard"); t1.setTextSize(18f); t1.setTypeface(Typeface.DEFAULT_BOLD); t1.setTextColor(Color.WHITE);
         TextView t2 = new TextView(this);
-        t2.setText("Vintage mechanical keys · v1.1.0"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
+        t2.setText("Universal mechanical keyboard · v1.2.0"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
         titleCol.addView(t1); titleCol.addView(t2);
 
         TextView dingBtn = new TextView(this);
@@ -211,6 +211,14 @@ public class MainActivity extends Activity {
                 preview.setLayer(preview.layer == TypewriterKeyView.KeyboardLayer.NUM
                     ? TypewriterKeyView.KeyboardLayer.SYM : TypewriterKeyView.KeyboardLayer.NUM);
             }
+            @Override public void onLanguageCycle(int delta) {
+                prefs.cycleLang(delta);
+                preview.reloadLanguage();
+                renderLanguages();
+            }
+            @Override public void onLanguagePickerTap() {
+                Toast.makeText(MainActivity.this, "Swipe Spacebar or pick a language below!", Toast.LENGTH_SHORT).show();
+            }
             @Override public void onKeyFeedback(String kind) {
                 if ("lp".equals(kind)) return;
                 if ("space".equals(kind)) sound.playSpace();
@@ -220,6 +228,22 @@ public class MainActivity extends Activity {
         };
         pCard.addView(preview);
         addCard(content, pCard, 12);
+
+        // 3b. Universal Languages Card (18 keyboard layouts + Spacebar swipe picker!)
+        LinearLayout lCard = new LinearLayout(this);
+        lCard.setOrientation(LinearLayout.VERTICAL);
+        lCard.setBackground(cardBg(Color.WHITE, 0x18000000, 1, 16));
+        lCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+        TextView lTitle = new TextView(this);
+        lTitle.setText("Universal Languages (18 Layouts)"); lTitle.setTextSize(14.5f); lTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        lTitle.setTextColor(Color.parseColor("#1C2026"));
+        TextView lSub = new TextView(this);
+        lSub.setText("Tap a language to preview it, or tap ✓/+ to toggle it on your Spacebar swipe switcher. 36 languages + Auto-Detect are available in the Translate bar.");
+        lSub.setTextSize(11.5f); lSub.setTextColor(Color.parseColor("#6B7280")); lSub.setPadding(0, dp(3), 0, dp(8));
+        langsWrap = new LinearLayout(this);
+        langsWrap.setOrientation(LinearLayout.VERTICAL);
+        lCard.addView(lTitle); lCard.addView(lSub); lCard.addView(langsWrap);
+        addCard(content, lCard, 12);
 
         // 4. Themes Card
         LinearLayout tCard = new LinearLayout(this);
@@ -296,10 +320,70 @@ public class MainActivity extends Activity {
 
     private void refreshAll() {
         preview.refreshTheme();
+        renderLanguages();
         renderThemes();
         renderBsColors();
         renderToggles();
         renderFeel();
+    }
+
+    private void renderLanguages() {
+        langsWrap.removeAllViews();
+        String active = prefs.getActiveLang();
+        java.util.List<String> enabled = prefs.getEnabledLangs();
+        for (int i = 0; i < KeyboardLayouts.ALL.size(); i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < 2 && i + c < KeyboardLayouts.ALL.size(); c++) {
+                KeyboardLayouts.Layout l = KeyboardLayouts.ALL.get(i + c);
+                boolean isAct = l.code.equals(active);
+                boolean isEn = enabled.contains(l.code);
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.HORIZONTAL); card.setGravity(Gravity.CENTER_VERTICAL);
+                card.setBackground(cardBg(
+                    Color.parseColor(isAct ? "#F0FDFA" : "#F8FAFC"),
+                    Color.parseColor(isAct ? "#0D9488" : "#E2E8F0"),
+                    dp(isAct ? 2 : 1), 11));
+                card.setPadding(dp(9), dp(8), dp(7), dp(8));
+                card.setOnClickListener(v -> {
+                    sound.playKey();
+                    prefs.setActiveLang(l.code);
+                    preview.reloadLanguage();
+                    renderLanguages();
+                });
+
+                LinearLayout info = new LinearLayout(this);
+                info.setOrientation(LinearLayout.VERTICAL);
+                TextView n1 = new TextView(this);
+                n1.setText(l.nativeName); n1.setTextSize(12.5f); n1.setTypeface(Typeface.DEFAULT_BOLD);
+                n1.setTextColor(Color.parseColor(isAct ? "#0F766E" : "#1C2026")); n1.setMaxLines(1);
+                TextView n2 = new TextView(this);
+                n2.setText(l.name + (l.isRtl ? " · RTL" : "")); n2.setTextSize(10.5f);
+                n2.setTextColor(Color.parseColor("#6B7280")); n2.setMaxLines(1);
+                info.addView(n1); info.addView(n2);
+
+                TextView chip = new TextView(this);
+                chip.setText(isEn ? "✓" : "+"); chip.setTextSize(12.5f); chip.setTypeface(Typeface.DEFAULT_BOLD);
+                chip.setGravity(Gravity.CENTER);
+                chip.setTextColor(isEn ? Color.WHITE : Color.parseColor("#64748B"));
+                chip.setBackground(cardBg(Color.parseColor(isEn ? "#0D9488" : "#E2E8F0"), 0, 0, 12));
+                chip.setOnClickListener(v -> {
+                    prefs.toggleEnabledLang(l.code);
+                    preview.refreshTheme();
+                    renderLanguages();
+                });
+
+                card.addView(info, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                card.addView(chip, new LinearLayout.LayoutParams(dp(24), dp(24)));
+
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                if (c == 0) cLp.setMarginEnd(dp(4)); else cLp.setMarginStart(dp(4));
+                row.addView(card, cLp);
+            }
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rLp.bottomMargin = dp(6);
+            langsWrap.addView(row, rLp);
+        }
     }
 
     private void renderThemes() {

@@ -32,6 +32,7 @@ public class TypewriterInputMethodService extends InputMethodService {
     private KeyboardDrawers.EmojiDrawerView emojiDrawer;
     private KeyboardDrawers.ThemesDrawerView themesDrawer;
     private KeyboardDrawers.GhostDrawerView ghostDrawer;
+    private KeyboardDrawers.LanguageDrawerView languageDrawer;
 
     private String activeDrawer = "keys";
     private boolean translateOpen = false;
@@ -238,6 +239,14 @@ public class TypewriterInputMethodService extends InputMethodService {
                 keyView.setLayer(keyView.layer == TypewriterKeyView.KeyboardLayer.NUM
                     ? TypewriterKeyView.KeyboardLayer.SYM : TypewriterKeyView.KeyboardLayer.NUM);
             }
+            @Override public void onLanguageCycle(int delta) {
+                prefs.cycleLang(delta);
+                keyView.reloadLanguage();
+                updateSuggestions();
+            }
+            @Override public void onLanguagePickerTap() {
+                showDrawer("languages");
+            }
             @Override public void onKeyFeedback(String kind) { playFeedback(kind); }
         };
 
@@ -286,6 +295,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         emojiDrawer.setVisibility(View.GONE);
 
         themesDrawer = new KeyboardDrawers.ThemesDrawerView(this, prefs, this::applyAllThemes, () -> showDrawer("keys"));
+        themesDrawer.onOpenLanguages = () -> showDrawer("languages");
         themesDrawer.setVisibility(View.GONE);
 
         ghostDrawer = new KeyboardDrawers.GhostDrawerView(
@@ -305,12 +315,25 @@ public class TypewriterInputMethodService extends InputMethodService {
         );
         ghostDrawer.setVisibility(View.GONE);
 
+        languageDrawer = new KeyboardDrawers.LanguageDrawerView(
+            this, prefs,
+            () -> {
+                playFeedback("key");
+                keyView.reloadLanguage();
+                updateSuggestions();
+                showDrawer("keys");
+            },
+            () -> showDrawer("keys")
+        );
+        languageDrawer.setVisibility(View.GONE);
+
         FrameLayout frame = new FrameLayout(this);
         frame.addView(keyView);
         frame.addView(clipboardDrawer);
         frame.addView(emojiDrawer);
         frame.addView(themesDrawer);
         frame.addView(ghostDrawer);
+        frame.addView(languageDrawer);
 
         root.addView(translateBar);
         root.addView(toolbar);
@@ -457,10 +480,12 @@ public class TypewriterInputMethodService extends InputMethodService {
         emojiDrawer.setVisibility("emoji".equals(name) ? View.VISIBLE : View.GONE);
         themesDrawer.setVisibility("themes".equals(name) ? View.VISIBLE : View.GONE);
         ghostDrawer.setVisibility("ghost".equals(name) ? View.VISIBLE : View.GONE);
+        languageDrawer.setVisibility("languages".equals(name) ? View.VISIBLE : View.GONE);
         if ("clipboard".equals(name)) clipboardDrawer.refresh();
         else if ("emoji".equals(name)) emojiDrawer.refresh();
         else if ("themes".equals(name)) themesDrawer.refresh();
         else if ("ghost".equals(name)) ghostDrawer.refresh();
+        else if ("languages".equals(name)) languageDrawer.refresh();
         else keyView.refreshTheme();
     }
 
@@ -472,9 +497,14 @@ public class TypewriterInputMethodService extends InputMethodService {
         emojiDrawer.refresh();
         themesDrawer.refresh();
         ghostDrawer.refresh();
+        languageDrawer.refresh();
     }
 
     private void autoUpdateShift() {
+        if (!keyView.getActiveLayout().isCased) {
+            if (keyView.shiftState != TypewriterKeyView.ShiftState.OFF) keyView.setShiftState(TypewriterKeyView.ShiftState.OFF);
+            return;
+        }
         if (keyView.shiftState == TypewriterKeyView.ShiftState.LOCK) return;
         String before = currentTextForLookup(4);
         keyView.setShiftState((before.isEmpty() || SENTENCE_END.matcher(before).find())
@@ -483,7 +513,7 @@ public class TypewriterInputMethodService extends InputMethodService {
 
     private void updateSuggestions() {
         String before = currentTextForLookup(80);
-        lastResult = PredictionEngine.analyze(before);
+        lastResult = PredictionEngine.analyze(before, prefs.getActiveLang());
         boolean highlight = prefs.isAutoCorrectEnabled() && lastResult.autoCorrectTarget != null;
         toolbar.setSuggestions(lastResult.suggestions, highlight, lastResult.primaryIndex);
     }

@@ -6,14 +6,15 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/**
+ * Universal Translator Engine supporting 36+ world languages + Auto-Detect!
+ * Works offline by default using curated multi-language phrases & glossary;
+ * when Online mode is toggled ON, translates full sentences across all 36 languages.
+ */
 public class TranslatorEngine {
     public static class LangItem {
         public final String code, label;
@@ -27,27 +28,61 @@ public class TranslatorEngine {
         void onResult(String translated, boolean usedOnline);
     }
 
+    public static final List<LangItem> SOURCE_LANGUAGES = new ArrayList<>();
     public static final List<LangItem> LANGUAGES = Arrays.asList(
+        // Global & South Asian
         new LangItem("en", "English", false),
         new LangItem("hi", "Hindi (हिन्दी)", false),
         new LangItem("ur", "Urdu (اردو)", true),
-        new LangItem("es", "Spanish", false),
-        new LangItem("fr", "French", false),
-        new LangItem("de", "German", false),
+        new LangItem("bn", "Bengali (বাংলা)", false),
+        new LangItem("mr", "Marathi (मराठी)", false),
+        new LangItem("ta", "Tamil (தமிழ்)", false),
+        new LangItem("te", "Telugu (తెలుగు)", false),
+        new LangItem("gu", "Gujarati (ગુજરાતી)", false),
+        new LangItem("pa", "Punjabi (ਪੰਜਾਬੀ)", false),
+        new LangItem("ml", "Malayalam (മലയാളം)", false),
+        new LangItem("kn", "Kannada (ಕನ್ನಡ)", false),
+        new LangItem("ne", "Nepali (नेपाली)", false),
+        // Europe & Americas
+        new LangItem("es", "Spanish (Español)", false),
+        new LangItem("fr", "French (Français)", false),
+        new LangItem("de", "German (Deutsch)", false),
+        new LangItem("pt", "Portuguese (Português)", false),
+        new LangItem("it", "Italian (Italiano)", false),
+        new LangItem("nl", "Dutch (Nederlands)", false),
+        new LangItem("pl", "Polish (Polski)", false),
+        new LangItem("ru", "Russian (Русский)", false),
+        new LangItem("uk", "Ukrainian (Українська)", false),
+        new LangItem("tr", "Turkish (Türkçe)", false),
+        new LangItem("el", "Greek (Ελληνικά)", false),
+        new LangItem("sv", "Swedish (Svenska)", false),
+        // Middle East
         new LangItem("ar", "Arabic (العربية)", true),
+        new LangItem("fa", "Persian (فارسی)", true),
+        new LangItem("he", "Hebrew (עברית)", true),
+        // East & Southeast Asia
+        new LangItem("zh-CN", "Chinese (简体中文)", false),
+        new LangItem("zh-TW", "Chinese (繁體中文)", false),
         new LangItem("ja", "Japanese (日本語)", false),
         new LangItem("ko", "Korean (한국어)", false),
-        new LangItem("pt", "Portuguese", false),
-        new LangItem("it", "Italian", false),
-        new LangItem("ru", "Russian", false),
-        new LangItem("zh", "Chinese (中文)", false)
+        new LangItem("id", "Indonesian (Indonesia)", false),
+        new LangItem("ms", "Malay (Melayu)", false),
+        new LangItem("th", "Thai (ไทย)", false),
+        new LangItem("vi", "Vietnamese (Tiếng Việt)", false),
+        new LangItem("tl", "Filipino (Tagalog)", false)
     );
+
+    static {
+        SOURCE_LANGUAGES.add(new LangItem("auto", "Auto-Detect", false));
+        SOURCE_LANGUAGES.addAll(LANGUAGES);
+    }
 
     public static final List<String> QUICK_PHRASES = Arrays.asList(
         "Hello, how are you?",
         "Thank you so much",
         "I am on my way",
         "Good morning",
+        "Good night",
         "I love this keyboard",
         "See you tomorrow",
         "Happy birthday"
@@ -63,68 +98,112 @@ public class TranslatorEngine {
     }
 
     static {
-        PHRASES.add(row("en","hello, how are you?","hi","नमस्ते, आप कैसे हैं?","ur","سلام، آپ کیسے ہیں؟","es","hola, ¿cómo estás?","fr","bonjour, comment vas-tu ?","de","hallo, wie geht es dir?","ar","مرحباً، كيف حالك؟","ja","こんにちは、お元気ですか？","ko","안녕하세요, 잘 지내세요?","pt","olá, como você está?","it","ciao, come stai?","ru","привет, как дела?","zh","你好，你好吗？"));
-        PHRASES.add(row("en","thank you so much","hi","आपका बहुत-बहुत धन्यवाद","ur","آپ کا بہت شکریہ","es","muchas gracias","fr","merci beaucoup","de","vielen dank","ar","شكراً جزيلاً","ja","本当にありがとう","ko","정말 감사합니다","pt","muito obrigado","it","grazie mille","ru","большое спасибо","zh","非常感谢"));
-        PHRASES.add(row("en","i am on my way","hi","मैं रास्ते में हूँ","ur","میں راستے میں ہوں","es","estoy en camino","fr","je suis en route","de","ich bin unterwegs","ar","أنا في طريقي","ja","今向かっています","ko","지금 가고 있어요","pt","estou a caminho","it","sono per strada","ru","я уже в пути","zh","我在路上了"));
-        PHRASES.add(row("en","good morning","hi","सुप्रभात","ur","صبح بخیر","es","buenos días","fr","bonjour","de","guten morgen","ar","صباح الخير","ja","おはようございます","ko","좋은 아침이에요","pt","bom dia","it","buongiorno","ru","доброе утро","zh","早上好"));
-        PHRASES.add(row("en","good night","hi","शुभ रात्रि","ur","شب بخیر","es","buenas noches","fr","bonne nuit","de","gute nacht","ar","تصبح على خير","ja","おやすみなさい","ko","안녕히 주무세요","pt","boa noite","it","buonanotte","ru","спокойной ночи","zh","晚安"));
-        PHRASES.add(row("en","see you tomorrow","hi","कल मिलते हैं","ur","کل ملتے ہیں","es","hasta mañana","fr","à demain","de","bis morgen","ar","أراك غداً","ja","また明日","ko","내일 봐요","pt","até amanhã","it","a domani","ru","увидимся завтра","zh","明天见"));
-        PHRASES.add(row("en","i love you","hi","मैं तुमसे प्यार करता हूँ","ur","مجھے تم سے محبت ہے","es","te quiero","fr","je t'aime","de","ich liebe dich","ar","أحبك","ja","愛しています","ko","사랑해요","pt","eu te amo","it","ti amo","ru","я тебя люблю","zh","我爱你"));
-        PHRASES.add(row("en","where are you","hi","आप कहाँ हैं?","ur","آپ کہاں ہیں؟","es","¿dónde estás?","fr","où es-tu ?","de","wo bist du?","ar","أين أنت؟","ja","どこにいますか？","ko","어디에 있어요?","pt","onde você está?","it","dove sei?","ru","где ты?","zh","你在哪里？"));
-        PHRASES.add(row("en","i am sorry","hi","मुझे माफ़ कीजिए","ur","مجھے معاف کر دیں","es","lo siento","fr","je suis désolé","de","es tut mir leid","ar","أنا آسف","ja","ごめんなさい","ko","죄송합니다","pt","desculpe","it","mi dispiace","ru","извини","zh","对不起"));
-        PHRASES.add(row("en","i love this keyboard","hi","मुझे यह कीबोर्ड बहुत पसंद है","ur","مجھے یہ کی بورڈ بہت پسند ہے","es","me encanta este teclado","fr","j'adore ce clavier","de","ich liebe diese tastatur","ar","أحب لوحة المفاتيح هذه","ja","このキーボードが大好き","ko","이 키보드 너무 좋아요","pt","eu amo esse teclado","it","adoro questa tastiera","ru","мне нравится эта клавиатура","zh","我喜欢这个键盘"));
-        PHRASES.add(row("en","happy birthday","hi","जन्मदिन की शुभकामनाएँ","ur","سالگرہ مبارک","es","feliz cumpleaños","fr","joyeux anniversaire","de","alles gute zum geburtstag","ar","عيد ميلاد سعيد","ja","お誕生日おめでとう","ko","생일 축하해요","pt","feliz aniversário","it","buon compleanno","ru","с днём рождения","zh","生日快乐"));
-        PHRASES.add(row("en","call me later","hi","मुझे बाद में कॉल करना","ur","مجھے بعد میں کال کریں","es","llámame más tarde","fr","appelle-moi plus tard","de","ruf mich später an","ar","اتصل بي لاحقاً","ja","後で電話して","ko","나중에 전화해줘","pt","me liga mais tarde","it","chiamami più tardi","ru","позвони мне позже","zh","晚点给我打电话"));
+        PHRASES.add(row(
+            "en","hello, how are you?","hi","नमस्ते, आप कैसे हैं?","ur","سلام، آپ کیسے ہیں؟","bn","হ্যালো, আপনি কেমন আছেন?",
+            "mr","नमस्कार, तुम्ही कसे आहात?","ta","வணக்கம், நீங்கள் எப்படி இருக்கிறீர்கள்?","te","నమస్కారం, మీరు ఎలా ఉన్నారు?",
+            "gu","નમસ્તે, તમે કેમ છો?","pa","ਸਤ ਸ੍ਰੀ ਅਕਾਲ, ਤੁਸੀਂ ਕਿਵੇਂ ਹੋ?","es","hola, ¿cómo estás?",
+            "fr","bonjour, comment vas-tu ?","de","hallo, wie geht es dir?","pt","olá, como você está?",
+            "it","ciao, come stai?","tr","merhaba, nasılsın?","id","halo, apa kabar?","ru","привет, как дела?",
+            "ar","مرحباً، كيف حالك؟","fa","سلام، حالت چطور است؟","ja","こんにちは、お元気ですか？",
+            "ko","안녕하세요, 잘 지내세요?","zh-CN","你好，你好吗？","zh-TW","你好，你好嗎？","vi","xin chào, bạn khỏe không?"));
+        PHRASES.add(row(
+            "en","thank you so much","hi","आपका बहुत-बहुत धन्यवाद","ur","آپ کا بہت شکریہ","bn","অনেক ধন্যবাদ",
+            "mr","खूप खूप धन्यवाद","ta","மிக்க நன்றி","te","చాలా ధన్యవాదాలు","gu","ખૂબ ખૂબ આભાર","pa","ਬਹੁਤ ਧੰਨਵਾਦ",
+            "es","muchas gracias","fr","merci beaucoup","de","vielen dank","pt","muito obrigado","it","grazie mille",
+            "tr","çok teşekkür ederim","id","terima kasih banyak","ru","большое спасибо","ar","شكراً جزيلاً",
+            "fa","خیلی ممنون","ja","本当にありがとう","ko","정말 감사합니다","zh-CN","非常感谢","zh-TW","非常感謝","vi","cảm ơn rất nhiều"));
+        PHRASES.add(row(
+            "en","i am on my way","hi","मैं रास्ते में हूँ","ur","میں راستے میں ہوں","bn","আমি আসছি",
+            "mr","मी येत आहे","ta","நான் வந்து கொண்டிருக்கிறேன்","te","నేను వస్తున్నాను","gu","હું રસ્તામાં છું","pa","ਮੈਂ ਰਾਹ ਵਿੱਚ ਹਾਂ",
+            "es","estoy en camino","fr","je suis en route","de","ich bin unterwegs","pt","estou a caminho","it","sono per strada",
+            "tr","yoldayım","id","saya sedang di jalan","ru","я уже в пути","ar","أنا في طريقي","fa","در راهم",
+            "ja","今向かっています","ko","지금 가고 있어요","zh-CN","我在路上了","zh-TW","我在路上了","vi","tôi đang trên đường"));
+        PHRASES.add(row(
+            "en","good morning","hi","सुप्रभात","ur","صبح بخیر","bn","সুপ্রভাত","mr","सुप्रभात","ta","காலை வணக்கம்",
+            "te","శుభోదయం","gu","સુપ્રભાત","pa","ਸ਼ੁਭ ਸਵੇਰ","es","buenos días","fr","bonjour","de","guten morgen",
+            "pt","bom dia","it","buongiorno","tr","günaydın","id","selamat pagi","ru","доброе утро","ar","صباح الخير",
+            "fa","صبح بخیر","ja","おはようございます","ko","좋은 아침이에요","zh-CN","早上好","zh-TW","早安","vi","chào buổi sáng"));
+        PHRASES.add(row(
+            "en","good night","hi","शुभ रात्रि","ur","شب بخیر","bn","শুভ রাত্রি","mr","शुभ रात्री","ta","இனிய இரவு",
+            "te","శుభ రాత్రి","gu","શુભ રાત્રી","pa","ਸ਼ੁਭ ਰਾਤ","es","buenas noches","fr","bonne nuit","de","gute nacht",
+            "pt","boa noite","it","buonanotte","tr","iyi geceler","id","selamat malam","ru","спокойной ночи","ar","تصبح على خير",
+            "fa","شب بخیر","ja","おやすみなさい","ko","안녕히 주무세요","zh-CN","晚安","zh-TW","晚安","vi","chúc ngủ ngon"));
+        PHRASES.add(row(
+            "en","see you tomorrow","hi","कल मिलते हैं","ur","کل ملتے ہیں","bn","কাল দেখা হবে","mr","उद्या भेटू","ta","நாளை சந்திப்போம்",
+            "te","రేపు కలుద్దాం","gu","કાલે મળીએ","pa","ਕੱਲ੍ਹ ਮਿਲਦੇ ਹਾਂ","es","hasta mañana","fr","à demain","de","bis morgen",
+            "pt","até amanhã","it","a domani","tr","yarın görüşürüz","id","sampai jumpa besok","ru","увидимся завтра","ar","أراك غداً",
+            "fa","فردا می‌بینمت","ja","また明日","ko","내일 봐요","zh-CN","明天见","zh-TW","明天見","vi","hẹn gặp lại ngày mai"));
+        PHRASES.add(row(
+            "en","i love you","hi","मैं तुमसे प्यार करता हूँ","ur","مجھے تم سے محبت ہے","bn","আমি তোমায় ভালোবাসি",
+            "mr","माझं तुझ्यावर प्रेम आहे","ta","நான் உன்னை காதலிக்கிறேன்","te","నేను నిన్ను ప్రేమిస్తున్నాను",
+            "es","te quiero","fr","je t'aime","de","ich liebe dich","pt","eu te amo","it","ti amo","tr","seni seviyorum",
+            "id","aku cinta kamu","ru","я тебя люблю","ar","أحبك","fa","دوستت دارم","ja","愛しています","ko","사랑해요","zh-CN","我爱你","zh-TW","我愛你"));
+        PHRASES.add(row(
+            "en","i love this keyboard","hi","मुझे यह कीबोर्ड बहुत पसंद है","ur","مجھے یہ کی بورڈ بہت پسند ہے","bn","আমার এই কীবোর্ডটি খুব পছন্দ",
+            "mr","मला हा कीबोर्ड खूप आवडला","ta","எனக்கு இந்த விசைப்பலகை மிகவும் பிடிக்கும்","es","me encanta este teclado",
+            "fr","j'adore ce clavier","de","ich liebe diese tastatur","pt","eu amo esse teclado","it","adoro questa tastiera",
+            "tr","bu klavyeyi çok seviyorum","id","saya suka keyboard ini","ru","мне нравится эта клавиатура",
+            "ar","أحب لوحة المفاتيح هذه","ja","このキーボードが大好き","ko","이 키보드 너무 좋아요","zh-CN","我喜欢这个键盘"));
+        PHRASES.add(row(
+            "en","happy birthday","hi","जन्मदिन की शुभकामनाएँ","ur","سالگرہ مبارک","bn","শুভ জন্মদিন","mr","वाढदिवसाच्या शुभेच्छा",
+            "ta","பிறந்தநாள் வாழ்த்துக்கள்","te","పుట్టినరోజు శుభాకాంక్షలు","es","feliz cumpleaños","fr","joyeux anniversaire",
+            "de","alles gute zum geburtstag","pt","feliz aniversário","it","buon compleanno","tr","doğum günün kutlu olsun",
+            "id","selamat ulang tahun","ru","с днём рождения","ar","عيد ميلاد سعيد","ja","お誕生日おめでとう","ko","생일 축하해요","zh-CN","生日快乐"));
 
-        WORDS.put("hello", row("hi","नमस्ते","ur","سلام","es","hola","fr","bonjour","de","hallo","ar","مرحباً","ja","こんにちは","ko","안녕하세요","pt","olá","it","ciao","ru","привет","zh","你好"));
-        WORDS.put("hi", row("hi","नमस्ते","ur","سلام","es","hola","fr","salut","de","hi","ar","أهلاً","ja","やあ","ko","안녕","pt","oi","it","ciao","ru","привет","zh","嗨"));
-        WORDS.put("bye", row("hi","अलविदा","ur","خدا حافظ","es","adiós","fr","au revoir","de","tschüss","ar","وداعاً","ja","じゃあね","ko","잘 가","pt","tchau","it","ciao","ru","пока","zh","再见"));
-        WORDS.put("yes", row("hi","हाँ","ur","جی ہاں","es","sí","fr","oui","de","ja","ar","نعم","ja","はい","ko","네","pt","sim","it","sì","ru","да","zh","是"));
-        WORDS.put("no", row("hi","नहीं","ur","نہیں","es","no","fr","non","de","nein","ar","لا","ja","いいえ","ko","아니요","pt","não","it","no","ru","нет","zh","不"));
-        WORDS.put("thanks", row("hi","धन्यवाद","ur","شکریہ","es","gracias","fr","merci","de","danke","ar","شكراً","ja","ありがとう","ko","고마워요","pt","obrigado","it","grazie","ru","спасибо","zh","谢谢"));
-        WORDS.put("love", row("hi","प्यार","ur","محبت","es","amor","fr","amour","de","liebe","ar","حب","ja","愛","ko","사랑","pt","amor","it","amore","ru","любовь","zh","爱"));
-        WORDS.put("friend", row("hi","दोस्त","ur","دوست","es","amigo","fr","ami","de","freund","ar","صديق","ja","友達","ko","친구","pt","amigo","it","amico","ru","друг","zh","朋友"));
-        WORDS.put("good", row("hi","अच्छा","ur","اچھا","es","bueno","fr","bon","de","gut","ar","جيد","ja","良い","ko","좋은","pt","bom","it","buono","ru","хорошо","zh","好"));
-        WORDS.put("happy", row("hi","खुश","ur","خوش","es","feliz","fr","heureux","de","glücklich","ar","سعيد","ja","嬉しい","ko","행복해","pt","feliz","it","felice","ru","счастлив","zh","开心"));
-        WORDS.put("keyboard", row("hi","कीबोर्ड","ur","کی بورڈ","es","teclado","fr","clavier","de","tastatur","ar","لوحة المفاتيح","ja","キーボード","ko","키보드","pt","teclado","it","tastiera","ru","клавиатура","zh","键盘"));
-        WORDS.put("typewriter", row("hi","टाइपराइटर","ur","ٹائپ رائٹر","es","máquina de escribir","fr","machine à écrire","de","schreibmaschine","ar","آلة كاتبة","ja","タイプライター","ko","타자기","pt","máquina de escrever","it","macchina da scrivere","ru","пишущая машинка","zh","打字机"));
-        WORDS.put("beautiful", row("hi","सुंदर","ur","خوبصورت","es","hermoso","fr","beau","de","schön","ar","جميل","ja","美しい","ko","아름다워","pt","bonito","it","bello","ru","красивый","zh","美丽"));
-        WORDS.put("water", row("hi","पानी","ur","پانی","es","agua","fr","eau","de","wasser","ar","ماء","ja","水","ko","물","pt","água","it","acqua","ru","вода","zh","水"));
-        WORDS.put("coffee", row("hi","कॉफ़ी","ur","کافی","es","café","fr","café","de","kaffee","ar","قهوة","ja","コーヒー","ko","커피","pt","café","it","caffè","ru","кофе","zh","咖啡"));
-        WORDS.put("home", row("hi","घर","ur","گھر","es","casa","fr","maison","de","zuhause","ar","بيت","ja","家","ko","집","pt","casa","it","casa","ru","дом","zh","家"));
-        WORDS.put("today", row("hi","आज","ur","آج","es","hoy","fr","aujourd'hui","de","heute","ar","اليوم","ja","今日","ko","오늘","pt","hoje","it","oggi","ru","сегодня","zh","今天"));
-        WORDS.put("tomorrow", row("hi","कल","ur","کل","es","mañana","fr","demain","de","morgen","ar","غداً","ja","明日","ko","내일","pt","amanhã","it","domani","ru","завтра","zh","明天"));
-        WORDS.put("please", row("hi","कृपया","ur","براہ کرم","es","por favor","fr","s'il vous plaît","de","bitte","ar","من فضلك","ja","お願いします","ko","부탁해요","pt","por favor","it","per favore","ru","пожалуйста","zh","请"));
-        WORDS.put("sorry", row("hi","माफ़ी","ur","معذرت","es","perdón","fr","désolé","de","entschuldigung","ar","آسف","ja","ごめん","ko","미안해","pt","desculpe","it","scusa","ru","прости","zh","抱歉"));
+        WORDS.put("hello", row("hi","नमस्ते","ur","سلام","bn","নমস্কার","mr","नमस्कार","ta","வணக்கம்","te","నమస్కారం","gu","નમસ્તે","pa","ਸਤ ਸ੍ਰੀ ਅਕਾਲ","es","hola","fr","bonjour","de","hallo","pt","olá","it","ciao","tr","merhaba","id","halo","ru","привет","ar","مرحباً","fa","سلام","ja","こんにちは","ko","안녕하세요","zh-CN","你好"));
+        WORDS.put("yes", row("hi","हाँ","ur","جی ہاں","bn","হ্যাঁ","mr","हो","ta","ஆம்","te","అవును","gu","હા","pa","ਹਾਂ","es","sí","fr","oui","de","ja","pt","sim","it","sì","tr","evet","id","ya","ru","да","ar","نعم","fa","بله","ja","はい","ko","네","zh-CN","是"));
+        WORDS.put("no", row("hi","नहीं","ur","نہیں","bn","না","mr","नाही","ta","இல்லை","te","కాదు","gu","ના","pa","ਨਹੀਂ","es","no","fr","non","de","nein","pt","não","it","no","tr","hayır","id","tidak","ru","нет","ar","لا","fa","نه","ja","いいえ","ko","아니요","zh-CN","不"));
+        WORDS.put("thanks", row("hi","धन्यवाद","ur","شکریہ","bn","ধন্যবাদ","mr","धन्यवाद","ta","நன்றி","te","ధన్యవాదాలు","gu","આભાર","pa","ਧੰਨਵਾਦ","es","gracias","fr","merci","de","danke","pt","obrigado","it","grazie","tr","teşekkürler","id","terima kasih","ru","спасибо","ar","شكراً","fa","ممنون","ja","ありがとう","ko","고마워요","zh-CN","谢谢"));
+        WORDS.put("love", row("hi","प्यार","ur","محبت","bn","ভালোবাসা","mr","प्रेम","ta","அன்பு","te","ప్రేమ","es","amor","fr","amour","de","liebe","pt","amor","it","amore","tr","aşk","id","cinta","ru","любовь","ar","حب","fa","عشق","ja","愛","ko","사랑","zh-CN","爱"));
+        WORDS.put("friend", row("hi","दोस्त","ur","دوست","bn","বন্ধু","mr","मित्र","ta","நண்பன்","te","మిత్రుడు","es","amigo","fr","ami","de","freund","pt","amigo","it","amico","tr","arkadaş","id","teman","ru","друг","ar","صديق","fa","دوست","ja","友達","ko","친구","zh-CN","朋友"));
+        WORDS.put("good", row("hi","अच्छा","ur","اچھا","bn","ভালো","mr","छान","ta","நல்ல","te","మంచి","es","bueno","fr","bon","de","gut","pt","bom","it","buono","tr","iyi","id","baik","ru","хорошо","ar","جيد","fa","خوب","ja","良い","ko","좋은","zh-CN","好"));
+        WORDS.put("happy", row("hi","खुश","ur","خوش","bn","খুশি","mr","आनंदी","ta","மகிழ்ச்சி","te","సంతోషం","es","feliz","fr","heureux","de","glücklich","pt","feliz","it","felice","tr","mutlu","id","senang","ru","счастлив","ar","سعيد","fa","خوشحال","ja","嬉しい","ko","행복해","zh-CN","开心"));
+        WORDS.put("keyboard", row("hi","कीबोर्ड","ur","کی بورڈ","bn","কীবোর্ড","es","teclado","fr","clavier","de","tastatur","pt","teclado","it","tastiera","tr","klavye","id","papan ketik","ru","клавиатура","ar","لوحة المفاتيح","ja","キーボード","ko","키보드","zh-CN","键盘"));
+        WORDS.put("please", row("hi","कृपया","ur","براہ کرم","bn","দয়া করে","mr","कृपया","ta","தயவுசெய்து","es","por favor","fr","s'il vous plaît","de","bitte","pt","por favor","it","per favore","tr","lütfen","id","tolong","ru","пожалуйста","ar","من فضلك","fa","لطفاً","ja","お願いします","ko","부탁해요","zh-CN","请"));
+        WORDS.put("sorry", row("hi","माफ़ी","ur","معذرت","bn","দুঃখিত","mr","माफ करा","ta","மன்னிக்கவும்","es","perdón","fr","désolé","de","entschuldigung","pt","desculpe","it","scusa","tr","özür dilerim","id","maaf","ru","прости","ar","آسف","fa","ببخشید","ja","ごめん","ko","미안해","zh-CN","抱歉"));
+        WORDS.put("home", row("hi","घर","ur","گھر","bn","বাড়ি","mr","घर","ta","வீடு","te","ఇల్లు","es","casa","fr","maison","de","zuhause","pt","casa","it","casa","tr","ev","id","rumah","ru","дом","ar","بيت","fa","خانه","ja","家","ko","집","zh-CN","家"));
+        WORDS.put("water", row("hi","पानी","ur","پانی","bn","জল","mr","पाणी","ta","தண்ணீர்","te","నీళ్ళు","es","agua","fr","eau","de","wasser","pt","água","it","acqua","tr","su","id","air","ru","вода","ar","ماء","fa","آب","ja","水","ko","물","zh-CN","水"));
+        WORDS.put("today", row("hi","आज","ur","آج","bn","আজ","mr","आज","ta","இன்று","te","ఈరోజు","es","hoy","fr","aujourd'hui","de","heute","pt","hoje","it","oggi","tr","bugün","id","hari ini","ru","сегодня","ar","اليوم","fa","امروز","ja","今日","ko","오늘","zh-CN","今天"));
+        WORDS.put("tomorrow", row("hi","कल","ur","کل","bn","আগামীকাল","mr","उद्या","ta","நாளை","te","రేపు","es","mañana","fr","demain","de","morgen","pt","amanhã","it","domani","tr","yarın","id","besok","ru","завтра","ar","غداً","fa","فردا","ja","明日","ko","내일","zh-CN","明天"));
     }
 
     public static String translateOffline(String raw, String from, String to) {
         String text = raw == null ? "" : raw.trim();
         if (text.isEmpty() || from.equals(to)) return text;
-        String norm = text.toLowerCase().replaceAll("[¿¡!?.,]", "").replaceAll("\\s+", " ").trim();
+        String srcCode = "auto".equals(from) ? "en" : from;
+        String norm = text.toLowerCase().replaceAll("[¿¡!?.,।۔]", "").replaceAll("\\s+", " ").trim();
 
         for (Map<String, String> p : PHRASES) {
-            String src = p.get(from);
-            if (src != null) {
-                String sn = src.toLowerCase().replaceAll("[¿¡!?.,]", "").replaceAll("\\s+", " ").trim();
-                if (sn.equals(norm) && p.get(to) != null) return p.get(to);
+            // If auto, search all languages in phrase entry!
+            if ("auto".equals(from)) {
+                for (String v : p.values()) {
+                    if (v != null && v.toLowerCase().replaceAll("[¿¡!?.,।۔]", "").replaceAll("\\s+", " ").trim().equals(norm)) {
+                        if (p.get(to) != null) return p.get(to);
+                    }
+                }
+            } else {
+                String src = p.get(srcCode);
+                if (src != null) {
+                    String sn = src.toLowerCase().replaceAll("[¿¡!?.,।۔]", "").replaceAll("\\s+", " ").trim();
+                    if (sn.equals(norm) && p.get(to) != null) return p.get(to);
+                }
             }
         }
 
-        Matcher m = Pattern.compile("(\\s+|[.,!?]+|[^\\s.,!?]+)").matcher(text);
+        Matcher m = Pattern.compile("(\\s+|[.,!?।۔]+|[^\\s.,!?।۔]+)").matcher(text);
         StringBuilder sb = new StringBuilder();
         boolean replaced = false;
         while (m.find()) {
             String tok = m.group();
             String low = tok.toLowerCase();
-            if ("en".equals(from)) {
+            if ("en".equals(srcCode)) {
                 Map<String, String> wm = WORDS.get(low);
                 if (wm != null && wm.get(to) != null) { sb.append(wm.get(to)); replaced = true; }
                 else sb.append(tok);
             } else {
                 String found = null;
                 for (Map.Entry<String, Map<String, String>> e : WORDS.entrySet()) {
-                    String s = e.getValue().get(from);
+                    String s = e.getValue().get(srcCode);
                     if (s != null && s.toLowerCase().equals(low)) {
                         found = "en".equals(to) ? e.getKey() : e.getValue().get(to);
                         break;
@@ -153,10 +232,10 @@ public class TranslatorEngine {
                 String q = URLEncoder.encode(text, "UTF-8");
                 String url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" + from + "&tl=" + to + "&dt=t&q=" + q;
                 conn = (HttpURLConnection) new URL(url).openConnection();
-                conn.setConnectTimeout(4000);
-                conn.setReadTimeout(4500);
+                conn.setConnectTimeout(4500);
+                conn.setReadTimeout(5000);
                 conn.setRequestMethod("GET");
-                conn.setRequestProperty("User-Agent", "TypewriterKeyboard/1.0");
+                conn.setRequestProperty("User-Agent", "TypewriterKeyboard/1.2");
                 if (conn.getResponseCode() == 200) {
                     StringBuilder body = new StringBuilder();
                     try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"))) {
@@ -185,5 +264,10 @@ public class TranslatorEngine {
     public static boolean isRtl(String code) {
         for (LangItem l : LANGUAGES) if (l.code.equals(code)) return l.isRtl;
         return false;
+    }
+
+    public static String labelFor(String code) {
+        for (LangItem l : SOURCE_LANGUAGES) if (l.code.equals(code)) return l.label;
+        return code.toUpperCase();
     }
 }

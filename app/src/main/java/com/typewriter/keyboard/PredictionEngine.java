@@ -347,10 +347,18 @@ public class PredictionEngine {
     }
 
     public static List<String> suggest(String before) {
-        return analyze(before).suggestions;
+        return analyze(before, "en").suggestions;
     }
 
     public static Result analyze(String before) {
+        return analyze(before, "en");
+    }
+
+    public static Result analyze(String before, String langCode) {
+        String code = (langCode == null || langCode.isEmpty()) ? "en" : langCode;
+        if (!"en".equals(code)) {
+            return analyzeNonEnglish(before, code);
+        }
         if (before == null || before.trim().isEmpty()) {
             return new Result(Arrays.asList("I'm", "I", "The"), 1, null);
         }
@@ -464,6 +472,60 @@ public class PredictionEngine {
             right = it.hasNext() ? it.next() : "to";
         }
 
+        return new Result(Arrays.asList(left, center, right), 1, autoTarget);
+    }
+
+    private static Result analyzeNonEnglish(String before, String langCode) {
+        List<String> defs = MultiLangPredictions.DEFAULTS.getOrDefault(langCode, Arrays.asList("Hello", "OK", "Thanks"));
+        String[] dict = MultiLangPredictions.DICTS.get(langCode);
+        Map<String, String> fixes = MultiLangPredictions.FIXES.get(langCode);
+
+        if (before == null || before.trim().isEmpty() || Character.isWhitespace(before.charAt(before.length() - 1))) {
+            return new Result(defs, 1, null);
+        }
+
+        String[] parts = before.split("\\s+");
+        String rawToken = parts[parts.length - 1];
+        // Preserve Unicode letters & combining marks (Devanagari/Bengali/Tamil/Arabic/Cyrillic/etc.)
+        String cleanToken = rawToken.replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
+        if (cleanToken.isEmpty() || dict == null) {
+            return new Result(defs, 1, null);
+        }
+
+        String low = cleanToken.toLowerCase(Locale.ROOT);
+        boolean firstCap = Character.isUpperCase(cleanToken.charAt(0));
+        String directFix = fixes != null ? fixes.get(low) : null;
+        if (directFix != null && directFix.equalsIgnoreCase(cleanToken)) directFix = null;
+
+        List<String> prefix = new ArrayList<>();
+        for (String w : dict) {
+            String wl = w.toLowerCase(Locale.ROOT);
+            if (wl.startsWith(low) && !wl.equals(low)) {
+                prefix.add(w);
+                if (prefix.size() >= 6) break;
+            }
+        }
+
+        String center = cleanToken;
+        String autoTarget = null;
+        List<String> extras = new ArrayList<>();
+        if (directFix != null) {
+            center = firstCap && Character.isLowerCase(directFix.charAt(0))
+                ? Character.toUpperCase(directFix.charAt(0)) + directFix.substring(1) : directFix;
+            autoTarget = center;
+            extras.addAll(prefix);
+        } else if (!prefix.isEmpty()) {
+            String best = prefix.get(0);
+            center = firstCap && Character.isLowerCase(best.charAt(0))
+                ? Character.toUpperCase(best.charAt(0)) + best.substring(1) : best;
+            for (int i = 1; i < prefix.size(); i++) extras.add(prefix.get(i));
+        }
+
+        String left = cleanToken.equalsIgnoreCase(center) ? defs.get(0) : cleanToken;
+        String right = !extras.isEmpty() ? extras.get(0) : defs.get(Math.min(1, defs.size() - 1));
+        if (right.equalsIgnoreCase(center) || right.equalsIgnoreCase(left)) {
+            right = defs.get(Math.min(2, defs.size() - 1));
+        }
         return new Result(Arrays.asList(left, center, right), 1, autoTarget);
     }
 

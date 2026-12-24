@@ -67,6 +67,64 @@ public class Prefs {
     public String getTgtLang() { return sp.getString("tgt_lang", "hi"); }
     public void setTgtLang(String v) { sp.edit().putString("tgt_lang", v).apply(); }
 
+    public String getActiveLang() { return sp.getString("active_lang", "en"); }
+    public void setActiveLang(String code) {
+        sp.edit().putString("active_lang", code).apply();
+        // Ensure active language is always in enabled list
+        List<String> enabled = getEnabledLangs();
+        if (!enabled.contains(code)) {
+            enabled.add(code);
+            setEnabledLangs(enabled);
+        }
+    }
+
+    public List<String> getEnabledLangs() {
+        String raw = sp.getString("enabled_langs", "en,hi,es,fr,de,ur,ar,ru");
+        List<String> out = new ArrayList<>();
+        if (raw != null && !raw.isEmpty()) {
+            for (String p : raw.split(",")) {
+                String c = p.trim();
+                if (!c.isEmpty() && !out.contains(c)) out.add(c);
+            }
+        }
+        if (out.isEmpty()) out.add("en");
+        return out;
+    }
+
+    public void setEnabledLangs(List<String> codes) {
+        if (codes.isEmpty()) { codes = Arrays.asList("en"); }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < codes.size(); i++) {
+            if (i > 0) sb.append(",");
+            sb.append(codes.get(i));
+        }
+        sp.edit().putString("enabled_langs", sb.toString()).apply();
+        if (!codes.contains(getActiveLang())) {
+            sp.edit().putString("active_lang", codes.get(0)).apply();
+        }
+    }
+
+    public void toggleEnabledLang(String code) {
+        List<String> list = getEnabledLangs();
+        if (list.contains(code)) {
+            if (list.size() > 1) list.remove(code);
+        } else {
+            list.add(code);
+        }
+        setEnabledLangs(list);
+    }
+
+    public String cycleLang(int delta) {
+        List<String> enabled = getEnabledLangs();
+        if (enabled.size() <= 1) return enabled.get(0);
+        int idx = enabled.indexOf(getActiveLang());
+        if (idx < 0) idx = 0;
+        int next = (idx + delta + enabled.size()) % enabled.size();
+        String code = enabled.get(next);
+        sp.edit().putString("active_lang", code).apply();
+        return code;
+    }
+
     public boolean isOnlineTranslate() { return sp.getBoolean("online_translate", false); }
     public void setOnlineTranslate(boolean v) { sp.edit().putBoolean("online_translate", v).apply(); }
 

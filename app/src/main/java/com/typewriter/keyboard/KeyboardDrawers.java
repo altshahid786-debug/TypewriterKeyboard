@@ -67,9 +67,10 @@ public class KeyboardDrawers {
             swapBtn = new TextView(ctx);
             swapBtn.setText("⇄"); swapBtn.setTextSize(14f); swapBtn.setGravity(Gravity.CENTER);
             swapBtn.setOnClickListener(v -> {
-                String old = prefs.getSrcLang();
-                prefs.setSrcLang(prefs.getTgtLang());
-                prefs.setTgtLang(old);
+                String oldSrc = prefs.getSrcLang();
+                String oldTgt = prefs.getTgtLang();
+                prefs.setSrcLang(oldTgt);
+                prefs.setTgtLang("auto".equals(oldSrc) ? "en" : oldSrc);
                 pickingTarget = null;
                 applyTheme();
                 updateTranslation(lastRaw);
@@ -156,10 +157,7 @@ public class KeyboardDrawers {
         }
 
         private String labelFor(String code) {
-            for (TranslatorEngine.LangItem l : TranslatorEngine.LANGUAGES) {
-                if (l.code.equals(code)) return l.label;
-            }
-            return code.toUpperCase();
+            return TranslatorEngine.labelFor(code);
         }
 
         private void buildPickerRow() {
@@ -171,8 +169,10 @@ public class KeyboardDrawers {
                 return;
             }
             langPickerScroll.setVisibility(VISIBLE);
-            String current = "src".equals(pickingTarget) ? prefs.getSrcLang() : prefs.getTgtLang();
-            for (TranslatorEngine.LangItem item : TranslatorEngine.LANGUAGES) {
+            boolean isSrc = "src".equals(pickingTarget);
+            String current = isSrc ? prefs.getSrcLang() : prefs.getTgtLang();
+            List<TranslatorEngine.LangItem> list = isSrc ? TranslatorEngine.SOURCE_LANGUAGES : TranslatorEngine.LANGUAGES;
+            for (TranslatorEngine.LangItem item : list) {
                 boolean sel = item.code.equals(current);
                 TextView pill = new TextView(ctx);
                 pill.setText(item.label); pill.setTextSize(11.5f);
@@ -181,7 +181,7 @@ public class KeyboardDrawers {
                 pill.setBackground(roundBg(sel ? t.accent : t.drawerCard, sel ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 13)));
                 pill.setPadding(dp(ctx, 10), dp(ctx, 5), dp(ctx, 10), dp(ctx, 5));
                 pill.setOnClickListener(v -> {
-                    if ("src".equals(pickingTarget)) prefs.setSrcLang(item.code);
+                    if (isSrc) prefs.setSrcLang(item.code);
                     else prefs.setTgtLang(item.code);
                     pickingTarget = null;
                     applyTheme();
@@ -254,7 +254,7 @@ public class KeyboardDrawers {
             insertBtn.setBackground(roundBg(t.accent, 0, 0, dpf(ctx, 8)));
             outputTv.setTextColor(lastTranslated.isEmpty() ? t.muted : t.text);
             statusTv.setTextColor(t.muted);
-            statusTv.setText(on ? "Online mode enabled (falls back offline)" : "Offline phrase & word engine · tap Offline for Online");
+            statusTv.setText(on ? "Online mode · 36 languages (falls back offline)" : "Offline glossary · 36 languages in Online mode");
             buildPickerRow();
             buildChips();
         }
@@ -531,6 +531,7 @@ public class KeyboardDrawers {
         private final Runnable onChanged;
         private final TextView backBtn, titleTv, badgeTv;
         private final LinearLayout body;
+        public Runnable onOpenLanguages;
 
         public ThemesDrawerView(Context ctx, Prefs prefs, Runnable onChanged, Runnable onClose) {
             super(ctx);
@@ -554,7 +555,8 @@ public class KeyboardDrawers {
 
             badgeTv = new TextView(ctx);
             badgeTv.setTextSize(11.5f); badgeTv.setTypeface(Typeface.DEFAULT_BOLD);
-            badgeTv.setPadding(dp(ctx, 9), dp(ctx, 3), dp(ctx, 9), dp(ctx, 3));
+            badgeTv.setPadding(dp(ctx, 9), dp(ctx, 4), dp(ctx, 9), dp(ctx, 4));
+            badgeTv.setOnClickListener(v -> { if (onOpenLanguages != null) onOpenLanguages.run(); });
 
             header.addView(backBtn);
             header.addView(titleTv, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
@@ -577,7 +579,7 @@ public class KeyboardDrawers {
             backBtn.setTextColor(t.text);
             backBtn.setBackground(roundBg(t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 8)));
             titleTv.setTextColor(t.text);
-            badgeTv.setText(t.shortName); badgeTv.setTextColor(t.accentInk);
+            badgeTv.setText("🌐 " + KeyboardLayouts.byCode(prefs.getActiveLang()).shortCode); badgeTv.setTextColor(t.accentInk);
             badgeTv.setBackground(roundBg(t.accentSoft, 0, 0, dpf(ctx, 12)));
 
             body.removeAllViews();
@@ -829,6 +831,117 @@ public class KeyboardDrawers {
                     LayoutParams lp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
                     if (c == 0) lp.setMarginEnd(dp(ctx, 5));
                     row.addView(b, lp);
+                }
+                LayoutParams rLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+                rLp.bottomMargin = dp(ctx, 5);
+                body.addView(row, rLp);
+            }
+        }
+    }
+
+    // -------------------------------------------------------------
+    // 6. Universal Language Picker Drawer (18 Keyboard Layouts!)
+    // -------------------------------------------------------------
+    public static class LanguageDrawerView extends LinearLayout {
+        private final Prefs prefs;
+        private final Runnable onLangSelected;
+        private final TextView backBtn, titleTv, hintTv;
+        private final LinearLayout body;
+
+        public LanguageDrawerView(Context ctx, Prefs prefs, Runnable onLangSelected, Runnable onClose) {
+            super(ctx);
+            this.prefs = prefs;
+            this.onLangSelected = onLangSelected;
+            setOrientation(VERTICAL);
+            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(ctx, 256)));
+
+            LinearLayout header = new LinearLayout(ctx);
+            header.setOrientation(HORIZONTAL); header.setGravity(Gravity.CENTER_VERTICAL);
+            header.setPadding(dp(ctx, 10), dp(ctx, 8), dp(ctx, 10), dp(ctx, 6));
+
+            backBtn = new TextView(ctx);
+            backBtn.setText("← Keys"); backBtn.setTextSize(12.5f); backBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            backBtn.setPadding(dp(ctx, 10), dp(ctx, 5), dp(ctx, 10), dp(ctx, 5));
+            backBtn.setOnClickListener(v -> onClose.run());
+
+            titleTv = new TextView(ctx);
+            titleTv.setText("Languages (18)"); titleTv.setTextSize(13.5f); titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            titleTv.setPadding(dp(ctx, 10), 0, 0, 0);
+
+            hintTv = new TextView(ctx);
+            hintTv.setText("Swipe Spacebar ⇄"); hintTv.setTextSize(11f);
+
+            header.addView(backBtn);
+            header.addView(titleTv, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            header.addView(hintTv);
+            addView(header);
+
+            ScrollView scroll = new ScrollView(ctx);
+            body = new LinearLayout(ctx);
+            body.setOrientation(VERTICAL);
+            body.setPadding(dp(ctx, 10), dp(ctx, 4), dp(ctx, 10), dp(ctx, 12));
+            scroll.addView(body);
+            addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
+            refresh();
+        }
+
+        public void refresh() {
+            Context ctx = getContext();
+            TypewriterTheme t = prefs.getTheme();
+            setBackgroundColor(t.drawerBg);
+            backBtn.setTextColor(t.text);
+            backBtn.setBackground(roundBg(t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 8)));
+            titleTv.setTextColor(t.text);
+            hintTv.setTextColor(t.muted);
+
+            body.removeAllViews();
+            String active = prefs.getActiveLang();
+            List<String> enabled = prefs.getEnabledLangs();
+
+            for (int i = 0; i < KeyboardLayouts.ALL.size(); i += 2) {
+                LinearLayout row = new LinearLayout(ctx);
+                row.setOrientation(HORIZONTAL);
+                for (int c = 0; c < 2 && i + c < KeyboardLayouts.ALL.size(); c++) {
+                    KeyboardLayouts.Layout l = KeyboardLayouts.ALL.get(i + c);
+                    boolean isAct = l.code.equals(active);
+                    boolean isEn = enabled.contains(l.code);
+
+                    LinearLayout card = new LinearLayout(ctx);
+                    card.setOrientation(HORIZONTAL); card.setGravity(Gravity.CENTER_VERTICAL);
+                    card.setBackground(roundBg(isAct ? t.accentSoft : t.drawerCard, isAct ? t.accent : t.drawerBorder, dp(ctx, isAct ? 2 : 1), dpf(ctx, 10)));
+                    card.setPadding(dp(ctx, 8), dp(ctx, 7), dp(ctx, 6), dp(ctx, 7));
+                    card.setOnClickListener(v -> {
+                        prefs.setActiveLang(l.code);
+                        onLangSelected.run();
+                    });
+
+                    LinearLayout info = new LinearLayout(ctx);
+                    info.setOrientation(VERTICAL);
+                    TextView n1 = new TextView(ctx);
+                    n1.setText(l.nativeName); n1.setTextSize(12.5f); n1.setTypeface(Typeface.DEFAULT_BOLD);
+                    n1.setTextColor(isAct ? t.accentInk : t.text); n1.setMaxLines(1);
+                    TextView n2 = new TextView(ctx);
+                    n2.setText(l.name + (l.isRtl ? " · RTL" : "")); n2.setTextSize(10.5f);
+                    n2.setTextColor(t.muted); n2.setMaxLines(1);
+                    info.addView(n1); info.addView(n2);
+
+                    TextView pinToggle = new TextView(ctx);
+                    pinToggle.setText(isEn ? "✓" : "+");
+                    pinToggle.setTextSize(12f); pinToggle.setTypeface(Typeface.DEFAULT_BOLD);
+                    pinToggle.setGravity(Gravity.CENTER);
+                    pinToggle.setTextColor(isEn ? Color.WHITE : t.muted);
+                    pinToggle.setBackground(roundBg(isEn ? t.accent : 0x18000000, 0, 0, dpf(ctx, 12)));
+                    pinToggle.setOnClickListener(v -> {
+                        prefs.toggleEnabledLang(l.code);
+                        refresh();
+                    });
+
+                    card.addView(info, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+                    card.addView(pinToggle, new LayoutParams(dp(ctx, 22), dp(ctx, 22)));
+
+                    LayoutParams cLp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+                    if (c == 0) cLp.setMarginEnd(dp(ctx, 3)); else cLp.setMarginStart(dp(ctx, 3));
+                    row.addView(card, cLp);
                 }
                 LayoutParams rLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
                 rLp.bottomMargin = dp(ctx, 5);

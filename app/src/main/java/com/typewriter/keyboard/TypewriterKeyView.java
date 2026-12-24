@@ -21,6 +21,8 @@ public class TypewriterKeyView extends View {
         void onEmojiTap();
         void onLayerToggle();
         void onSymToggle();
+        void onLanguageCycle(int delta);
+        void onLanguagePickerTap();
         void onKeyFeedback(String kind);
     }
 
@@ -38,49 +40,25 @@ public class TypewriterKeyView extends View {
         }
     }
 
-    // Dedicated long-press numbers, symbols & accents (index 0 is the primary hint shown on each keycap!)
-    private static final Map<String, String[]> LONG_PRESS_MAP = new HashMap<>();
+    private static final Map<String, String[]> NUM_LP_MAP = new HashMap<>();
     static {
-        // Row 1: Numbers 1-0 + vowel accents
-        LONG_PRESS_MAP.put("q", new String[]{"1", "¹", "½"});
-        LONG_PRESS_MAP.put("w", new String[]{"2", "²"});
-        LONG_PRESS_MAP.put("e", new String[]{"3", "è", "é", "ê", "ë"});
-        LONG_PRESS_MAP.put("r", new String[]{"4", "₹"});
-        LONG_PRESS_MAP.put("t", new String[]{"5", "™"});
-        LONG_PRESS_MAP.put("y", new String[]{"6", "¥"});
-        LONG_PRESS_MAP.put("u", new String[]{"7", "ù", "ú", "û", "ü"});
-        LONG_PRESS_MAP.put("i", new String[]{"8", "ì", "í", "î", "ï"});
-        LONG_PRESS_MAP.put("o", new String[]{"9", "ò", "ó", "ô", "ö"});
-        LONG_PRESS_MAP.put("p", new String[]{"0", "°"});
-        // Row 2: Core symbols
-        LONG_PRESS_MAP.put("a", new String[]{"@", "à", "á", "â", "ä"});
-        LONG_PRESS_MAP.put("s", new String[]{"#", "ß", "ś", "š"});
-        LONG_PRESS_MAP.put("d", new String[]{"$", "₹", "€", "£"});
-        LONG_PRESS_MAP.put("f", new String[]{"&", "_"});
-        LONG_PRESS_MAP.put("g", new String[]{"*", "^"});
-        LONG_PRESS_MAP.put("h", new String[]{"-", "_", "—"});
-        LONG_PRESS_MAP.put("j", new String[]{"+", "=", "±"});
-        LONG_PRESS_MAP.put("k", new String[]{"(", "[", "{"});
-        LONG_PRESS_MAP.put("l", new String[]{")", "]", "}"});
-        // Row 3: Punctuation & math/chat symbols
-        LONG_PRESS_MAP.put("z", new String[]{"%", "~"});
-        LONG_PRESS_MAP.put("x", new String[]{"\"", "«", "»"});
-        LONG_PRESS_MAP.put("c", new String[]{"'", "ç", "©"});
-        LONG_PRESS_MAP.put("v", new String[]{":", "|"});
-        LONG_PRESS_MAP.put("b", new String[]{";", "•"});
-        LONG_PRESS_MAP.put("n", new String[]{"/", "\\", "ñ"});
-        LONG_PRESS_MAP.put("m", new String[]{"?", "!", "¿", "¡"});
-        // Row 4: Period punctuation menu
-        LONG_PRESS_MAP.put(".", new String[]{",", "?", "!", "@", "/", "-", "'", ":"});
-        // Quick alternates on NUM layer
-        LONG_PRESS_MAP.put("0", new String[]{"°", "∅"});
-        LONG_PRESS_MAP.put("-", new String[]{"_", "—", "–"});
-        LONG_PRESS_MAP.put("₹", new String[]{"$", "€", "£", "¥"});
-        LONG_PRESS_MAP.put("?", new String[]{"¿"});
-        LONG_PRESS_MAP.put("!", new String[]{"¡"});
-        LONG_PRESS_MAP.put("\"", new String[]{"“", "”", "«", "»"});
-        LONG_PRESS_MAP.put("'", new String[]{"‘", "’", "`"});
+        NUM_LP_MAP.put("0", new String[]{"°", "∅"});
+        NUM_LP_MAP.put("-", new String[]{"_", "—", "–"});
+        NUM_LP_MAP.put("₹", new String[]{"$", "€", "£", "¥"});
+        NUM_LP_MAP.put("?", new String[]{"¿"});
+        NUM_LP_MAP.put("!", new String[]{"¡"});
+        NUM_LP_MAP.put("\"", new String[]{"“", "”", "«", "»"});
+        NUM_LP_MAP.put("'", new String[]{"‘", "’", "`"});
+        NUM_LP_MAP.put(".", new String[]{",", "?", "!", "@", "/", "-", "'", ":"});
     }
+
+    private static final String[] R1_NUM = {"1","2","3","4","5","6","7","8","9","0"};
+    private static final String[] R2_NUM = {"-","/",":",";","(",")","₹","&","@","\""};
+    private static final String[] R3_NUM = {".",",","?","!","'","#","%"};
+
+    private static final String[] R1_SYM = {"[","]","{","}","#","%","^","*","+","="};
+    private static final String[] R2_SYM = {"_","\\","|","~","<",">","€","£","¥","•"};
+    private static final String[] R3_SYM = {".",",","?","!","'","°","`"};
 
     private final Prefs prefs;
     private final float density;
@@ -89,10 +67,17 @@ public class TypewriterKeyView extends View {
     public ShiftState shiftState = ShiftState.ONCE;
     public String enterLabel = null;
 
+    private KeyboardLayouts.Layout activeLayout;
     private final List<KeySpec> keys = new ArrayList<>();
     private final Map<Integer, KeySpec> activePointers = new HashMap<>();
     private final Set<String> pressedIds = new HashSet<>();
     private boolean spacePressed = false;
+
+    // Spacebar swipe-to-switch-language tracking
+    private int spacePointerId = -1;
+    private float spaceDownX = 0f;
+    private boolean spaceSwiped = false;
+    private boolean spaceLpFired = false;
 
     // Long-press popup strip state
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -114,13 +99,26 @@ public class TypewriterKeyView extends View {
         }
     };
 
+    private final Runnable spaceLongPressRunnable = () -> {
+        if (spacePointerId != -1 && !spaceSwiped) {
+            spaceLpFired = true;
+            spacePressed = false;
+            pressedIds.remove("__space__");
+            if (listener != null) {
+                listener.onKeyFeedback("lp");
+                listener.onLanguagePickerTap();
+            }
+            invalidate();
+        }
+    };
+
     private final Runnable longPressRunnable = () -> {
         if (lpPendingKey != null) {
-            String[] opts = LONG_PRESS_MAP.get(lpPendingKey.id);
+            String[] opts = getLongPressOptions(lpPendingKey.id);
             if (opts != null && opts.length > 0) {
                 lpActiveKey = lpPendingKey;
                 lpOptions = opts;
-                lpSelectedIdx = 0; // Pre-select dedicated primary symbol/number!
+                lpSelectedIdx = 0;
                 computeLongPressStrip(lpActiveKey, opts);
                 if (listener != null) listener.onKeyFeedback("lp");
                 invalidate();
@@ -133,21 +131,12 @@ public class TypewriterKeyView extends View {
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint spaceLabelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint popupPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Typeface serifFace = Typeface.create(Typeface.SERIF, Typeface.NORMAL);
+    private final Typeface scriptFace = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL);
     private final Path coilPath = new Path();
     private final Path iconPath = new Path();
-
-    private static final String[] R1_ABC = {"q","w","e","r","t","y","u","i","o","p"};
-    private static final String[] R2_ABC = {"a","s","d","f","g","h","j","k","l"};
-    private static final String[] R3_ABC = {"z","x","c","v","b","n","m"};
-
-    private static final String[] R1_NUM = {"1","2","3","4","5","6","7","8","9","0"};
-    private static final String[] R2_NUM = {"-","/",":",";","(",")","₹","&","@","\""};
-    private static final String[] R3_NUM = {".",",","?","!","'","#","%"};
-
-    private static final String[] R1_SYM = {"[","]","{","}","#","%","^","*","+","="};
-    private static final String[] R2_SYM = {"_","\\","|","~","<",">","€","£","¥","•"};
-    private static final String[] R3_SYM = {".",",","?","!","'","°","`"};
 
     private int lastW = 0, lastH = 0;
 
@@ -155,11 +144,14 @@ public class TypewriterKeyView extends View {
         super(context);
         this.prefs = prefs;
         this.density = context.getResources().getDisplayMetrics().density;
+        this.activeLayout = KeyboardLayouts.byCode(prefs.getActiveLang());
         strokePaint.setStyle(Paint.Style.STROKE);
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTypeface(Typeface.create(Typeface.SERIF, Typeface.NORMAL));
+        textPaint.setTypeface(serifFace);
         hintPaint.setTextAlign(Paint.Align.CENTER);
         hintPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        spaceLabelPaint.setTextAlign(Paint.Align.CENTER);
+        spaceLabelPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
         setClickable(true);
         setFocusable(true);
         setLayerType(LAYER_TYPE_SOFTWARE, null);
@@ -167,10 +159,40 @@ public class TypewriterKeyView extends View {
 
     private float dp(float v) { return v * density; }
 
+    public KeyboardLayouts.Layout getActiveLayout() { return activeLayout; }
+
+    public void reloadLanguage() {
+        KeyboardLayouts.Layout next = KeyboardLayouts.byCode(prefs.getActiveLang());
+        activeLayout = next;
+        layer = KeyboardLayer.ABC;
+        shiftState = next.isCased ? ShiftState.ONCE : ShiftState.OFF;
+        clearLongPress();
+        rebuildKeys();
+        invalidate();
+    }
+
     public void setLayer(KeyboardLayer l) { this.layer = l; clearLongPress(); rebuildKeys(); invalidate(); }
-    public void setShiftState(ShiftState s) { this.shiftState = s; invalidate(); }
+    public void setShiftState(ShiftState s) {
+        this.shiftState = s;
+        if (!activeLayout.isCased && layer == KeyboardLayer.ABC) rebuildKeys();
+        invalidate();
+    }
     public void setEnterLabel(String lbl) { this.enterLabel = lbl; invalidate(); }
-    public void refreshTheme() { invalidate(); }
+    public void refreshTheme() {
+        KeyboardLayouts.Layout next = KeyboardLayouts.byCode(prefs.getActiveLang());
+        if (!next.code.equals(activeLayout.code)) {
+            activeLayout = next;
+            rebuildKeys();
+        }
+        invalidate();
+    }
+
+    private String[] getLongPressOptions(String keyId) {
+        if (layer == KeyboardLayer.ABC) {
+            return activeLayout.longPress.get(keyId);
+        }
+        return NUM_LP_MAP.get(keyId);
+    }
 
     private void clearLongPress() {
         handler.removeCallbacks(longPressRunnable);
@@ -179,6 +201,13 @@ public class TypewriterKeyView extends View {
         lpActiveKey = null;
         lpOptions = null;
         lpSelectedIdx = 0;
+    }
+
+    private void clearSpaceTracking() {
+        handler.removeCallbacks(spaceLongPressRunnable);
+        spacePointerId = -1;
+        spaceSwiped = false;
+        spaceLpFired = false;
     }
 
     @Override protected void onMeasure(int wSpec, int hSpec) {
@@ -197,82 +226,95 @@ public class TypewriterKeyView extends View {
         float w = lastW, h = lastH;
         if (w < 40f || h < 40f) return;
 
-        float sidePad = dp(10f);
+        float sidePad = dp(8f);
         float topComb = dp(28f);
         float bottomHome = dp(28f);
         float usableW = w - sidePad * 2f;
         float usableH = h - topComb - bottomHome;
         float rowGap = dp(9f);
         float rowH = (usableH - rowGap * 3f) / 4f;
-        float keyGap = dp(4.5f);
 
-        String[] r1 = layer == KeyboardLayer.ABC ? R1_ABC : (layer == KeyboardLayer.NUM ? R1_NUM : R1_SYM);
-        String[] r2 = layer == KeyboardLayer.ABC ? R2_ABC : (layer == KeyboardLayer.NUM ? R2_NUM : R2_SYM);
-        String[] r3 = layer == KeyboardLayer.ABC ? R3_ABC : (layer == KeyboardLayer.NUM ? R3_NUM : R3_SYM);
+        boolean page2 = !activeLayout.isCased && shiftState != ShiftState.OFF;
+        String[] r1 = layer == KeyboardLayer.ABC ? (page2 ? activeLayout.p2r1 : activeLayout.p1r1)
+            : (layer == KeyboardLayer.NUM ? R1_NUM : R1_SYM);
+        String[] r2 = layer == KeyboardLayer.ABC ? (page2 ? activeLayout.p2r2 : activeLayout.p1r2)
+            : (layer == KeyboardLayer.NUM ? R2_NUM : R2_SYM);
+        String[] r3 = layer == KeyboardLayer.ABC ? (page2 ? activeLayout.p2r3 : activeLayout.p1r3)
+            : (layer == KeyboardLayer.NUM ? R3_NUM : R3_SYM);
+
+        float r1Gap = r1.length >= 11 ? dp(2.8f) : dp(4.5f);
+        float r2Gap = r2.length >= 11 ? dp(2.8f) : dp(4.5f);
+        float r3Gap = r3.length >= 9  ? dp(2.8f) : dp(4.2f);
+        float r4Gap = dp(4.5f);
 
         // Row 1
-        float r1Size = Math.min(rowH, (usableW - keyGap * 9f) / 10f);
-        float r1Total = r1Size * 10f + keyGap * 9f;
+        float r1Size = Math.min(rowH, (usableW - r1Gap * (r1.length - 1)) / r1.length);
+        float r1Total = r1Size * r1.length + r1Gap * (r1.length - 1);
         float x = (w - r1Total) / 2f;
         float y1 = topComb + (rowH - r1Size) / 2f;
         for (String ch : r1) {
             keys.add(new KeySpec(ch, ch, new RectF(x, y1, x + r1Size, y1 + r1Size), true, false, false, false, false, false, false, false));
-            x += r1Size + keyGap;
+            x += r1Size + r1Gap;
         }
 
         // Row 2
-        float r2Size = Math.min(rowH, (usableW - keyGap * (r2.length - 1)) / r2.length);
-        float r2Total = r2Size * r2.length + keyGap * (r2.length - 1);
+        float r2Size = Math.min(rowH, (usableW - r2Gap * (r2.length - 1)) / r2.length);
+        float r2Total = r2Size * r2.length + r2Gap * (r2.length - 1);
         x = (w - r2Total) / 2f;
         float y2 = topComb + (rowH + rowGap) + (rowH - r2Size) / 2f;
         for (String ch : r2) {
             keys.add(new KeySpec(ch, ch, new RectF(x, y2, x + r2Size, y2 + r2Size), true, false, false, false, false, false, false, false));
-            x += r2Size + keyGap;
+            x += r2Size + r2Gap;
         }
 
-        // Row 3: Shift/Sym + letters + Red Backspace
-        float r3Size = Math.min(rowH, r1Size);
-        float r3Mid = r3Size * r3.length + keyGap * (r3.length - 1);
-        float sideAvail = usableW - r3Mid - keyGap * 2f;
-        float shiftW = Math.max(dp(44f), sideAvail * 0.48f);
-        float bsW = Math.max(dp(48f), sideAvail * 0.52f);
-        x = (w - (shiftW + keyGap + r3Mid + keyGap + bsW)) / 2f;
+        // Row 3: Shift/Page2 + keys + Red Backspace
+        float r3Size = Math.min(rowH, Math.min(r1Size + dp(1.5f), (usableW - dp(92f) - r3Gap * (r3.length + 1)) / r3.length));
+        float r3Mid = r3Size * r3.length + r3Gap * (r3.length - 1);
+        float sideAvail = usableW - r3Mid - r3Gap * 2f;
+        float shiftW = Math.max(dp(42f), sideAvail * 0.48f);
+        float bsW = Math.max(dp(44f), sideAvail * 0.52f);
+        x = (w - (shiftW + r3Gap + r3Mid + r3Gap + bsW)) / 2f;
         float y3 = topComb + (rowH + rowGap) * 2f + (rowH - r3Size) / 2f;
 
-        String leftLbl = layer == KeyboardLayer.ABC ? "⇧" : (layer == KeyboardLayer.NUM ? "#+=" : "123");
+        String leftLbl = layer == KeyboardLayer.ABC ? (activeLayout.isCased ? "⇧" : activeLayout.page2Label)
+            : (layer == KeyboardLayer.NUM ? "#+=" : "123");
         keys.add(new KeySpec(
             layer == KeyboardLayer.ABC ? "__shift__" : "__sym__", leftLbl,
             new RectF(x, y3, x + shiftW, y3 + r3Size),
             false, false, layer == KeyboardLayer.ABC, false, false, false, false, layer != KeyboardLayer.ABC
         ));
-        x += shiftW + keyGap;
+        x += shiftW + r3Gap;
         for (String ch : r3) {
             keys.add(new KeySpec(ch, ch, new RectF(x, y3, x + r3Size, y3 + r3Size), true, false, false, false, false, false, false, false));
-            x += r3Size + keyGap;
+            x += r3Size + r3Gap;
         }
         keys.add(new KeySpec("__bs__", "⌫", new RectF(x, y3, x + bsW, y3 + r3Size), false, true, false, false, false, false, false, false));
 
-        // Row 4: [123/ABC] [Emoji] [Spacebar] [.] [Return]
-        float y4 = topComb + (rowH + rowGap) * 3f + (rowH - r3Size) / 2f;
-        float numW = Math.max(dp(50f), usableW * 0.145f);
-        float enterW = Math.max(dp(66f), usableW * 0.21f);
-        float spaceW = usableW - numW - r3Size * 2f - enterW - keyGap * 4f;
+        // Row 4: [123/ABC] [Emoji] [Spacebar with Language] [Period] [Return]
+        float pillH4 = Math.min(rowH, dp(41f));
+        float y4 = topComb + (rowH + rowGap) * 3f + (rowH - pillH4) / 2f;
+        float numW = Math.max(dp(48f), usableW * 0.145f);
+        float enterW = Math.max(dp(64f), usableW * 0.205f);
+        float dotSize = pillH4;
+        float emojiSize = pillH4;
+        float spaceW = usableW - numW - emojiSize - dotSize - enterW - r4Gap * 4f;
         x = sidePad;
 
-        keys.add(new KeySpec("__layer__", layer == KeyboardLayer.ABC ? "123" : "ABC",
-            new RectF(x, y4, x + numW, y4 + r3Size), false, false, false, false, false, false, true, false));
-        x += numW + keyGap;
+        keys.add(new KeySpec("__layer__", layer == KeyboardLayer.ABC ? "123" : activeLayout.shortCode,
+            new RectF(x, y4, x + numW, y4 + pillH4), false, false, false, false, false, false, true, false));
+        x += numW + r4Gap;
         keys.add(new KeySpec("__emoji__", "☺",
-            new RectF(x, y4, x + r3Size, y4 + r3Size), true, false, false, false, false, true, false, false));
-        x += r3Size + keyGap;
+            new RectF(x, y4, x + emojiSize, y4 + pillH4), true, false, false, false, false, true, false, false));
+        x += emojiSize + r4Gap;
         keys.add(new KeySpec("__space__", "",
-            new RectF(x, y4, x + spaceW, y4 + r3Size), false, false, false, true, false, false, false, false));
-        x += spaceW + keyGap;
-        keys.add(new KeySpec(".", ".",
-            new RectF(x, y4, x + r3Size, y4 + r3Size), true, false, false, false, false, false, false, false));
-        x += r3Size + keyGap;
+            new RectF(x, y4, x + spaceW, y4 + pillH4), false, false, false, true, false, false, false, false));
+        x += spaceW + r4Gap;
+        String dot = layer == KeyboardLayer.ABC ? activeLayout.periodChar : ".";
+        keys.add(new KeySpec(dot, dot,
+            new RectF(x, y4, x + dotSize, y4 + pillH4), true, false, false, false, false, false, false, false));
+        x += dotSize + r4Gap;
         keys.add(new KeySpec("__enter__", "↵",
-            new RectF(x, y4, x + enterW, y4 + r3Size), false, false, false, false, true, false, false, false));
+            new RectF(x, y4, x + enterW, y4 + pillH4), false, false, false, false, true, false, false, false));
     }
 
     private void computeLongPressStrip(KeySpec key, String[] opts) {
@@ -288,7 +330,6 @@ public class TypewriterKeyView extends View {
         float left = key.rect.centerX() - stripW / 2f;
         left = Math.max(dp(6f), Math.min(getWidth() - stripW - dp(6f), left));
         float bot = key.rect.top - dp(6f);
-        // If row 1 popup would go above view top, clamp cleanly inside top edge
         float top = Math.max(dp(2f), bot - stripH);
         lpStripRect.set(left, top, left + stripW, top + stripH);
     }
@@ -322,12 +363,12 @@ public class TypewriterKeyView extends View {
         paint.setColor(t.homeBar);
         canvas.drawRoundRect((w - bw) / 2f, h - dp(10f), (w + bw) / 2f, h - dp(10f) + bh, bh / 2f, bh / 2f, paint);
 
-        // 5. Long-Press Symbol/Number Strip (takes priority over single-key popup!)
+        // 5. Long-Press Symbol/Number Strip or single popup
         if (lpActiveKey != null && lpOptions != null) {
             drawLongPressStrip(canvas, t);
         } else if (prefs.isPopupEnabled()) {
             for (KeySpec k : keys) {
-                if (pressedIds.contains(k.id) && k.label.length() == 1 && k.isRound && !k.isEmoji) {
+                if (pressedIds.contains(k.id) && k.label.length() >= 1 && k.label.length() <= 2 && k.isRound && !k.isEmoji) {
                     drawPopup(canvas, k, t);
                 }
             }
@@ -337,9 +378,9 @@ public class TypewriterKeyView extends View {
     private void drawMechanicalUndercarriage(Canvas canvas, TypewriterTheme t, float w, float h) {
         if (keys.size() < 10) return;
         float r1Top = Float.MAX_VALUE;
-        for (int i = 0; i < 10; i++) r1Top = Math.min(r1Top, keys.get(i).rect.top);
+        for (int i = 0; i < Math.min(10, keys.size()); i++) r1Top = Math.min(r1Top, keys.get(i).rect.top);
         float minX = keys.get(0).rect.centerX() + keys.get(0).rect.width() * 0.28f;
-        float maxX = keys.get(9).rect.centerX() - keys.get(9).rect.width() * 0.28f;
+        float maxX = keys.get(Math.min(9, keys.size() - 1)).rect.centerX() - keys.get(0).rect.width() * 0.28f;
         int slots = 19;
 
         float sw = dp(3.2f), sh = dp(13.5f);
@@ -360,7 +401,7 @@ public class TypewriterKeyView extends View {
         List<KeySpec> printKeys = new ArrayList<>();
         for (KeySpec k : keys) {
             if (k.isSpace) spaceKey = k;
-            if (k.isRound && !k.isEmoji && !".".equals(k.id)) printKeys.add(k);
+            if (k.isRound && !k.isEmoji && !activeLayout.periodChar.equals(k.id) && !".".equals(k.id)) printKeys.add(k);
         }
         Collections.sort(printKeys, (a, b) -> Float.compare(a.rect.centerX(), b.rect.centerX()));
         float spaceBot = spaceKey != null ? spaceKey.rect.bottom : h - dp(28f);
@@ -466,7 +507,7 @@ public class TypewriterKeyView extends View {
         shadowPaint.clearShadowLayer();
         shadowPaint.setShader(null);
 
-        float rim = dp(2.8f);
+        float rim = dp(2.6f);
         RectF in = new RectF(r.left + rim, r.top + rim, r.right - rim, r.bottom - rim);
         float inRad = in.height() / 2f;
 
@@ -482,7 +523,7 @@ public class TypewriterKeyView extends View {
             strokePaint.setColor(0x77400A05);
             strokePaint.setStrokeWidth(dp(1f));
             canvas.drawRoundRect(in, inRad, inRad, strokePaint);
-        } else if (k.isShift && shiftState == ShiftState.LOCK) {
+        } else if (k.isShift && shiftState == ShiftState.LOCK && activeLayout.isCased) {
             paint.setColor(t.accent);
             canvas.drawRoundRect(in, inRad, inRad, paint);
             strokePaint.setColor(t.accent);
@@ -493,7 +534,7 @@ public class TypewriterKeyView extends View {
                 Math.max(in.width(), in.height()) * 0.78f, t.capCenter, t.capEdge, Shader.TileMode.CLAMP));
             canvas.drawRoundRect(in, inRad, inRad, paint);
             paint.setShader(null);
-            if (k.isShift && shiftState == ShiftState.ONCE) {
+            if (k.isShift && shiftState != ShiftState.OFF) {
                 paint.setColor(t.accentSoft);
                 canvas.drawRoundRect(in, inRad, inRad, paint);
                 strokePaint.setColor(t.accent);
@@ -509,13 +550,21 @@ public class TypewriterKeyView extends View {
         float cx = in.centerX(), cy = in.centerY();
         if (k.isBackspace) {
             drawBackspaceIcon(canvas, cx, cy, dp(10.5f), customBs ? bs.ink : t.bsInk);
-        } else if (k.isShift) {
+        } else if (k.isShift && activeLayout.isCased) {
             int ink = shiftState == ShiftState.LOCK ? Color.WHITE : (shiftState == ShiftState.ONCE ? t.accentInk : t.keyInk);
             drawShiftIcon(canvas, cx, cy, dp(8.5f), ink, shiftState != ShiftState.OFF, shiftState == ShiftState.LOCK);
+        } else if (k.isShift) {
+            // Non-cased script page 2 toggle pill (e.g., अ/आ)
+            textPaint.setTypeface(scriptFace);
+            textPaint.setColor(shiftState != ShiftState.OFF ? t.accentInk : t.keyInk);
+            textPaint.setTextSize(dp(10.5f));
+            Paint.FontMetrics fm = textPaint.getFontMetrics();
+            canvas.drawText(activeLayout.page2Label, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint);
         } else if (k.isEmoji) {
             drawSmileyIcon(canvas, cx, cy, dp(9.2f), t.keyInk);
         } else if (k.isEnter) {
             if (enterLabel != null && !enterLabel.isEmpty()) {
+                textPaint.setTypeface(serifFace);
                 textPaint.setColor(t.keyInk);
                 textPaint.setTextSize(dp(12.5f));
                 Paint.FontMetrics fm = textPaint.getFontMetrics();
@@ -523,25 +572,43 @@ public class TypewriterKeyView extends View {
             } else {
                 drawReturnIcon(canvas, cx, cy, dp(9.5f), t.keyInk);
             }
-        } else if (!k.isSpace) {
-            // Subtle dedicated number/symbol hint at top-right inside ABC circular keycaps!
-            boolean hasHint = prefs.isKeyHintsEnabled() && layer == KeyboardLayer.ABC && k.isRound && !".".equals(k.id) && LONG_PRESS_MAP.containsKey(k.id);
-            float legendOffsetY = hasHint ? dp(2.0f) : 0f;
+        } else if (k.isSpace) {
+            // Subtle language badge centered on Spacebar (swipe left/right to switch, hold for picker!)
+            boolean multi = prefs.getEnabledLangs().size() > 1;
+            String label = multi ? ("‹  " + activeLayout.nativeName + "  ›") : activeLayout.nativeName;
+            spaceLabelPaint.setColor(t.muted);
+            spaceLabelPaint.setAlpha(t.isDark ? 195 : 165);
+            spaceLabelPaint.setTextSize(dp(10.5f));
+            Paint.FontMetrics fm = spaceLabelPaint.getFontMetrics();
+            canvas.drawText(label, cx, cy - (fm.ascent + fm.descent) / 2f, spaceLabelPaint);
+            spaceLabelPaint.setAlpha(255);
+        } else {
+            String[] lpArr = (layer == KeyboardLayer.ABC && k.isRound) ? activeLayout.longPress.get(k.id) : null;
+            boolean hasHint = prefs.isKeyHintsEnabled() && lpArr != null && lpArr.length > 0 && !activeLayout.periodChar.equals(k.id);
+            float legendOffY = hasHint ? dp(2.0f) : 0f;
             if (hasHint) {
-                String hint = LONG_PRESS_MAP.get(k.id)[0];
                 hintPaint.setColor(t.muted);
-                hintPaint.setAlpha(t.isDark ? 190 : 170);
-                hintPaint.setTextSize(dp(7.6f));
-                canvas.drawText(hint, cx + in.width() * 0.14f, in.top + dp(9.0f), hintPaint);
+                hintPaint.setAlpha(t.isDark ? 185 : 165);
+                hintPaint.setTextSize(dp(7.2f));
+                canvas.drawText(lpArr[0], cx + in.width() * 0.14f, in.top + dp(8.5f), hintPaint);
                 hintPaint.setAlpha(255);
             }
-            String txt = (layer == KeyboardLayer.ABC && k.isRound && !".".equals(k.id) &&
-                (prefs.isAlwaysUppercase() || shiftState != ShiftState.OFF))
-                ? k.label.toUpperCase(Locale.US) : k.label;
+
+            boolean doUpper = layer == KeyboardLayer.ABC && activeLayout.isCased && k.isRound && !".".equals(k.id)
+                && (prefs.isAlwaysUppercase() || shiftState != ShiftState.OFF);
+            String txt = doUpper ? k.label.toUpperCase(new Locale(activeLayout.code)) : k.label;
+            // Prefix dotted circle for combining matras/harakat so users see them clearly!
+            if (txt.length() == 1 && Character.getType(txt.charAt(0)) == Character.NON_SPACING_MARK) {
+                txt = "◌" + txt;
+            }
+            textPaint.setTypeface(activeLayout.useSerif || k.isLayer || k.isSymToggle ? serifFace : scriptFace);
             textPaint.setColor(t.keyInk);
-            textPaint.setTextSize((k.isLayer || k.isSymToggle) ? dp(12.5f) : (".".equals(k.id) ? dp(20f) : dp(16.8f)));
+            float baseSz = (k.isLayer || k.isSymToggle) ? dp(12f)
+                : (activeLayout.periodChar.equals(k.id) || ".".equals(k.id) ? dp(19f)
+                : (in.width() < dp(27f) ? dp(14f) : dp(16.2f)));
+            textPaint.setTextSize(baseSz);
             Paint.FontMetrics fm = textPaint.getFontMetrics();
-            canvas.drawText(txt, cx, cy + legendOffsetY - (fm.ascent + fm.descent) / 2f, textPaint);
+            canvas.drawText(txt, cx, cy + legendOffY - (fm.ascent + fm.descent) / 2f, textPaint);
         }
     }
 
@@ -560,10 +627,11 @@ public class TypewriterKeyView extends View {
         strokePaint.setStrokeWidth(dp(1f));
         canvas.drawRoundRect(r, dp(12f), dp(12f), strokePaint);
 
-        String txt = (layer == KeyboardLayer.ABC && (prefs.isAlwaysUppercase() || shiftState != ShiftState.OFF))
-            ? k.label.toUpperCase(Locale.US) : k.label;
+        boolean doUpper = layer == KeyboardLayer.ABC && activeLayout.isCased && (prefs.isAlwaysUppercase() || shiftState != ShiftState.OFF);
+        String txt = doUpper ? k.label.toUpperCase(new Locale(activeLayout.code)) : k.label;
+        textPaint.setTypeface(activeLayout.useSerif ? serifFace : scriptFace);
         textPaint.setColor(t.text);
-        textPaint.setTextSize(dp(24f));
+        textPaint.setTextSize(dp(23f));
         Paint.FontMetrics fm = textPaint.getFontMetrics();
         canvas.drawText(txt, r.centerX(), r.centerY() - (fm.ascent + fm.descent) / 2f, textPaint);
     }
@@ -578,6 +646,7 @@ public class TypewriterKeyView extends View {
         strokePaint.setStrokeWidth(dp(1.3f));
         canvas.drawRoundRect(lpStripRect, dp(13f), dp(13f), strokePaint);
 
+        textPaint.setTypeface(activeLayout.useSerif ? serifFace : scriptFace);
         for (int i = 0; i < lpOptions.length; i++) {
             float cellLeft = lpStripRect.left + pad + i * lpCellW;
             RectF cell = new RectF(cellLeft, lpStripRect.top + pad, cellLeft + lpCellW, lpStripRect.bottom - pad);
@@ -587,7 +656,7 @@ public class TypewriterKeyView extends View {
                 canvas.drawRoundRect(cell, dp(9f), dp(9f), paint);
             }
             textPaint.setColor(sel ? Color.WHITE : t.text);
-            textPaint.setTextSize(dp(18.5f));
+            textPaint.setTextSize(dp(17.5f));
             Paint.FontMetrics fm = textPaint.getFontMetrics();
             canvas.drawText(lpOptions[i], cell.centerX(), cell.centerY() - (fm.ascent + fm.descent) / 2f, textPaint);
         }
@@ -685,7 +754,15 @@ public class TypewriterKeyView extends View {
                 if (k != null) {
                     activePointers.put(pid, k);
                     pressedIds.add(k.id);
-                    if (k.isSpace) spacePressed = true;
+                    if (k.isSpace) {
+                        spacePressed = true;
+                        spacePointerId = pid;
+                        spaceDownX = e.getX(idx);
+                        spaceSwiped = false;
+                        spaceLpFired = false;
+                        handler.removeCallbacks(spaceLongPressRunnable);
+                        handler.postDelayed(spaceLongPressRunnable, 340L);
+                    }
                     if (k.isBackspace) {
                         if (listener != null) listener.onBackspace();
                         bsRepeating = true;
@@ -695,7 +772,7 @@ public class TypewriterKeyView extends View {
                         if (listener != null) {
                             listener.onKeyFeedback(k.isSpace ? "space" : (k.isEnter ? "enter" : "key"));
                         }
-                        if (k.isRound && !k.isEmoji && LONG_PRESS_MAP.containsKey(k.id)) {
+                        if (k.isRound && !k.isEmoji && getLongPressOptions(k.id) != null) {
                             clearLongPress();
                             lpPendingKey = k;
                             lpPendingPid = pid;
@@ -707,7 +784,23 @@ public class TypewriterKeyView extends View {
                 return true;
             }
             case MotionEvent.ACTION_MOVE: {
-                // If long-press alternate strip is open, slide finger horizontally to pick option!
+                // Spacebar horizontal swipe cycles between enabled languages!
+                if (spacePointerId != -1 && !spaceLpFired) {
+                    int sIdx = e.findPointerIndex(spacePointerId);
+                    if (sIdx != -1) {
+                        float dx = e.getX(sIdx) - spaceDownX;
+                        if (Math.abs(dx) > dp(34f)) {
+                            handler.removeCallbacks(spaceLongPressRunnable);
+                            spaceSwiped = true;
+                            spaceDownX = e.getX(sIdx);
+                            if (prefs.getEnabledLangs().size() > 1 && listener != null) {
+                                listener.onKeyFeedback("lp");
+                                listener.onLanguageCycle(dx > 0 ? 1 : -1);
+                            }
+                            return true;
+                        }
+                    }
+                }
                 if (lpActiveKey != null && lpOptions != null && lpPendingPid != -1) {
                     int pIdx = e.findPointerIndex(lpPendingPid);
                     if (pIdx != -1) {
@@ -725,18 +818,17 @@ public class TypewriterKeyView extends View {
                 boolean changed = false;
                 for (int i = 0; i < e.getPointerCount(); i++) {
                     int p = e.getPointerId(i);
+                    if (p == spacePointerId) continue;
                     KeySpec prev = activePointers.get(p);
                     if (prev == null || prev.isBackspace) continue;
                     KeySpec now = findKeyAt(e.getX(i), e.getY(i));
                     if (now != null && !now.id.equals(prev.id)) {
                         pressedIds.remove(prev.id);
-                        if (prev.isSpace) spacePressed = false;
                         activePointers.put(p, now);
                         pressedIds.add(now.id);
-                        if (now.isSpace) spacePressed = true;
                         if (p == lpPendingPid) {
                             clearLongPress();
-                            if (now.isRound && !now.isEmoji && LONG_PRESS_MAP.containsKey(now.id)) {
+                            if (now.isRound && !now.isEmoji && getLongPressOptions(now.id) != null) {
                                 lpPendingKey = now;
                                 lpPendingPid = p;
                                 handler.postDelayed(longPressRunnable, 300L);
@@ -753,8 +845,14 @@ public class TypewriterKeyView extends View {
                 KeySpec k = activePointers.remove(pid);
                 if (k != null) {
                     pressedIds.remove(k.id);
-                    if (k.isSpace) spacePressed = false;
-                    // If this finger opened the long-press strip, commit the chosen symbol/number!
+                    if (pid == spacePointerId) {
+                        boolean consumed = spaceSwiped || spaceLpFired;
+                        spacePressed = false;
+                        clearSpaceTracking();
+                        if (!consumed && listener != null) listener.onSpace();
+                        invalidate();
+                        return true;
+                    }
                     if (pid == lpPendingPid && lpActiveKey != null && lpOptions != null) {
                         String chosen = lpOptions[lpSelectedIdx];
                         clearLongPress();
@@ -762,9 +860,7 @@ public class TypewriterKeyView extends View {
                         invalidate();
                         return true;
                     }
-                    if (pid == lpPendingPid) {
-                        clearLongPress();
-                    }
+                    if (pid == lpPendingPid) clearLongPress();
                     if (k.isBackspace) {
                         bsRepeating = false;
                         handler.removeCallbacks(bsRunnable);
@@ -773,11 +869,12 @@ public class TypewriterKeyView extends View {
                         else if (k.isSymToggle) listener.onSymToggle();
                         else if (k.isLayer) listener.onLayerToggle();
                         else if (k.isEmoji) listener.onEmojiTap();
-                        else if (k.isSpace) listener.onSpace();
                         else if (k.isEnter) listener.onEnter();
                         else {
-                            String out = (layer == KeyboardLayer.ABC && !".".equals(k.id) && shiftState != ShiftState.OFF)
-                                ? k.label.toUpperCase(Locale.US) : k.label;
+                            boolean doUpper = layer == KeyboardLayer.ABC && activeLayout.isCased
+                                && !activeLayout.periodChar.equals(k.id) && !".".equals(k.id)
+                                && shiftState != ShiftState.OFF;
+                            String out = doUpper ? k.label.toUpperCase(new Locale(activeLayout.code)) : k.label;
                             listener.onKeyChar(out);
                         }
                     }
@@ -790,6 +887,7 @@ public class TypewriterKeyView extends View {
                 pressedIds.clear();
                 spacePressed = false;
                 bsRepeating = false;
+                clearSpaceTracking();
                 clearLongPress();
                 handler.removeCallbacks(bsRunnable);
                 invalidate();
@@ -800,6 +898,7 @@ public class TypewriterKeyView extends View {
 
     @Override protected void onDetachedFromWindow() {
         bsRepeating = false;
+        clearSpaceTracking();
         clearLongPress();
         handler.removeCallbacks(bsRunnable);
         super.onDetachedFromWindow();

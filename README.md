@@ -1,25 +1,28 @@
 # Typewriter Keyboard (Android APK)
 
-A real system-wide Android `InputMethodService` keyboard styled after a vintage mechanical typewriter — featuring double-rimmed chrome circular keycaps, curved comb slots, animated steel lever arms, coiled helical spacebar springs, a vivid red enameled backspace key, synthesized mechanical clack audio, a built-in Clipboard manager, an iOS-style Emoji picker, 13-language live translation, Ghost kaomoji stickers, and **10 full color themes**.
+A real system-wide Android `InputMethodService` keyboard styled after a vintage mechanical typewriter — featuring **18 universal keyboard layouts & scripts**, double-rimmed chrome circular keycaps, curved comb slots, animated steel lever arms, coiled helical spacebar springs, a vivid red enameled backspace key, synthesized mechanical clack audio, a built-in Clipboard manager, an iOS-style Emoji picker, **36-language live translation + Auto-Detect**, Ghost kaomoji stickers, and **10 full color themes**.
 
 ## Download APK
-Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v1.1.0.apk`), or download the latest build from **Actions → Build Android APK**.
+Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v1.2.0.apk`), or download the latest build from **Actions → Build Android APK**.
 
 ## Features
-- **Mechanical Typewriter Visuals**: 60fps `Canvas`-rendered chrome-rimmed circular keys, serif legends, subtle top-right number/symbol hints, 19 curved comb slots, brushed steel lever rods that dip when pressed, coiled springs beneath the spacebar that compress on `Space`, signature red enameled backspace key, floating key pop-up preview, and iOS-style home indicator bar.
-- **Long-Press Numbers, Symbols & Accents**: Press & hold any letter key (`Q`–`P` for `1`–`0`, `A`–`L` for `@ # $ & * - + ( )`, `Z`–`M` for `% " ' : ; / ?`, and `.` for `, ? ! @ / - ' :`) to pop up a slide-to-select alternate bar with vowel accents (`é`, `ü`, `ñ`, `₹`, etc.). Release immediately to insert the primary symbol/number or slide across options!
-- **Auto-Correct & Full-Word Predictions**: 1,000+ word frequency dictionary with synchronous word-buffer tracking (zero lag in WhatsApp/Instagram/Chrome), full-word prefix completion, contraction/typo autocorrect (`teh` → `the`, `dont` → `don't`, `becuase` → `because`, `keybord` → `keyboard`, `im` → `I'm`), Damerau-Levenshtein typo matching, highlighted primary suggestion chip, **auto-correct on Space**, and **Backspace undo** right after auto-correction.
-- **Synthesized Typewriter Audio & Haptics**: Pure Java PCM WAV synthesizer via `SoundPool` for zero-latency mechanical clacks, spacebar thud, backspace snap, and a vintage brass carriage-bell *ding!* on Enter.
-- **Clipboard Manager**: Automatically captures text copied anywhere on your device while active, supports pinning/unpinning favorites, `+ Pin Text`, deletion, clearing unpinned items, and smart-spaced tap-to-insert.
-- **iOS-Style Emoji Picker**: 8 categories (`Recently Used`, `Smileys`, `Hands & People`, `Hearts`, `Animals`, `Food`, `Travel`, `Objects & Flags`), 6-swatch skin-tone selector, bottom `ABC` pill, and red Backspace. *(Uses Android's native system color emoji font for broad app compatibility across WhatsApp, Instagram, SMS, etc.)*
-- **13-Language Translation Bar**: Inline live translation strip above the keys supporting English, Hindi, Urdu (RTL), Spanish, French, German, Arabic (RTL), Japanese, Korean, Portuguese, Italian, Russian, and Chinese. Works **offline by default** with an optional opt-in **Online** toggle for full-sentence translation.
-- **10 Color Themes + 6 Backspace Accents**:
-  Classic Ivory · Midnight Obsidian · Vintage Brass · Rose Gold Blush · Matcha Sage · Royal Navy · Cyber Cyan · Lavender Frost · Terracotta Clay · Forest Emerald — plus Classic Red, Cobalt Blue, Emerald, Amber Gold, Berry Rose, and Graphite backspace overrides.
-- **Ghost Kaomoji & Stamps**: Cute/spooky kaomoji, vintage text stamps, and a 🔔 bell test button.
-- **Companion Setup & Test App**: 2-step **Enable → Switch** keyboard onboarding, live preview keyboard, test notepad with Copy/Clear, theme gallery, and Auto-Correct/Hints/Sound/Haptics/Levers/Pop-up/Uppercase/Key-Feel controls.
+- **18 Universal Keyboard Layouts & Scripts** *(swipe Spacebar left/right to cycle, hold Spacebar to open picker, or pick in the companion app)*:
+  - **Americas / Europe**: English (`QWERTY`), Spanish (`Ñ` + accents), French (`AZERTY`), German (`QWERTZ`), Portuguese (`Ç` + accents), Italian, Turkish (`Ş Ö Ç ğ ı`), Indonesian, Russian (`ЙЦУКЕН` Cyrillic)
+  - **South Asia**: Hindi (`हिन्दी`), Marathi (`मराठी` + `ळ`), Bengali (`বাংলা`), Tamil (`தமிழ்`), Gujarati (`ગુજરાતી`), Punjabi (`ਪੰਜਾਬੀ` Gurmukhi), Telugu (`తెలుగు`)
+  - **Middle East (RTL)**: Urdu (`اردو`), Arabic (`العربية`)
+  - Non-cased scripts automatically repurpose the left Shift pill as a **Page 2 toggle** (`अ/आ`, `অ/আ`, `அ/ஆ`, `આ/અ`, `ਅ/ਆ`, `అ/ఆ`, `آ/ژ`, `َُِ`) for independent vowels, matras, harakat, and extra letters!
+- **Mechanical Typewriter Visuals**: 60fps `Canvas`-rendered chrome-rimmed circular keycaps, serif legends (with crisp native shaping for Indic/Arabic/Urdu), subtle top-right hold-key hints, 19 curved comb slots, brushed steel lever rods that dip when pressed, coiled springs beneath the spacebar, red enameled backspace key, floating pop-up preview, and iOS-style home bar.
+- **Long-Press Numbers, Symbols & Accents**: Hold any key for `300ms` (with a soft haptic bump) to pop up a slide-to-select strip (`1`–`0` on `Q`–`P`, `@ # $ & * - + ( )` on `A`–`L`, `% " ' : ; / ?` on `Z`–`M`, punctuation on `.`, plus native digits & vowel/matra accents on every script!).
+- **Universal Auto-Correct & Full-Word Predictions**: Language-aware dictionaries across all 18 layouts (with Unicode letter & matra parsing), full-word completion, English + European accent auto-fixes (`teh` → `the`, `dont` → `don't`, `manana` → `mañana`, `fur` → `für`, `nao` → `não`, `gunaydin` → `günaydın`), auto-correct on Space, and Backspace undo.
+- **36-Language Translation Bar + Auto-Detect**: Inline live translation strip with **Auto-Detect** source, RTL support, quick phrase chips, offline glossary across core languages, and opt-in **Online** mode covering 36 world languages.
+- **Clipboard Manager**: Auto-captures copied text while active, pin/unpin favorites, `+ Pin Text`, delete/clear, and smart-spaced tap-to-insert.
+- **iOS-Style Emoji Picker**: 8 categories, Recently Used, 6-swatch skin-tone selector, bottom `ABC` pill, and red Backspace. *(Uses Android's native system color emoji font for broad compatibility across all apps.)*
+- **Synthesized Typewriter Audio & Haptics**: Pure Java PCM WAV synthesizer via `SoundPool` for zero-latency mechanical clacks, spacebar thud, backspace snap, and carriage bell *ding!*.
+- **10 Color Themes + 6 Backspace Accents** + **Ghost Kaomoji & Stamps**.
+- **Companion Setup & Test App**: 2-step **Enable → Switch** setup, live interactive preview keyboard, 18-language manager, 10-theme gallery, and Auto-Correct/Hints/Sound/Haptics/Levers/Pop-up/Uppercase/Key-Feel toggles.
 
 ## Install on Android
-1. Download `TypewriterKeyboard-v1.1.0.apk` from Releases.
+1. Download `TypewriterKeyboard-v1.2.0.apk` from Releases.
 2. Open the APK on your Android phone (allow *Install unknown apps* if prompted).
 3. Launch **Typewriter Keyboard**.
 4. Tap **1. Enable Keyboard** and toggle **Typewriter Keyboard** ON.
@@ -31,7 +34,7 @@ Requires JDK 17+ and Android SDK (API 35).
 ```bash
 # Fast zero-dependency SDK build (no Maven download needed):
 ./build-apk.sh
-# Output: TypewriterKeyboard-v1.1.0.apk
+# Output: TypewriterKeyboard-v1.2.0.apk
 ```
 
 You can also open the folder directly in **Android Studio** using the included `build.gradle.kts` files.
