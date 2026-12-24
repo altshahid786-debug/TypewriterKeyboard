@@ -5,6 +5,8 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.inputmethodservice.InputMethodService;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.view.KeyEvent;
@@ -21,6 +23,7 @@ public class TypewriterInputMethodService extends InputMethodService {
     private Prefs prefs;
     private SoundEngine sound;
     private ClipboardManager clipboardManager;
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
 
     private KeyboardDrawers.TranslateBarView translateBar;
     private KeyboardToolbarView toolbar;
@@ -34,6 +37,14 @@ public class TypewriterInputMethodService extends InputMethodService {
     private boolean translateOpen = false;
     private long lastShiftTapMs = 0L;
     private int currentAction = EditorInfo.IME_ACTION_UNSPECIFIED;
+
+    // Local synchronous mirror of text before cursor so suggestions NEVER lag behind app IPC!
+    private final StringBuilder typedBuffer = new StringBuilder();
+    private PredictionEngine.Result lastResult = PredictionEngine.analyze("");
+    // Undo state when Space triggers an autocorrect
+    private String lastAutoOriginal = null;
+    private String lastAutoReplaced = null;
+    private boolean expectingSelectionFromSelf = false;
 
     private final ClipboardManager.OnPrimaryClipChangedListener clipListener = () -> {
         try {
@@ -69,9 +80,12 @@ public class TypewriterInputMethodService extends InputMethodService {
                 playFeedback("key");
                 InputConnection ic = getCurrentInputConnection();
                 if (ic == null) return;
-                CharSequence before = ic.getTextBeforeCursor(200, 0);
-                if (before != null && before.length() > 0) ic.deleteSurroundingText(before.length(), 0);
+                String before = currentTextForLookup(200);
+                if (!before.isEmpty()) ic.deleteSurroundingText(before.length(), 0);
+                markSelfEdit();
                 ic.commitText(translated, 1);
+                resetBufferTo(translated);
+                clearAutoUndo();
                 prefs.addClip(translated, false);
                 updateSuggestions();
             },
@@ -79,9 +93,12 @@ public class TypewriterInputMethodService extends InputMethodService {
                 playFeedback("key");
                 InputConnection ic = getCurrentInputConnection();
                 if (ic == null) return;
-                CharSequence before = ic.getTextBeforeCursor(200, 0);
-                if (before != null && before.length() > 0) ic.deleteSurroundingText(before.length(), 0);
+                String before = currentTextForLookup(200);
+                if (!before.isEmpty()) ic.deleteSurroundingText(before.length(), 0);
+                markSelfEdit();
                 ic.commitText(phrase, 1);
+                resetBufferTo(phrase);
+                clearAutoUndo();
                 updateSuggestions();
             },
             () -> {
@@ -100,7 +117,7 @@ public class TypewriterInputMethodService extends InputMethodService {
                 translateOpen = !translateOpen;
                 translateBar.setVisibility(translateOpen ? View.VISIBLE : View.GONE);
                 toolbar.setTranslateOpen(translateOpen);
-                if (translateOpen) translateBar.updateTranslation(textBefore(200));
+                if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
             }
             @Override public void onClipboardClick() {
                 playFeedback("key");
@@ -112,16 +129,22 @@ public class TypewriterInputMethodService extends InputMethodService {
                 playFeedback("key");
                 InputConnection ic = getCurrentInputConnection();
                 if (ic == null) return;
-                String before = textBefore(40);
+                String before = typedBuffer.toString();
+                if (before.isEmpty()) before = textBefore(60);
                 if (!before.isEmpty() && !Character.isWhitespace(before.charAt(before.length() - 1))) {
                     int n = 0;
                     for (int i = before.length() - 1; i >= 0 && !Character.isWhitespace(before.charAt(i)); i--) n++;
+                    markSelfEdit();
                     ic.deleteSurroundingText(n, 0);
+                    trimBufferEnd(n);
                 }
+                markSelfEdit();
                 ic.commitText(word + " ", 1);
+                appendBuffer(word + " ");
+                clearAutoUndo();
                 if (keyView.shiftState == TypewriterKeyView.ShiftState.ONCE) keyView.setShiftState(TypewriterKeyView.ShiftState.OFF);
                 updateSuggestions();
-                if (translateOpen) translateBar.updateTranslation(textBefore(200));
+                if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
             }
         };
 
@@ -130,25 +153,54 @@ public class TypewriterInputMethodService extends InputMethodService {
             @Override public void onKeyChar(String ch) {
                 InputConnection ic = getCurrentInputConnection();
                 if (ic == null) return;
+                markSelfEdit();
                 ic.commitText(ch, 1);
+                appendBuffer(ch);
+                clearAutoUndo();
                 if (keyView.layer == TypewriterKeyView.KeyboardLayer.ABC && keyView.shiftState == TypewriterKeyView.ShiftState.ONCE) {
                     keyView.setShiftState(TypewriterKeyView.ShiftState.OFF);
                 }
                 updateSuggestions();
-                if (translateOpen) translateBar.updateTranslation(textBefore(200));
+                if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
             }
             @Override public void onBackspace() { doBackspace(); }
             @Override public void onSpace() {
                 InputConnection ic = getCurrentInputConnection();
                 if (ic == null) return;
+                // Auto-correct misspelled word / contraction on Space when enabled!
+                String target = prefs.isAutoCorrectEnabled() ? lastResult.autoCorrectTarget : null;
+                String buf = typedBuffer.toString();
+                if (target != null && !buf.isEmpty() && !Character.isWhitespace(buf.charAt(buf.length() - 1))) {
+                    String[] parts = buf.split("\\s+");
+                    String rawTok = parts[parts.length - 1];
+                    String cleanTok = rawTok.replaceAll("^[^A-Za-z']+|[^A-Za-z']+$", "");
+                    if (!cleanTok.isEmpty() && !cleanTok.equals(target) && rawTok.equals(cleanTok)) {
+                        markSelfEdit();
+                        ic.deleteSurroundingText(cleanTok.length(), 0);
+                        trimBufferEnd(cleanTok.length());
+                        markSelfEdit();
+                        ic.commitText(target + " ", 1);
+                        appendBuffer(target + " ");
+                        lastAutoOriginal = cleanTok;
+                        lastAutoReplaced = target + " ";
+                        autoUpdateShift();
+                        updateSuggestions();
+                        if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
+                        return;
+                    }
+                }
+                clearAutoUndo();
+                markSelfEdit();
                 ic.commitText(" ", 1);
+                appendBuffer(" ");
                 autoUpdateShift();
                 updateSuggestions();
-                if (translateOpen) translateBar.updateTranslation(textBefore(200));
+                if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
             }
             @Override public void onEnter() {
                 InputConnection ic = getCurrentInputConnection();
                 if (ic == null) return;
+                clearAutoUndo();
                 switch (currentAction) {
                     case EditorInfo.IME_ACTION_SEND:
                     case EditorInfo.IME_ACTION_SEARCH:
@@ -156,9 +208,12 @@ public class TypewriterInputMethodService extends InputMethodService {
                     case EditorInfo.IME_ACTION_DONE:
                     case EditorInfo.IME_ACTION_NEXT:
                         ic.performEditorAction(currentAction);
+                        typedBuffer.setLength(0);
                         break;
                     default:
+                        markSelfEdit();
                         ic.commitText("\n", 1);
+                        appendBuffer("\n");
                 }
                 autoUpdateShift();
                 updateSuggestions();
@@ -192,16 +247,20 @@ public class TypewriterInputMethodService extends InputMethodService {
                 playFeedback("key");
                 InputConnection ic = getCurrentInputConnection();
                 if (ic == null) return;
-                String prev = textBefore(1);
-                boolean needSp = !prev.isEmpty() && !Character.isWhitespace(prev.charAt(0));
-                ic.commitText((needSp ? " " : "") + clip, 1);
+                String prev = currentTextForLookup(1);
+                boolean needSp = !prev.isEmpty() && !Character.isWhitespace(prev.charAt(prev.length() - 1));
+                String out = (needSp ? " " : "") + clip;
+                markSelfEdit();
+                ic.commitText(out, 1);
+                appendBuffer(out);
+                clearAutoUndo();
                 updateSuggestions();
             },
             () -> {
                 InputConnection ic = getCurrentInputConnection();
                 if (ic == null) return;
                 CharSequence sel = ic.getSelectedText(0);
-                String txt = (sel != null && sel.length() > 0) ? sel.toString() : textBefore(200);
+                String txt = (sel != null && sel.length() > 0) ? sel.toString() : currentTextForLookup(200);
                 if (!txt.trim().isEmpty()) prefs.addClip(txt, true);
             },
             () -> showDrawer("keys")
@@ -213,7 +272,12 @@ public class TypewriterInputMethodService extends InputMethodService {
             em -> {
                 playFeedback("key");
                 InputConnection ic = getCurrentInputConnection();
-                if (ic != null) ic.commitText(em, 1);
+                if (ic != null) {
+                    markSelfEdit();
+                    ic.commitText(em, 1);
+                    appendBuffer(em);
+                }
+                clearAutoUndo();
                 updateSuggestions();
             },
             this::doBackspace,
@@ -229,7 +293,12 @@ public class TypewriterInputMethodService extends InputMethodService {
             txt -> {
                 playFeedback("key");
                 InputConnection ic = getCurrentInputConnection();
-                if (ic != null) ic.commitText(txt, 1);
+                if (ic != null) {
+                    markSelfEdit();
+                    ic.commitText(txt, 1);
+                    appendBuffer(txt);
+                }
+                clearAutoUndo();
             },
             () -> sound.playBellOnly(),
             () -> showDrawer("keys")
@@ -253,33 +322,116 @@ public class TypewriterInputMethodService extends InputMethodService {
         playFeedback("back");
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+
+        // Instant undo if user taps Backspace immediately after an auto-correction!
+        if (lastAutoOriginal != null && lastAutoReplaced != null && typedBuffer.toString().endsWith(lastAutoReplaced)) {
+            int len = lastAutoReplaced.length();
+            String restore = lastAutoOriginal;
+            clearAutoUndo();
+            markSelfEdit();
+            ic.deleteSurroundingText(len, 0);
+            trimBufferEnd(len);
+            markSelfEdit();
+            ic.commitText(restore, 1);
+            appendBuffer(restore);
+            autoUpdateShift();
+            updateSuggestions();
+            if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
+            return;
+        }
+        clearAutoUndo();
+
         CharSequence sel = ic.getSelectedText(0);
         if (sel != null && sel.length() > 0) {
+            markSelfEdit();
             ic.commitText("", 1);
+            syncBufferFromInput();
         } else {
-            String before = textBefore(4);
+            String before = currentTextForLookup(4);
             if (before.length() >= 2 && Character.isLowSurrogate(before.charAt(before.length() - 1))
                 && Character.isHighSurrogate(before.charAt(before.length() - 2))) {
+                markSelfEdit();
                 ic.deleteSurroundingText(2, 0);
+                trimBufferEnd(2);
             } else {
+                markSelfEdit();
                 ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL));
                 ic.sendKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL));
+                trimBufferEnd(1);
             }
         }
         autoUpdateShift();
         updateSuggestions();
-        if (translateOpen) translateBar.updateTranslation(textBefore(200));
+        if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
+    }
+
+    private void clearAutoUndo() {
+        lastAutoOriginal = null;
+        lastAutoReplaced = null;
+    }
+
+    private void markSelfEdit() {
+        expectingSelectionFromSelf = true;
+        uiHandler.removeCallbacks(resetSelfEditFlag);
+        uiHandler.postDelayed(resetSelfEditFlag, 180L);
+    }
+
+    private final Runnable resetSelfEditFlag = () -> expectingSelectionFromSelf = false;
+
+    private void appendBuffer(String s) {
+        typedBuffer.append(s);
+        if (typedBuffer.length() > 220) typedBuffer.delete(0, typedBuffer.length() - 220);
+    }
+
+    private void trimBufferEnd(int n) {
+        int newLen = Math.max(0, typedBuffer.length() - n);
+        typedBuffer.setLength(newLen);
+    }
+
+    private void resetBufferTo(String s) {
+        typedBuffer.setLength(0);
+        appendBuffer(s);
+    }
+
+    private void syncBufferFromInput() {
+        resetBufferTo(textBefore(200));
+    }
+
+    private String currentTextForLookup(int max) {
+        if (typedBuffer.length() > 0) {
+            return typedBuffer.length() > max
+                ? typedBuffer.substring(typedBuffer.length() - max)
+                : typedBuffer.toString();
+        }
+        return textBefore(max);
     }
 
     private String textBefore(int n) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return "";
-        CharSequence cs = ic.getTextBeforeCursor(n, 0);
-        return cs != null ? cs.toString() : "";
+        try {
+            CharSequence cs = ic.getTextBeforeCursor(n, 0);
+            return cs != null ? cs.toString() : "";
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    @Override public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd, int candidatesStart, int candidatesEnd) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd);
+        if (!expectingSelectionFromSelf) {
+            // User manually tapped elsewhere in the text field — resync buffer!
+            clearAutoUndo();
+            syncBufferFromInput();
+            if (toolbar != null) updateSuggestions();
+            if (translateOpen && translateBar != null) translateBar.updateTranslation(currentTextForLookup(200));
+        }
     }
 
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        clearAutoUndo();
+        syncBufferFromInput();
         applyAllThemes();
         if (info != null) {
             currentAction = info.imeOptions & EditorInfo.IME_MASK_ACTION;
@@ -294,7 +446,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         }
         autoUpdateShift();
         updateSuggestions();
-        if (translateOpen) translateBar.updateTranslation(textBefore(200));
+        if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
     }
 
     private void showDrawer(String name) {
@@ -324,37 +476,49 @@ public class TypewriterInputMethodService extends InputMethodService {
 
     private void autoUpdateShift() {
         if (keyView.shiftState == TypewriterKeyView.ShiftState.LOCK) return;
-        String before = textBefore(4);
+        String before = currentTextForLookup(4);
         keyView.setShiftState((before.isEmpty() || SENTENCE_END.matcher(before).find())
             ? TypewriterKeyView.ShiftState.ONCE : TypewriterKeyView.ShiftState.OFF);
     }
 
     private void updateSuggestions() {
-        toolbar.setSuggestions(PredictionEngine.suggest(textBefore(60)));
+        String before = currentTextForLookup(80);
+        lastResult = PredictionEngine.analyze(before);
+        boolean highlight = prefs.isAutoCorrectEnabled() && lastResult.autoCorrectTarget != null;
+        toolbar.setSuggestions(lastResult.suggestions, highlight, lastResult.primaryIndex);
     }
 
     private void playFeedback(String kind) {
+        if ("lp".equals(kind)) {
+            // Subtle tactile bump when long-press alternate strip opens
+            vibrateMs(12L);
+            return;
+        }
         if ("space".equals(kind)) sound.playSpace();
         else if ("back".equals(kind)) sound.playBackspace();
         else if ("enter".equals(kind)) sound.playEnterBell();
         else sound.playKey();
 
-        if (prefs.isHapticEnabled()) {
-            try {
-                Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-                if (v != null && v.hasVibrator()) {
-                    long ms = "soft".equals(prefs.getKeyFeel()) ? 10L : ("heavy".equals(prefs.getKeyFeel()) ? 24L : 16L);
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
-                    } else {
-                        v.vibrate(ms);
-                    }
+        long ms = "soft".equals(prefs.getKeyFeel()) ? 10L : ("heavy".equals(prefs.getKeyFeel()) ? 24L : 16L);
+        vibrateMs(ms);
+    }
+
+    private void vibrateMs(long ms) {
+        if (!prefs.isHapticEnabled()) return;
+        try {
+            Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+            if (v != null && v.hasVibrator()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    v.vibrate(ms);
                 }
-            } catch (Exception ignored) {}
-        }
+            }
+        } catch (Exception ignored) {}
     }
 
     @Override public void onDestroy() {
+        uiHandler.removeCallbacksAndMessages(null);
         try { if (clipboardManager != null) clipboardManager.removePrimaryClipChangedListener(clipListener); } catch (Exception ignored) {}
         sound.release();
         super.onDestroy();

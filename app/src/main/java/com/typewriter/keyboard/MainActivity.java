@@ -63,7 +63,7 @@ public class MainActivity extends Activity {
         TextView t1 = new TextView(this);
         t1.setText("Typewriter Keyboard"); t1.setTextSize(18f); t1.setTypeface(Typeface.DEFAULT_BOLD); t1.setTextColor(Color.WHITE);
         TextView t2 = new TextView(this);
-        t2.setText("Vintage mechanical keys · v1.0.0"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
+        t2.setText("Vintage mechanical keys · v1.1.0"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
         titleCol.addView(t1); titleCol.addView(t2);
 
         TextView dingBtn = new TextView(this);
@@ -212,6 +212,7 @@ public class MainActivity extends Activity {
                     ? TypewriterKeyView.KeyboardLayer.SYM : TypewriterKeyView.KeyboardLayer.NUM);
             }
             @Override public void onKeyFeedback(String kind) {
+                if ("lp".equals(kind)) return;
                 if ("space".equals(kind)) sound.playSpace();
                 else if ("enter".equals(kind)) sound.playEnterBell();
                 else sound.playKey();
@@ -381,6 +382,8 @@ public class MainActivity extends Activity {
     private void renderToggles() {
         togglesWrap.removeAllViews();
         String[] labels = {
+            "Auto-Correct & Full-Word Suggestions",
+            "Long-Press Number & Symbol Hints",
             "Typewriter Clack & Bell Sound",
             "Haptic Vibration Feedback",
             "Steel Levers & Coiled Springs",
@@ -389,10 +392,13 @@ public class MainActivity extends Activity {
             "Online Translation (opt-in)"
         };
         boolean[] vals = {
+            prefs.isAutoCorrectEnabled(), prefs.isKeyHintsEnabled(),
             prefs.isSoundEnabled(), prefs.isHapticEnabled(), prefs.isLeversEnabled(),
             prefs.isPopupEnabled(), prefs.isAlwaysUppercase(), prefs.isOnlineTranslate()
         };
         Runnable[] acts = {
+            () -> prefs.setAutoCorrectEnabled(!prefs.isAutoCorrectEnabled()),
+            () -> prefs.setKeyHintsEnabled(!prefs.isKeyHintsEnabled()),
             () -> prefs.setSoundEnabled(!prefs.isSoundEnabled()),
             () -> prefs.setHapticEnabled(!prefs.isHapticEnabled()),
             () -> prefs.setLeversEnabled(!prefs.isLeversEnabled()),

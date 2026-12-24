@@ -26,8 +26,8 @@ echo "==> Linking resources (aapt2 link)..."
   --java "${OUT_DIR}/gen" \
   --min-sdk-version 24 \
   --target-sdk-version 35 \
-  --version-code 1 \
-  --version-name "1.0.0" \
+  --version-code 2 \
+  --version-name "1.1.0" \
   -o "${OUT_DIR}/unaligned.apk" \
   "${OUT_DIR}/compiled_res.zip" \
   --auto-add-overlay
@@ -77,7 +77,7 @@ if [ ! -f "${KEYSTORE}" ]; then
 fi
 
 # 8. Sign APK (v1 + v2 + v3) & verify
-FINAL_APK="TypewriterKeyboard-v1.0.0.apk"
+FINAL_APK="TypewriterKeyboard-v1.1.0.apk"
 echo "==> Signing APK (${FINAL_APK})..."
 "${BUILD_TOOLS}/apksigner" sign \
   --ks "${KEYSTORE}" \

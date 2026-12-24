@@ -82,8 +82,41 @@ public class KeyboardToolbarView extends LinearLayout {
 
     private int dp(float v) { return (int) (v * density); }
 
+    private boolean highlightPrimary = false;
+    private int primaryIndex = 1;
+
     public void setSuggestions(List<String> words) {
-        for (int i = 0; i < 3; i++) sugViews.get(i).setText(i < words.size() ? words.get(i) : "");
+        setSuggestions(words, false, 1);
+    }
+
+    public void setSuggestions(List<String> words, boolean isAutoCorrect, int primaryIdx) {
+        highlightPrimary = isAutoCorrect;
+        primaryIndex = primaryIdx;
+        for (int i = 0; i < 3; i++) {
+            sugViews.get(i).setText(i < words.size() ? words.get(i) : "");
+        }
+        applySuggestionStyle();
+    }
+
+    private void applySuggestionStyle() {
+        TypewriterTheme t = prefs.getTheme();
+        for (int i = 0; i < 3; i++) {
+            TextView tv = sugViews.get(i);
+            boolean isPrimary = (i == primaryIndex && tv.getText().length() > 0);
+            if (isPrimary && highlightPrimary) {
+                tv.setTextColor(t.accentInk);
+                tv.setTypeface(Typeface.DEFAULT_BOLD);
+                tv.setBackgroundColor(t.accentSoft);
+            } else if (isPrimary) {
+                tv.setTextColor(t.text);
+                tv.setTypeface(Typeface.create(Typeface.DEFAULT, Typeface.BOLD));
+                tv.setBackgroundColor(Color.TRANSPARENT);
+            } else {
+                tv.setTextColor(t.muted);
+                tv.setTypeface(Typeface.DEFAULT);
+                tv.setBackgroundColor(Color.TRANSPARENT);
+            }
+        }
     }
 
     public void setActiveDrawer(String d) { activeDrawer = d; applyTheme(); }
@@ -95,7 +128,7 @@ public class KeyboardToolbarView extends LinearLayout {
         setBackgroundColor(t.toolbarBg);
         div1.setBackgroundColor(t.toolbarBorder);
         div2.setBackgroundColor(t.toolbarBorder);
-        for (TextView tv : sugViews) tv.setTextColor(t.text);
+        applySuggestionStyle();
 
         btnThemes.apply(t.text, t.accent, t.accentSoft, "themes".equals(activeDrawer));
         btnTranslate.apply(t.text, t.accent, t.accentSoft, translateOpen);

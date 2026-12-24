@@ -696,6 +696,32 @@ public class KeyboardDrawers {
                 fxRow.addView(pill, lp);
             }
             body.addView(fxRow);
+
+            LinearLayout typingRow = new LinearLayout(ctx);
+            typingRow.setOrientation(HORIZONTAL);
+            String[] tLabels = {"Auto-Correct", "Hold Key Hints"};
+            boolean[] tVals = {prefs.isAutoCorrectEnabled(), prefs.isKeyHintsEnabled()};
+            Runnable[] tActs = {
+                () -> prefs.setAutoCorrectEnabled(!prefs.isAutoCorrectEnabled()),
+                () -> prefs.setKeyHintsEnabled(!prefs.isKeyHintsEnabled())
+            };
+            for (int i = 0; i < 2; i++) {
+                final Runnable act = tActs[i];
+                boolean on = tVals[i];
+                TextView pill = new TextView(ctx);
+                pill.setText(tLabels[i] + ": " + (on ? "ON" : "OFF"));
+                pill.setTextSize(11f); pill.setTypeface(Typeface.DEFAULT_BOLD); pill.setGravity(Gravity.CENTER);
+                pill.setTextColor(on ? Color.WHITE : t.muted);
+                pill.setBackground(roundBg(on ? t.accent : t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 14)));
+                pill.setPadding(dp(ctx, 6), dp(ctx, 6), dp(ctx, 6), dp(ctx, 6));
+                pill.setOnClickListener(v -> { act.run(); onChanged.run(); refresh(); });
+                LayoutParams lp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+                if (i == 0) lp.setMarginEnd(dp(ctx, 5));
+                typingRow.addView(pill, lp);
+            }
+            LayoutParams trLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            trLp.topMargin = dp(ctx, 6);
+            body.addView(typingRow, trLp);
         }
     }
 

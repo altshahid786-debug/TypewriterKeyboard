@@ -52,6 +52,12 @@ public class Prefs {
     public boolean isAlwaysUppercase() { return sp.getBoolean("always_uppercase", true); }
     public void setAlwaysUppercase(boolean v) { sp.edit().putBoolean("always_uppercase", v).apply(); }
 
+    public boolean isAutoCorrectEnabled() { return sp.getBoolean("auto_correct", true); }
+    public void setAutoCorrectEnabled(boolean v) { sp.edit().putBoolean("auto_correct", v).apply(); }
+
+    public boolean isKeyHintsEnabled() { return sp.getBoolean("key_hints", true); }
+    public void setKeyHintsEnabled(boolean v) { sp.edit().putBoolean("key_hints", v).apply(); }
+
     public String getKeyFeel() { return sp.getString("key_feel", "crisp"); }
     public void setKeyFeel(String v) { sp.edit().putString("key_feel", v).apply(); }
 
