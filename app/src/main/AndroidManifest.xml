@@ -3,8 +3,16 @@
     package="com.typewriter.keyboard">
 
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Used only when the user explicitly toggles Online mode inside the Translate bar -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Used for GIPHY live search & opt-in Online translation -->
     <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- Android 11+ (API 30-35) package visibility required for SpeechRecognizer discovery -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <application
         android:allowBackup="true"
@@ -36,6 +44,13 @@
                 android:name="android.view.im"
                 android:resource="@xml/method" />
         </service>
+
+        <!-- Serves animated reaction GIFs & cached GIPHY GIFs via commitContent() -->
+        <provider
+            android:name=".GifFileProvider"
+            android:authorities="com.typewriter.keyboard.gifs"
+            android:exported="false"
+            android:grantUriPermissions="true" />
 
     </application>
 </manifest>

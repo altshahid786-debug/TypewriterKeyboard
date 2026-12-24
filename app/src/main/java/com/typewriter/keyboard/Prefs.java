@@ -131,6 +131,15 @@ public class Prefs {
     public String getSkinTone() { return sp.getString("skin_tone", ""); }
     public void setSkinTone(String v) { sp.edit().putString("skin_tone", v).apply(); }
 
+    public String getGiphyApiKey() { return sp.getString("giphy_api_key", ""); }
+    public void setGiphyApiKey(String v) { sp.edit().putString("giphy_api_key", v == null ? "" : v.trim()).apply(); }
+
+    public boolean isWhisperMode() { return sp.getBoolean("whisper_mode", true); }
+    public void setWhisperMode(boolean v) { sp.edit().putBoolean("whisper_mode", v).apply(); }
+
+    public boolean isContinuousVoice() { return sp.getBoolean("continuous_voice", true); }
+    public void setContinuousVoice(boolean v) { sp.edit().putBoolean("continuous_voice", v).apply(); }
+
     public TypewriterTheme getTheme() { return TypewriterTheme.byId(getThemeId()); }
     public TypewriterTheme.BackspaceAccent getBsAccent() { return TypewriterTheme.bsById(getBsAccentId()); }
 

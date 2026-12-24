@@ -2,6 +2,7 @@ package com.typewriter.keyboard;
 
 import android.content.Context;
 import android.graphics.*;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -13,6 +14,8 @@ import java.util.List;
 public class KeyboardToolbarView extends LinearLayout {
     public interface Listener {
         void onThemesClick();
+        void onVoiceClick();
+        void onGifClick();
         void onTranslateClick();
         void onClipboardClick();
         void onGhostClick();
@@ -23,12 +26,13 @@ public class KeyboardToolbarView extends LinearLayout {
     private final float density;
     public Listener listener;
     private final List<TextView> sugViews = new ArrayList<>();
-    private final MiniIconButton btnThemes, btnTranslate, btnClipboard, btnGhost;
+    private final MiniIconButton btnThemes, btnVoice, btnGif, btnTranslate, btnClipboard, btnGhost;
     private final View div1, div2;
 
     public String activeDrawer = "keys";
     public boolean translateOpen = false;
     public boolean showClipDot = false;
+    public boolean voiceActive = false;
 
     public KeyboardToolbarView(Context context, Prefs prefs) {
         super(context);
@@ -36,11 +40,11 @@ public class KeyboardToolbarView extends LinearLayout {
         this.density = context.getResources().getDisplayMetrics().density;
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
-        setPadding(dp(6), 0, dp(6), 0);
+        setPadding(dp(4), 0, dp(4), 0);
         setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(44)));
 
         btnThemes = new MiniIconButton(context, MiniIconButton.Kind.TYPEWRITER, () -> { if (listener != null) listener.onThemesClick(); });
-        addView(btnThemes, new LayoutParams(dp(36), dp(36)));
+        addView(btnThemes, new LayoutParams(dp(33), dp(36)));
 
         LinearLayout sugWrap = new LinearLayout(context);
         sugWrap.setOrientation(HORIZONTAL);
@@ -54,9 +58,10 @@ public class KeyboardToolbarView extends LinearLayout {
         for (int i = 0; i < 3; i++) {
             final TextView tv = new TextView(context);
             tv.setGravity(Gravity.CENTER);
-            tv.setTextSize(14f);
+            tv.setTextSize(13f);
             tv.setSingleLine(true);
-            tv.setPadding(dp(4), 0, dp(4), 0);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            tv.setPadding(dp(2), 0, dp(2), 0);
             tv.setLayoutParams(new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
             tv.setOnClickListener(v -> {
                 String w = tv.getText().toString();
@@ -69,12 +74,16 @@ public class KeyboardToolbarView extends LinearLayout {
         }
         addView(sugWrap);
 
+        btnVoice = new MiniIconButton(context, MiniIconButton.Kind.VOICE, () -> { if (listener != null) listener.onVoiceClick(); });
+        btnGif = new MiniIconButton(context, MiniIconButton.Kind.GIF, () -> { if (listener != null) listener.onGifClick(); });
         btnTranslate = new MiniIconButton(context, MiniIconButton.Kind.TRANSLATE, () -> { if (listener != null) listener.onTranslateClick(); });
         btnClipboard = new MiniIconButton(context, MiniIconButton.Kind.CLIPBOARD, () -> { if (listener != null) listener.onClipboardClick(); });
         btnGhost = new MiniIconButton(context, MiniIconButton.Kind.GHOST, () -> { if (listener != null) listener.onGhostClick(); });
-        addView(btnTranslate, new LayoutParams(dp(35), dp(36)));
-        addView(btnClipboard, new LayoutParams(dp(35), dp(36)));
-        addView(btnGhost, new LayoutParams(dp(35), dp(36)));
+        addView(btnVoice, new LayoutParams(dp(29), dp(36)));
+        addView(btnGif, new LayoutParams(dp(30), dp(36)));
+        addView(btnTranslate, new LayoutParams(dp(29), dp(36)));
+        addView(btnClipboard, new LayoutParams(dp(29), dp(36)));
+        addView(btnGhost, new LayoutParams(dp(28), dp(36)));
 
         setSuggestions(Arrays.asList("I'm", "I", "The"));
         applyTheme();
@@ -122,6 +131,7 @@ public class KeyboardToolbarView extends LinearLayout {
     public void setActiveDrawer(String d) { activeDrawer = d; applyTheme(); }
     public void setTranslateOpen(boolean o) { translateOpen = o; applyTheme(); }
     public void setShowClipDot(boolean show) { showClipDot = show; btnClipboard.showDot = show; btnClipboard.invalidate(); }
+    public void setVoiceActive(boolean active) { voiceActive = active; btnVoice.showDot = active; applyTheme(); }
 
     public void applyTheme() {
         TypewriterTheme t = prefs.getTheme();
@@ -131,17 +141,22 @@ public class KeyboardToolbarView extends LinearLayout {
         applySuggestionStyle();
 
         btnThemes.apply(t.text, t.accent, t.accentSoft, "themes".equals(activeDrawer));
+        int voiceAccent = voiceActive ? Color.parseColor("#EF4444") : t.accent;
+        int voiceSoft = voiceActive ? 0x26EF4444 : t.accentSoft;
+        btnVoice.apply(t.text, voiceAccent, voiceSoft, voiceActive || "voice".equals(activeDrawer));
+        btnGif.apply(t.text, t.accent, t.accentSoft, "gif".equals(activeDrawer));
         btnTranslate.apply(t.text, t.accent, t.accentSoft, translateOpen);
         btnClipboard.apply(t.text, t.accent, t.accentSoft, "clipboard".equals(activeDrawer));
         btnGhost.apply(t.text, t.accent, t.accentSoft, "ghost".equals(activeDrawer));
     }
 
     private static class MiniIconButton extends View {
-        enum Kind { TYPEWRITER, TRANSLATE, CLIPBOARD, GHOST }
+        enum Kind { TYPEWRITER, VOICE, GIF, TRANSLATE, CLIPBOARD, GHOST }
         private final Kind kind;
         private final float density;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private int iconColor = Color.DKGRAY, accentColor = Color.parseColor("#0D9488"), activeBg = 0x220D9488;
         private boolean active = false;
@@ -154,6 +169,8 @@ public class KeyboardToolbarView extends LinearLayout {
             sp.setStyle(Paint.Style.STROKE);
             sp.setStrokeCap(Paint.Cap.ROUND);
             sp.setStrokeJoin(Paint.Join.ROUND);
+            tp.setTextAlign(Paint.Align.CENTER);
+            tp.setTypeface(Typeface.DEFAULT_BOLD);
             setClickable(true);
             setFocusable(true);
             setOnClickListener(v -> onClick.run());
@@ -170,73 +187,98 @@ public class KeyboardToolbarView extends LinearLayout {
             float cx = getWidth() / 2f, cy = getHeight() / 2f;
             if (active) {
                 p.setColor(activeBg);
-                canvas.drawRoundRect(dp(2f), dp(3f), getWidth() - dp(2f), getHeight() - dp(3f), dp(9f), dp(9f), p);
+                canvas.drawRoundRect(dp(1.5f), dp(4f), getWidth() - dp(1.5f), getHeight() - dp(4f), dp(8f), dp(8f), p);
                 sp.setColor(accentColor);
-                sp.setStrokeWidth(dp(1.2f));
-                canvas.drawRoundRect(dp(2f), dp(3f), getWidth() - dp(2f), getHeight() - dp(3f), dp(9f), dp(9f), sp);
+                sp.setStrokeWidth(dp(1.1f));
+                canvas.drawRoundRect(dp(1.5f), dp(4f), getWidth() - dp(1.5f), getHeight() - dp(4f), dp(8f), dp(8f), sp);
             }
             int col = active ? accentColor : iconColor;
             switch (kind) {
                 case TYPEWRITER: {
-                    RectF rect = new RectF(cx - dp(9.5f), cy - dp(9.5f), cx + dp(9.5f), cy + dp(9.5f));
+                    RectF rect = new RectF(cx - dp(9f), cy - dp(9f), cx + dp(9f), cy + dp(9f));
                     p.setColor(Color.parseColor("#5CE1D6"));
-                    canvas.drawRoundRect(rect, dp(4.5f), dp(4.5f), p);
+                    canvas.drawRoundRect(rect, dp(4.2f), dp(4.2f), p);
                     sp.setColor(Color.parseColor("#183238"));
-                    sp.setStrokeWidth(dp(1.5f));
-                    canvas.drawRoundRect(rect, dp(4.5f), dp(4.5f), sp);
-                    RectF paper = new RectF(cx - dp(6.5f), cy - dp(6.5f), cx + dp(6.5f), cy - dp(1f));
+                    sp.setStrokeWidth(dp(1.4f));
+                    canvas.drawRoundRect(rect, dp(4.2f), dp(4.2f), sp);
+                    RectF paper = new RectF(cx - dp(6f), cy - dp(6f), cx + dp(6f), cy - dp(1f));
                     p.setColor(Color.parseColor("#E8FFFC"));
-                    canvas.drawRoundRect(paper, dp(1.5f), dp(1.5f), p);
-                    sp.setStrokeWidth(dp(1.1f));
-                    canvas.drawRoundRect(paper, dp(1.5f), dp(1.5f), sp);
+                    canvas.drawRoundRect(paper, dp(1.4f), dp(1.4f), p);
+                    sp.setStrokeWidth(dp(1.0f));
+                    canvas.drawRoundRect(paper, dp(1.4f), dp(1.4f), sp);
                     p.setColor(Color.parseColor("#183238"));
-                    canvas.drawCircle(cx - dp(4.5f), cy + dp(2.2f), dp(1.2f), p);
-                    canvas.drawCircle(cx, cy + dp(2.2f), dp(1.2f), p);
-                    canvas.drawCircle(cx + dp(4.5f), cy + dp(2.2f), dp(1.2f), p);
-                    canvas.drawRoundRect(cx - dp(5f), cy + dp(5f), cx + dp(5f), cy + dp(6.8f), dp(1f), dp(1f), p);
+                    canvas.drawCircle(cx - dp(4.2f), cy + dp(2.1f), dp(1.15f), p);
+                    canvas.drawCircle(cx, cy + dp(2.1f), dp(1.15f), p);
+                    canvas.drawCircle(cx + dp(4.2f), cy + dp(2.1f), dp(1.15f), p);
+                    canvas.drawRoundRect(cx - dp(4.6f), cy + dp(4.8f), cx + dp(4.6f), cy + dp(6.4f), dp(1f), dp(1f), p);
+                    break;
+                }
+                case VOICE: {
+                    // Microphone capsule + U cradle + base stand
+                    p.setColor(col);
+                    canvas.drawRoundRect(cx - dp(3.1f), cy - dp(7.6f), cx + dp(3.1f), cy + dp(0.8f), dp(3.1f), dp(3.1f), p);
+                    sp.setColor(col);
+                    sp.setStrokeWidth(dp(1.5f));
+                    canvas.drawArc(new RectF(cx - dp(5.5f), cy - dp(4.5f), cx + dp(5.5f), cy + dp(3.9f)), 0f, 180f, false, sp);
+                    canvas.drawLine(cx, cy + dp(3.9f), cx, cy + dp(7.2f), sp);
+                    canvas.drawLine(cx - dp(3.4f), cy + dp(7.2f), cx + dp(3.4f), cy + dp(7.2f), sp);
+                    if (showDot) {
+                        p.setColor(Color.parseColor("#EF4444"));
+                        canvas.drawCircle(cx + dp(6.8f), cy - dp(7.2f), dp(2.6f), p);
+                    }
+                    break;
+                }
+                case GIF: {
+                    sp.setColor(col);
+                    sp.setStrokeWidth(dp(1.45f));
+                    canvas.drawRoundRect(cx - dp(10.5f), cy - dp(6.8f), cx + dp(10.5f), cy + dp(6.8f), dp(3f), dp(3f), sp);
+                    tp.setColor(col);
+                    tp.setTextSize(dp(8.4f));
+                    Paint.FontMetrics fm = tp.getFontMetrics();
+                    canvas.drawText("GIF", cx, cy - (fm.ascent + fm.descent) / 2f, tp);
                     break;
                 }
                 case TRANSLATE: {
-                    sp.setColor(col); sp.setStrokeWidth(dp(1.6f));
-                    canvas.drawLine(cx - dp(8.5f), cy - dp(5f), cx - dp(0.5f), cy - dp(5f), sp);
-                    canvas.drawLine(cx - dp(4.5f), cy - dp(7.5f), cx - dp(4.5f), cy - dp(5f), sp);
-                    canvas.drawLine(cx - dp(7f), cy + dp(1.5f), cx - dp(1.5f), cy - dp(5f), sp);
-                    canvas.drawLine(cx - dp(6.2f), cy - dp(2.5f), cx - dp(1.5f), cy + dp(2f), sp);
+                    sp.setColor(col); sp.setStrokeWidth(dp(1.5f));
+                    canvas.drawLine(cx - dp(7.6f), cy - dp(4.6f), cx - dp(0.4f), cy - dp(4.6f), sp);
+                    canvas.drawLine(cx - dp(4f), cy - dp(7f), cx - dp(4f), cy - dp(4.6f), sp);
+                    canvas.drawLine(cx - dp(6.5f), cy + dp(1.2f), cx - dp(1.4f), cy - dp(4.6f), sp);
+                    canvas.drawLine(cx - dp(5.6f), cy - dp(2.2f), cx - dp(1.4f), cy + dp(1.8f), sp);
                     path.reset();
-                    path.moveTo(cx + dp(0.5f), cy + dp(7.5f));
-                    path.lineTo(cx + dp(4.5f), cy - dp(1.5f));
-                    path.lineTo(cx + dp(8.5f), cy + dp(7.5f));
+                    path.moveTo(cx + dp(0.4f), cy + dp(6.8f));
+                    path.lineTo(cx + dp(4f), cy - dp(1.3f));
+                    path.lineTo(cx + dp(7.6f), cy + dp(6.8f));
                     canvas.drawPath(path, sp);
-                    canvas.drawLine(cx + dp(2f), cy + dp(4.2f), cx + dp(7f), cy + dp(4.2f), sp);
+                    canvas.drawLine(cx + dp(1.8f), cy + dp(3.8f), cx + dp(6.2f), cy + dp(3.8f), sp);
                     break;
                 }
                 case CLIPBOARD: {
-                    sp.setColor(col); sp.setStrokeWidth(dp(1.65f));
-                    canvas.drawRoundRect(cx - dp(6.8f), cy - dp(5.5f), cx + dp(6.8f), cy + dp(8.5f), dp(2.2f), dp(2.2f), sp);
+                    sp.setColor(col); sp.setStrokeWidth(dp(1.55f));
+                    canvas.drawRoundRect(cx - dp(6.2f), cy - dp(5.2f), cx + dp(6.2f), cy + dp(7.8f), dp(2f), dp(2f), sp);
                     p.setColor(col);
-                    canvas.drawRoundRect(cx - dp(3.4f), cy - dp(8f), cx + dp(3.4f), cy - dp(3.8f), dp(1.2f), dp(1.2f), p);
+                    canvas.drawRoundRect(cx - dp(3.1f), cy - dp(7.4f), cx + dp(3.1f), cy - dp(3.5f), dp(1.1f), dp(1.1f), p);
                     if (showDot) {
                         p.setColor(accentColor);
-                        canvas.drawCircle(cx + dp(7.5f), cy - dp(7f), dp(2.8f), p);
+                        canvas.drawCircle(cx + dp(6.8f), cy - dp(6.4f), dp(2.6f), p);
                     }
                     break;
                 }
                 case GHOST: {
-                    sp.setColor(col); sp.setStrokeWidth(dp(1.65f));
-                    float top = cy - dp(8f), bot = cy + dp(8f);
+                    sp.setColor(col); sp.setStrokeWidth(dp(1.55f));
+                    float top = cy - dp(7.4f), bot = cy + dp(7.4f);
                     path.reset();
-                    path.moveTo(cx - dp(7f), bot);
-                    path.lineTo(cx - dp(7f), cy - dp(1f));
-                    path.arcTo(new RectF(cx - dp(7f), top, cx + dp(7f), cy + dp(6f)), 180f, 180f, false);
-                    path.lineTo(cx + dp(7f), bot);
-                    path.lineTo(cx + dp(3.5f), bot - dp(2.2f));
+                    path.moveTo(cx - dp(6.3f), bot);
+                    path.lineTo(cx - dp(6.3f), cy - dp(1f));
+                    path.arcTo(new RectF(cx - dp(6.3f), top, cx + dp(6.3f), cy + dp(5.4f)), 180f, 180f, false);
+                    path.lineTo(cx + dp(6.3f), bot);
+                    path.lineTo(cx + dp(3.1f), bot - dp(2f));
                     path.lineTo(cx, bot);
-                    path.lineTo(cx - dp(3.5f), bot - dp(2.2f));
+                    path.lineTo(cx - dp(3.1f), bot - dp(2f));
                     path.close();
                     canvas.drawPath(path, sp);
                     p.setColor(col);
-                    canvas.drawCircle(cx - dp(2.4f), cy - dp(1f), dp(1.05f), p);
-                    canvas.drawCircle(cx + dp(2.4f), cy - dp(1f), dp(1.05f), p);
+                    canvas.drawCircle(cx - dp(2.2f), cy - dp(1f), dp(0.95f), p);
+                    canvas.drawCircle(cx + dp(2.2f), cy - dp(1f), dp(0.95f), p);
                     break;
                 }
             }

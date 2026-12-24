@@ -1,20 +1,35 @@
 package com.typewriter.keyboard;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
+import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.*;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class KeyboardDrawers {
     public interface StringCallback { void accept(String s); }
+    public interface StringSupplier { String get(); }
+    public interface GifCallback { void accept(GifEngine.GifEntry entry); }
 
     private static int dp(Context c, float v) { return (int) (v * c.getResources().getDisplayMetrics().density); }
     private static float dpf(Context c, float v) { return v * c.getResources().getDisplayMetrics().density; }
@@ -227,7 +242,7 @@ public class KeyboardDrawers {
                 outputTv.setText(res);
                 outputTv.setTextColor(t.text);
                 outputTv.setTextDirection(TranslatorEngine.isRtl(to) ? TEXT_DIRECTION_RTL : TEXT_DIRECTION_LTR);
-                statusTv.setText(online ? "Online translation · 13 languages" : "Offline phrase & word engine · 13 languages");
+                statusTv.setText(online ? "Online translation · 36 languages" : "Offline phrase & word engine · 36 languages online");
             }));
         }
 
@@ -387,14 +402,16 @@ public class KeyboardDrawers {
     }
 
     // -------------------------------------------------------------
-    // 3. iOS-Style Emoji Picker Drawer
+    // 3. iOS-Style Emoji Picker Drawer (1,064 unique emojis + Mood Filters)
     // -------------------------------------------------------------
     public static class EmojiDrawerView extends LinearLayout {
         private final Prefs prefs;
         private final StringCallback onEmoji;
         private String activeCat = "smileys";
-        private final TextView catLabel, abcBtn, bsBtn;
-        private final LinearLayout toneBar, gridWrap, tabRow, bottomBar;
+        private String activeFilter = null;
+        private final TextView catLabel, gifJumpBtn, abcBtn, bsBtn;
+        private final LinearLayout toneBar, filterRow, gridWrap, tabRow, bottomBar;
+        public Runnable onOpenGif;
 
         public EmojiDrawerView(Context ctx, Prefs prefs, StringCallback onEmoji, Runnable onBackspace, Runnable onClose) {
             super(ctx);
@@ -405,31 +422,49 @@ public class KeyboardDrawers {
 
             LinearLayout top = new LinearLayout(ctx);
             top.setOrientation(HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
-            top.setPadding(dp(ctx, 12), dp(ctx, 6), dp(ctx, 10), dp(ctx, 4));
+            top.setPadding(dp(ctx, 10), dp(ctx, 5), dp(ctx, 8), dp(ctx, 3));
             catLabel = new TextView(ctx);
-            catLabel.setTextSize(11.5f); catLabel.setTypeface(Typeface.DEFAULT_BOLD);
+            catLabel.setTextSize(10.5f); catLabel.setTypeface(Typeface.DEFAULT_BOLD);
+            catLabel.setSingleLine(true); catLabel.setEllipsize(TextUtils.TruncateAt.END);
+
+            gifJumpBtn = new TextView(ctx);
+            gifJumpBtn.setText("GIF ▸"); gifJumpBtn.setTextSize(10.5f); gifJumpBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            gifJumpBtn.setPadding(dp(ctx, 7), dp(ctx, 2), dp(ctx, 7), dp(ctx, 2));
+            gifJumpBtn.setOnClickListener(v -> { if (onOpenGif != null) onOpenGif.run(); });
+
             toneBar = new LinearLayout(ctx);
             toneBar.setOrientation(HORIZONTAL); toneBar.setGravity(Gravity.CENTER_VERTICAL);
             top.addView(catLabel, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            LayoutParams gjLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            gjLp.setMarginEnd(dp(ctx, 4));
+            top.addView(gifJumpBtn, gjLp);
             top.addView(toneBar);
             addView(top);
+
+            HorizontalScrollView filterScroll = new HorizontalScrollView(ctx);
+            filterScroll.setHorizontalScrollBarEnabled(false);
+            filterRow = new LinearLayout(ctx);
+            filterRow.setOrientation(HORIZONTAL);
+            filterRow.setPadding(dp(ctx, 8), dp(ctx, 1), dp(ctx, 8), dp(ctx, 4));
+            filterScroll.addView(filterRow);
+            addView(filterScroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
 
             ScrollView scroll = new ScrollView(ctx);
             gridWrap = new LinearLayout(ctx);
             gridWrap.setOrientation(VERTICAL);
-            gridWrap.setPadding(dp(ctx, 6), dp(ctx, 2), dp(ctx, 6), dp(ctx, 6));
+            gridWrap.setPadding(dp(ctx, 6), dp(ctx, 1), dp(ctx, 6), dp(ctx, 4));
             scroll.addView(gridWrap);
             addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
 
             bottomBar = new LinearLayout(ctx);
             bottomBar.setOrientation(HORIZONTAL); bottomBar.setGravity(Gravity.CENTER_VERTICAL);
-            bottomBar.setPadding(dp(ctx, 8), dp(ctx, 5), dp(ctx, 8), dp(ctx, 7));
+            bottomBar.setPadding(dp(ctx, 8), dp(ctx, 4), dp(ctx, 8), dp(ctx, 6));
 
             abcBtn = new TextView(ctx);
             abcBtn.setText("ABC"); abcBtn.setTextSize(12.5f);
             abcBtn.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
             abcBtn.setGravity(Gravity.CENTER);
-            abcBtn.setPadding(dp(ctx, 11), dp(ctx, 6), dp(ctx, 11), dp(ctx, 6));
+            abcBtn.setPadding(dp(ctx, 11), dp(ctx, 5), dp(ctx, 11), dp(ctx, 5));
             abcBtn.setOnClickListener(v -> onClose.run());
 
             HorizontalScrollView tabScroll = new HorizontalScrollView(ctx);
@@ -440,7 +475,7 @@ public class KeyboardDrawers {
 
             bsBtn = new TextView(ctx);
             bsBtn.setText("⌫"); bsBtn.setTextSize(15f); bsBtn.setGravity(Gravity.CENTER);
-            bsBtn.setPadding(dp(ctx, 11), dp(ctx, 4), dp(ctx, 11), dp(ctx, 4));
+            bsBtn.setPadding(dp(ctx, 11), dp(ctx, 3), dp(ctx, 11), dp(ctx, 3));
             bsBtn.setOnClickListener(v -> onBackspace.run());
 
             bottomBar.addView(abcBtn);
@@ -461,6 +496,8 @@ public class KeyboardDrawers {
             bottomBar.setBackgroundColor(t.toolbarBg);
             abcBtn.setTextColor(t.text);
             abcBtn.setBackground(roundBg(t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 14)));
+            gifJumpBtn.setTextColor(t.accentInk);
+            gifJumpBtn.setBackground(roundBg(t.accentSoft, t.accent, dp(ctx, 1), dpf(ctx, 10)));
             bsBtn.setTextColor(customBs ? bs.ink : t.bsInk);
             bsBtn.setBackground(roundBg(customBs ? bs.mid : t.bsMid, 0, 0, dpf(ctx, 14)));
 
@@ -474,32 +511,45 @@ public class KeyboardDrawers {
                 d.setStroke(dp(ctx, sel ? 2f : 1f), sel ? t.accent : 0x33000000);
                 dot.setBackground(d);
                 dot.setOnClickListener(v -> { prefs.setSkinTone(st.code); refresh(); });
-                int sz = dp(ctx, sel ? 17 : 14);
+                int sz = dp(ctx, sel ? 16 : 13);
                 LayoutParams lp = new LayoutParams(sz, sz);
-                lp.setMarginStart(dp(ctx, 4));
+                lp.setMarginStart(dp(ctx, 3));
                 toneBar.addView(dot, lp);
+            }
+
+            filterRow.removeAllViews();
+            addFilterPill(ctx, t, "All", activeFilter == null, () -> { activeFilter = null; refresh(); });
+            for (Map.Entry<String, List<String>> e : EmojiData.QUICK_FILTERS.entrySet()) {
+                final String key = e.getKey();
+                addFilterPill(ctx, t, key, key.equals(activeFilter), () -> { activeFilter = key; refresh(); });
             }
 
             tabRow.removeAllViews();
             for (EmojiData.Category c : EmojiData.CATEGORIES) {
-                boolean sel = c.id.equals(activeCat);
+                boolean sel = (activeFilter == null) && c.id.equals(activeCat);
                 TextView tab = new TextView(ctx);
-                tab.setText(c.icon); tab.setTextSize(17f); tab.setGravity(Gravity.CENTER);
-                tab.setAlpha(sel ? 1f : 0.58f);
+                tab.setText(c.icon); tab.setTextSize(16.5f); tab.setGravity(Gravity.CENTER);
+                tab.setAlpha(sel ? 1f : 0.56f);
                 if (sel) tab.setBackground(roundBg(t.accentSoft, 0, 0, dpf(ctx, 8)));
-                tab.setPadding(dp(ctx, 7), dp(ctx, 4), dp(ctx, 7), dp(ctx, 4));
-                tab.setOnClickListener(v -> { activeCat = c.id; refresh(); });
+                tab.setPadding(dp(ctx, 6), dp(ctx, 3), dp(ctx, 6), dp(ctx, 3));
+                tab.setOnClickListener(v -> { activeFilter = null; activeCat = c.id; refresh(); });
                 LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
                 lp.setMarginEnd(dp(ctx, 2));
                 tabRow.addView(tab, lp);
             }
 
-            EmojiData.Category cat = EmojiData.CATEGORIES.get(1);
-            for (EmojiData.Category c : EmojiData.CATEGORIES) if (c.id.equals(activeCat)) { cat = c; break; }
-            catLabel.setText(cat.title.toUpperCase());
+            List<String> items;
+            if (activeFilter != null && EmojiData.QUICK_FILTERS.containsKey(activeFilter)) {
+                items = EmojiData.QUICK_FILTERS.get(activeFilter);
+                catLabel.setText(activeFilter.toUpperCase() + " · " + items.size());
+            } else {
+                EmojiData.Category cat = EmojiData.CATEGORIES.get(1);
+                for (EmojiData.Category c : EmojiData.CATEGORIES) if (c.id.equals(activeCat)) { cat = c; break; }
+                items = "recent".equals(cat.id) ? prefs.getRecentEmojis() : EmojiData.cleanItems(cat);
+                catLabel.setText("recent".equals(cat.id) ? "RECENT" : cat.title.toUpperCase() + " · " + items.size());
+            }
             catLabel.setTextColor(t.muted);
 
-            List<String> items = "recent".equals(cat.id) ? prefs.getRecentEmojis() : cat.items;
             gridWrap.removeAllViews();
             int cols = 8;
             for (int i = 0; i < items.size(); i += cols) {
@@ -507,8 +557,8 @@ public class KeyboardDrawers {
                 row.setOrientation(HORIZONTAL);
                 for (int c = 0; c < cols; c++) {
                     TextView cell = new TextView(ctx);
-                    cell.setGravity(Gravity.CENTER); cell.setTextSize(23f);
-                    cell.setLayoutParams(new LayoutParams(0, dp(ctx, 39), 1f));
+                    cell.setGravity(Gravity.CENTER); cell.setTextSize(22f);
+                    cell.setLayoutParams(new LayoutParams(0, dp(ctx, 36), 1f));
                     int idx = i + c;
                     if (idx < items.size()) {
                         String raw = items.get(idx);
@@ -521,10 +571,23 @@ public class KeyboardDrawers {
                 gridWrap.addView(row);
             }
         }
+
+        private void addFilterPill(Context ctx, TypewriterTheme t, String label, boolean sel, Runnable onClick) {
+            TextView pill = new TextView(ctx);
+            pill.setText(label); pill.setTextSize(10.5f);
+            if (sel) pill.setTypeface(Typeface.DEFAULT_BOLD);
+            pill.setTextColor(sel ? Color.WHITE : t.text);
+            pill.setBackground(roundBg(sel ? t.accent : t.drawerCard, sel ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 11)));
+            pill.setPadding(dp(ctx, 9), dp(ctx, 3), dp(ctx, 9), dp(ctx, 3));
+            pill.setOnClickListener(v -> onClick.run());
+            LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(dp(ctx, 5));
+            filterRow.addView(pill, lp);
+        }
     }
 
     // -------------------------------------------------------------
-    // 4. Themes & Feel Drawer (10 themes + 6 BS accents)
+    // 4. Themes & Feel Drawer (20 themes + 12 BS accents)
     // -------------------------------------------------------------
     public static class ThemesDrawerView extends LinearLayout {
         private final Prefs prefs;
@@ -584,7 +647,7 @@ public class KeyboardDrawers {
 
             body.removeAllViews();
             TextView h1 = new TextView(ctx);
-            h1.setText("COLOR THEMES (10)"); h1.setTextSize(11f); h1.setTypeface(Typeface.DEFAULT_BOLD);
+            h1.setText("COLOR THEMES (" + TypewriterTheme.ALL.size() + ")"); h1.setTextSize(11f); h1.setTypeface(Typeface.DEFAULT_BOLD);
             h1.setTextColor(t.muted); h1.setPadding(dp(ctx, 2), 0, 0, dp(ctx, 6));
             body.addView(h1);
 
@@ -647,26 +710,36 @@ public class KeyboardDrawers {
             }
 
             TextView h2 = new TextView(ctx);
-            h2.setText("BACKSPACE KEY COLOR"); h2.setTextSize(11f); h2.setTypeface(Typeface.DEFAULT_BOLD);
+            h2.setText("BACKSPACE KEY COLOR · " + prefs.getBsAccent().label.toUpperCase());
+            h2.setTextSize(11f); h2.setTypeface(Typeface.DEFAULT_BOLD);
             h2.setTextColor(t.muted); h2.setPadding(dp(ctx, 2), dp(ctx, 6), 0, dp(ctx, 6));
             body.addView(h2);
 
-            LinearLayout bsRow = new LinearLayout(ctx);
-            bsRow.setOrientation(HORIZONTAL);
-            for (TypewriterTheme.BackspaceAccent a : TypewriterTheme.BS_ACCENTS) {
-                boolean active = a.id.equals(prefs.getBsAccentId());
-                View dot = new View(ctx);
-                GradientDrawable d = new GradientDrawable();
-                d.setShape(GradientDrawable.OVAL); d.setColor(a.mid);
-                d.setStroke(dp(ctx, active ? 2.5f : 1f), active ? t.text : 0x55FFFFFF);
-                dot.setBackground(d);
-                dot.setOnClickListener(v -> { prefs.setBsAccentId(a.id); onChanged.run(); refresh(); });
-                int sz = dp(ctx, active ? 28 : 25);
-                LayoutParams lp = new LayoutParams(sz, sz);
-                lp.setMarginEnd(dp(ctx, 9));
-                bsRow.addView(dot, lp);
+            LinearLayout bsWrap = new LinearLayout(ctx);
+            bsWrap.setOrientation(VERTICAL);
+            for (int rStart = 0; rStart < TypewriterTheme.BS_ACCENTS.size(); rStart += 6) {
+                LinearLayout bsRow = new LinearLayout(ctx);
+                bsRow.setOrientation(HORIZONTAL);
+                bsRow.setGravity(Gravity.CENTER_VERTICAL);
+                for (int c = 0; c < 6 && rStart + c < TypewriterTheme.BS_ACCENTS.size(); c++) {
+                    TypewriterTheme.BackspaceAccent a = TypewriterTheme.BS_ACCENTS.get(rStart + c);
+                    boolean active = a.id.equals(prefs.getBsAccentId());
+                    View dot = new View(ctx);
+                    GradientDrawable d = new GradientDrawable();
+                    d.setShape(GradientDrawable.OVAL); d.setColor(a.mid);
+                    d.setStroke(dp(ctx, active ? 2.5f : 1f), active ? t.text : 0x55FFFFFF);
+                    dot.setBackground(d);
+                    dot.setOnClickListener(v -> { prefs.setBsAccentId(a.id); onChanged.run(); refresh(); });
+                    int sz = dp(ctx, active ? 29 : 25);
+                    LayoutParams lp = new LayoutParams(sz, sz);
+                    lp.setMarginEnd(dp(ctx, 12));
+                    bsRow.addView(dot, lp);
+                }
+                LayoutParams brLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+                brLp.bottomMargin = dp(ctx, 8);
+                bsWrap.addView(bsRow, brLp);
             }
-            body.addView(bsRow);
+            body.addView(bsWrap);
 
             TextView h3 = new TextView(ctx);
             h3.setText("SOUND & MECHANICAL FX"); h3.setTextSize(11f); h3.setTypeface(Typeface.DEFAULT_BOLD);
@@ -947,6 +1020,559 @@ public class KeyboardDrawers {
                 rLp.bottomMargin = dp(ctx, 5);
                 body.addView(row, rLp);
             }
+        }
+    }
+
+    // -------------------------------------------------------------
+    // 7. GIFs & Stickers Drawer (Built-in Animated GIFs + Live GIPHY)
+    // -------------------------------------------------------------
+    public static class GifDrawerView extends LinearLayout {
+        private static final ExecutorService THUMB_POOL = Executors.newFixedThreadPool(4);
+        private static final LruCache<String, Bitmap> THUMB_CACHE = new LruCache<>(40);
+
+        private final Prefs prefs;
+        private final GifCallback onSelect;
+        private final StringSupplier typedQuerySupplier;
+        private final Runnable onOpenSettings;
+        private final Handler uiHandler = new Handler(Looper.getMainLooper());
+
+        private final TextView backBtn, titleTv, keyBtn, statusTv;
+        private final LinearLayout tagRow, gridWrap;
+        private String activeTag = "Trending";
+        private List<GifEngine.GifEntry> currentItems = new ArrayList<>(GifEngine.LOCAL_PACK);
+        private int loadGen = 0;
+
+        public GifDrawerView(Context ctx, Prefs prefs, GifCallback onSelect, StringSupplier typedQuerySupplier, Runnable onOpenSettings, Runnable onClose) {
+            super(ctx);
+            this.prefs = prefs;
+            this.onSelect = onSelect;
+            this.typedQuerySupplier = typedQuerySupplier;
+            this.onOpenSettings = onOpenSettings;
+            setOrientation(VERTICAL);
+            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(ctx, 256)));
+
+            LinearLayout header = new LinearLayout(ctx);
+            header.setOrientation(HORIZONTAL); header.setGravity(Gravity.CENTER_VERTICAL);
+            header.setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 4));
+
+            backBtn = new TextView(ctx);
+            backBtn.setText("← Keys"); backBtn.setTextSize(12f); backBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            backBtn.setPadding(dp(ctx, 9), dp(ctx, 4), dp(ctx, 9), dp(ctx, 4));
+            backBtn.setOnClickListener(v -> onClose.run());
+
+            titleTv = new TextView(ctx);
+            titleTv.setText("GIFs & Stickers"); titleTv.setTextSize(13f); titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            titleTv.setPadding(dp(ctx, 9), 0, 0, 0);
+
+            keyBtn = new TextView(ctx);
+            keyBtn.setTextSize(11f); keyBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            keyBtn.setPadding(dp(ctx, 8), dp(ctx, 4), dp(ctx, 8), dp(ctx, 4));
+            keyBtn.setOnClickListener(v -> { if (onOpenSettings != null) onOpenSettings.run(); });
+
+            header.addView(backBtn);
+            header.addView(titleTv, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            header.addView(keyBtn);
+            addView(header);
+
+            HorizontalScrollView tagScroll = new HorizontalScrollView(ctx);
+            tagScroll.setHorizontalScrollBarEnabled(false);
+            tagRow = new LinearLayout(ctx);
+            tagRow.setOrientation(HORIZONTAL);
+            tagRow.setPadding(dp(ctx, 10), dp(ctx, 2), dp(ctx, 10), dp(ctx, 4));
+            tagScroll.addView(tagRow);
+            addView(tagScroll, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+            statusTv = new TextView(ctx);
+            statusTv.setTextSize(10f);
+            statusTv.setSingleLine(true); statusTv.setEllipsize(TextUtils.TruncateAt.END);
+            statusTv.setPadding(dp(ctx, 12), 0, dp(ctx, 12), dp(ctx, 3));
+            addView(statusTv);
+
+            ScrollView scroll = new ScrollView(ctx);
+            gridWrap = new LinearLayout(ctx);
+            gridWrap.setOrientation(VERTICAL);
+            gridWrap.setPadding(dp(ctx, 8), dp(ctx, 2), dp(ctx, 8), dp(ctx, 8));
+            scroll.addView(gridWrap);
+            addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
+
+            refresh();
+        }
+
+        public void refresh() {
+            applyChrome();
+            buildTags();
+            runSearch(activeTag);
+        }
+
+        public void applyThemeOnly() {
+            applyChrome();
+            buildTags();
+            renderGrid();
+        }
+
+        private void applyChrome() {
+            Context ctx = getContext();
+            TypewriterTheme t = prefs.getTheme();
+            setBackgroundColor(t.drawerBg);
+            backBtn.setTextColor(t.text);
+            backBtn.setBackground(roundBg(t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 8)));
+            titleTv.setTextColor(t.text);
+            boolean hasKey = !prefs.getGiphyApiKey().isEmpty();
+            keyBtn.setText(hasKey ? "✓ GIPHY" : "⚙ Add Key");
+            keyBtn.setTextColor(hasKey ? t.accentInk : t.text);
+            keyBtn.setBackground(roundBg(hasKey ? t.accentSoft : t.drawerCard, hasKey ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 9)));
+            statusTv.setTextColor(t.muted);
+        }
+
+        private void buildTags() {
+            Context ctx = getContext();
+            TypewriterTheme t = prefs.getTheme();
+            tagRow.removeAllViews();
+
+            String typed = typedQuerySupplier != null ? typedQuerySupplier.get() : "";
+            if (typed != null) typed = typed.trim();
+            if (typed != null && !typed.isEmpty()) {
+                String q = typed.length() > 22 ? typed.substring(typed.length() - 22).trim() : typed;
+                if (!q.isEmpty()) {
+                    addTagPill(ctx, t, "Search: " + q, q.equalsIgnoreCase(activeTag), () -> {
+                        activeTag = q;
+                        buildTags();
+                        runSearch(q);
+                    });
+                }
+            }
+
+            for (String tag : GifEngine.QUICK_TAGS) {
+                addTagPill(ctx, t, tag, tag.equalsIgnoreCase(activeTag), () -> {
+                    activeTag = tag;
+                    buildTags();
+                    runSearch(tag);
+                });
+            }
+        }
+
+        private void addTagPill(Context ctx, TypewriterTheme t, String label, boolean sel, Runnable onClick) {
+            TextView pill = new TextView(ctx);
+            pill.setText(label); pill.setTextSize(11f);
+            if (sel) pill.setTypeface(Typeface.DEFAULT_BOLD);
+            pill.setTextColor(sel ? Color.WHITE : t.text);
+            pill.setBackground(roundBg(sel ? t.accent : t.drawerCard, sel ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 12)));
+            pill.setPadding(dp(ctx, 9), dp(ctx, 4), dp(ctx, 9), dp(ctx, 4));
+            pill.setOnClickListener(v -> onClick.run());
+            LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(dp(ctx, 5));
+            tagRow.addView(pill, lp);
+        }
+
+        private void runSearch(String query) {
+            final int gen = ++loadGen;
+            String apiKey = prefs.getGiphyApiKey();
+            if (apiKey.isEmpty()) {
+                currentItems = orderLocalForQuery(query);
+                statusTv.setText("Built-in animated GIFs · Tap ⚙ Add Key for live GIPHY search");
+                renderGrid();
+                return;
+            }
+            statusTv.setText("Searching GIPHY for \"" + query + "\"…");
+            GifEngine.searchGiphy(apiKey, query, (items, status) -> uiHandler.post(() -> {
+                if (gen != loadGen) return;
+                currentItems = items;
+                statusTv.setText(status);
+                renderGrid();
+            }));
+        }
+
+        private List<GifEngine.GifEntry> orderLocalForQuery(String query) {
+            String q = query == null ? "" : query.trim().toLowerCase();
+            if (q.isEmpty() || "trending".equals(q)) return new ArrayList<>(GifEngine.LOCAL_PACK);
+            List<GifEngine.GifEntry> first = new ArrayList<>();
+            List<GifEngine.GifEntry> rest = new ArrayList<>();
+            for (GifEngine.GifEntry e : GifEngine.LOCAL_PACK) {
+                if (e.title.toLowerCase().contains(q) || e.webUrl.toLowerCase().contains(q)) first.add(e);
+                else rest.add(e);
+            }
+            first.addAll(rest);
+            return first;
+        }
+
+        private void renderGrid() {
+            Context ctx = getContext();
+            TypewriterTheme t = prefs.getTheme();
+            gridWrap.removeAllViews();
+
+            int cols = 3;
+            for (int i = 0; i < currentItems.size(); i += cols) {
+                LinearLayout row = new LinearLayout(ctx);
+                row.setOrientation(HORIZONTAL);
+                for (int c = 0; c < cols; c++) {
+                    int idx = i + c;
+                    LayoutParams lp = new LayoutParams(0, dp(ctx, 64), 1f);
+                    if (c < cols - 1) lp.setMarginEnd(dp(ctx, 6));
+                    if (idx >= currentItems.size()) {
+                        row.addView(new View(ctx), lp);
+                        continue;
+                    }
+                    final GifEngine.GifEntry entry = currentItems.get(idx);
+                    FrameLayout card = new FrameLayout(ctx);
+                    card.setClickable(true);
+                    card.setFocusable(true);
+                    card.setOnClickListener(v -> { if (onSelect != null) onSelect.accept(entry); });
+
+                    if (entry.isLocal) {
+                        card.setBackground(roundBg(entry.accentColor, 0x44000000, dp(ctx, 1), dpf(ctx, 11)));
+                        TextView tv = new TextView(ctx);
+                        tv.setText(entry.title);
+                        tv.setTextSize(14f);
+                        tv.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+                        tv.setTextColor(Color.WHITE);
+                        tv.setGravity(Gravity.CENTER);
+                        tv.setShadowLayer(dpf(ctx, 2), 0f, dpf(ctx, 1), 0x66000000);
+                        card.addView(tv, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                    } else {
+                        card.setBackground(roundBg(t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 11)));
+                        TextView fallback = new TextView(ctx);
+                        fallback.setText(entry.title);
+                        fallback.setTextSize(10f);
+                        fallback.setTextColor(t.muted);
+                        fallback.setGravity(Gravity.CENTER);
+                        fallback.setMaxLines(2);
+                        fallback.setEllipsize(TextUtils.TruncateAt.END);
+                        fallback.setPadding(dp(ctx, 4), dp(ctx, 4), dp(ctx, 4), dp(ctx, 4));
+                        card.addView(fallback, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+                        ImageView iv = new ImageView(ctx);
+                        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        card.addView(iv, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+                        loadThumb(entry.thumbUrl.isEmpty() ? entry.gifUrl : entry.thumbUrl, iv);
+                    }
+
+                    TextView badge = new TextView(ctx);
+                    badge.setText("GIF");
+                    badge.setTextSize(8.5f);
+                    badge.setTypeface(Typeface.DEFAULT_BOLD);
+                    badge.setTextColor(Color.WHITE);
+                    badge.setBackground(roundBg(0x99000000, 0, 0, dpf(ctx, 4)));
+                    badge.setPadding(dp(ctx, 4), dp(ctx, 1), dp(ctx, 4), dp(ctx, 1));
+                    FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+                    bLp.setMargins(dp(ctx, 4), dp(ctx, 4), dp(ctx, 4), dp(ctx, 4));
+                    card.addView(badge, bLp);
+
+                    row.addView(card, lp);
+                }
+                LayoutParams rLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+                rLp.bottomMargin = dp(ctx, 6);
+                gridWrap.addView(row, rLp);
+            }
+        }
+
+        private void loadThumb(String url, ImageView target) {
+            target.setTag(url);
+            Bitmap cached = THUMB_CACHE.get(url);
+            if (cached != null) {
+                target.setImageBitmap(cached);
+                return;
+            }
+            THUMB_POOL.execute(() -> {
+                HttpURLConnection conn = null;
+                try {
+                    conn = (HttpURLConnection) new URL(url).openConnection();
+                    conn.setConnectTimeout(4500);
+                    conn.setReadTimeout(6000);
+                    try (InputStream is = conn.getInputStream()) {
+                        Bitmap bmp = BitmapFactory.decodeStream(is);
+                        if (bmp != null) {
+                            THUMB_CACHE.put(url, bmp);
+                            uiHandler.post(() -> {
+                                if (url.equals(target.getTag())) target.setImageBitmap(bmp);
+                            });
+                        }
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    if (conn != null) conn.disconnect();
+                }
+            });
+        }
+    }
+
+    // -------------------------------------------------------------
+    // 8. Whisper-Tuned Voice Dictation Drawer & RMS VU Meter
+    // -------------------------------------------------------------
+    public static class RmsMeterView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF bar = new RectF();
+        private float level = 0f;
+        private boolean active = false;
+        private int idleColor = 0x3364748B;
+        private int activeColor = 0xFF0D9488;
+        private int peakColor = 0xFFEF4444;
+        private int phase = 0;
+
+        public RmsMeterView(Context ctx) { super(ctx); }
+
+        public void setColors(int idle, int activeCol, int peak) {
+            this.idleColor = idle; this.activeColor = activeCol; this.peakColor = peak;
+            invalidate();
+        }
+
+        public void setLevel(float norm, boolean isActive) {
+            this.level = Math.max(0f, Math.min(1f, norm));
+            this.active = isActive;
+            this.phase++;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            int n = 21;
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float slot = w / n;
+            float bw = slot * 0.54f;
+            float cy = h / 2f;
+            float minH = h * 0.16f;
+            float maxH = h * 0.88f;
+
+            for (int i = 0; i < n; i++) {
+                float dist = Math.abs(i - (n - 1) / 2f) / ((n - 1) / 2f);
+                float bell = 1f - dist * dist * 0.72f;
+                float ripple = active ? (float) (0.78 + 0.22 * Math.sin(phase * 0.7 + i * 0.85)) : 0f;
+                float bh = minH + (maxH - minH) * level * bell * ripple;
+                if (bh < minH) bh = minH;
+
+                float x = i * slot + (slot - bw) / 2f;
+                bar.set(x, cy - bh / 2f, x + bw, cy + bh / 2f);
+                if (!active || level < 0.04f) paint.setColor(idleColor);
+                else if (level > 0.72f && dist < 0.45f) paint.setColor(peakColor);
+                else paint.setColor(activeColor);
+                canvas.drawRoundRect(bar, bw / 2f, bw / 2f, paint);
+            }
+        }
+    }
+
+    public static class VoiceDrawerView extends LinearLayout {
+        private final Prefs prefs;
+        private final Runnable onToggleListen;
+        private final Runnable onRequestPermission;
+        private final StringCallback onPickAlternative;
+
+        private final TextView backBtn, titleTv, localeTv, whisperPill, contPill, statusTv, transcriptTv, altsLabel, actionBtn, permBtn, hintTv;
+        private final LinearLayout transcriptBox, altsWrap, altsRow;
+        private final HorizontalScrollView altsScroll;
+        private final RmsMeterView meter;
+
+        private boolean listening = false;
+        private boolean hasPermission = true;
+        private String statusText = "Tap Speak or Whisper to begin dictating";
+        private String transcriptText = "";
+        private List<String> alternatives = Collections.emptyList();
+
+        public VoiceDrawerView(Context ctx, Prefs prefs, Runnable onToggleListen, Runnable onRequestPermission, StringCallback onPickAlternative, Runnable onClose) {
+            super(ctx);
+            this.prefs = prefs;
+            this.onToggleListen = onToggleListen;
+            this.onRequestPermission = onRequestPermission;
+            this.onPickAlternative = onPickAlternative;
+            setOrientation(VERTICAL);
+            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(ctx, 256)));
+
+            LinearLayout header = new LinearLayout(ctx);
+            header.setOrientation(HORIZONTAL); header.setGravity(Gravity.CENTER_VERTICAL);
+            header.setPadding(dp(ctx, 10), dp(ctx, 7), dp(ctx, 10), dp(ctx, 4));
+
+            backBtn = new TextView(ctx);
+            backBtn.setText("← Keys"); backBtn.setTextSize(12f); backBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            backBtn.setPadding(dp(ctx, 9), dp(ctx, 4), dp(ctx, 9), dp(ctx, 4));
+            backBtn.setOnClickListener(v -> onClose.run());
+
+            titleTv = new TextView(ctx);
+            titleTv.setText("Voice Dictation"); titleTv.setTextSize(13f); titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            titleTv.setPadding(dp(ctx, 9), 0, 0, 0);
+
+            localeTv = new TextView(ctx);
+            localeTv.setTextSize(11f); localeTv.setTypeface(Typeface.DEFAULT_BOLD);
+            localeTv.setPadding(dp(ctx, 8), dp(ctx, 3), dp(ctx, 8), dp(ctx, 3));
+
+            header.addView(backBtn);
+            header.addView(titleTv, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            header.addView(localeTv);
+            addView(header);
+
+            LinearLayout toggles = new LinearLayout(ctx);
+            toggles.setOrientation(HORIZONTAL);
+            toggles.setPadding(dp(ctx, 10), dp(ctx, 1), dp(ctx, 10), dp(ctx, 5));
+
+            whisperPill = new TextView(ctx);
+            whisperPill.setTextSize(11f); whisperPill.setTypeface(Typeface.DEFAULT_BOLD);
+            whisperPill.setGravity(Gravity.CENTER);
+            whisperPill.setPadding(dp(ctx, 8), dp(ctx, 5), dp(ctx, 8), dp(ctx, 5));
+            whisperPill.setOnClickListener(v -> {
+                prefs.setWhisperMode(!prefs.isWhisperMode());
+                refresh();
+            });
+
+            contPill = new TextView(ctx);
+            contPill.setTextSize(11f); contPill.setTypeface(Typeface.DEFAULT_BOLD);
+            contPill.setGravity(Gravity.CENTER);
+            contPill.setPadding(dp(ctx, 8), dp(ctx, 5), dp(ctx, 8), dp(ctx, 5));
+            contPill.setOnClickListener(v -> {
+                prefs.setContinuousVoice(!prefs.isContinuousVoice());
+                refresh();
+            });
+
+            LayoutParams wLp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+            wLp.setMarginEnd(dp(ctx, 6));
+            toggles.addView(whisperPill, wLp);
+            toggles.addView(contPill, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            addView(toggles);
+
+            meter = new RmsMeterView(ctx);
+            LayoutParams mLp = new LayoutParams(LayoutParams.MATCH_PARENT, dp(ctx, 34));
+            mLp.setMargins(dp(ctx, 14), dp(ctx, 0), dp(ctx, 14), dp(ctx, 5));
+            addView(meter, mLp);
+
+            transcriptBox = new LinearLayout(ctx);
+            transcriptBox.setOrientation(VERTICAL);
+            transcriptBox.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
+            statusTv = new TextView(ctx);
+            statusTv.setTextSize(10.5f); statusTv.setSingleLine(true); statusTv.setEllipsize(TextUtils.TruncateAt.END);
+            transcriptTv = new TextView(ctx);
+            transcriptTv.setTextSize(13.5f); transcriptTv.setTypeface(Typeface.DEFAULT_BOLD);
+            transcriptTv.setMaxLines(2); transcriptTv.setEllipsize(TextUtils.TruncateAt.END);
+            transcriptBox.addView(statusTv);
+            LayoutParams ttLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            ttLp.topMargin = dp(ctx, 2);
+            transcriptBox.addView(transcriptTv, ttLp);
+            LayoutParams tbLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            tbLp.setMargins(dp(ctx, 10), 0, dp(ctx, 10), dp(ctx, 5));
+            addView(transcriptBox, tbLp);
+
+            altsWrap = new LinearLayout(ctx);
+            altsWrap.setOrientation(HORIZONTAL);
+            altsWrap.setGravity(Gravity.CENTER_VERTICAL);
+            altsWrap.setPadding(dp(ctx, 10), 0, dp(ctx, 10), dp(ctx, 5));
+            altsLabel = new TextView(ctx);
+            altsLabel.setText("Or:"); altsLabel.setTextSize(10.5f); altsLabel.setTypeface(Typeface.DEFAULT_BOLD);
+            altsLabel.setPadding(0, 0, dp(ctx, 5), 0);
+            altsScroll = new HorizontalScrollView(ctx);
+            altsScroll.setHorizontalScrollBarEnabled(false);
+            altsRow = new LinearLayout(ctx);
+            altsRow.setOrientation(HORIZONTAL);
+            altsScroll.addView(altsRow);
+            altsWrap.addView(altsLabel);
+            altsWrap.addView(altsScroll, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            altsWrap.setVisibility(GONE);
+            addView(altsWrap);
+
+            LinearLayout btnRow = new LinearLayout(ctx);
+            btnRow.setOrientation(HORIZONTAL);
+            btnRow.setGravity(Gravity.CENTER);
+            btnRow.setPadding(dp(ctx, 10), dp(ctx, 2), dp(ctx, 10), dp(ctx, 3));
+
+            actionBtn = new TextView(ctx);
+            actionBtn.setTextSize(13f); actionBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            actionBtn.setGravity(Gravity.CENTER); actionBtn.setTextColor(Color.WHITE);
+            actionBtn.setPadding(dp(ctx, 18), dp(ctx, 10), dp(ctx, 18), dp(ctx, 10));
+            actionBtn.setOnClickListener(v -> { if (onToggleListen != null) onToggleListen.run(); });
+
+            permBtn = new TextView(ctx);
+            permBtn.setText("Grant Mic"); permBtn.setTextSize(12f); permBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            permBtn.setGravity(Gravity.CENTER);
+            permBtn.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10));
+            permBtn.setOnClickListener(v -> { if (onRequestPermission != null) onRequestPermission.run(); });
+
+            btnRow.addView(actionBtn, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            LayoutParams pLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            pLp.setMarginStart(dp(ctx, 8));
+            btnRow.addView(permBtn, pLp);
+            addView(btnRow);
+
+            hintTv = new TextView(ctx);
+            hintTv.setText("Extended whisper silence windows + continuous retry. Raw mic gain is managed by Android's speech service.");
+            hintTv.setTextSize(9.5f); hintTv.setGravity(Gravity.CENTER);
+            hintTv.setPadding(dp(ctx, 12), dp(ctx, 1), dp(ctx, 12), dp(ctx, 4));
+            addView(hintTv);
+
+            refresh();
+        }
+
+        public void setPermissionGranted(boolean granted) {
+            this.hasPermission = granted;
+            refresh();
+        }
+
+        public void setVoiceState(boolean isListening, String status) {
+            this.listening = isListening;
+            this.statusText = status;
+            refresh();
+        }
+
+        public void setRms(float normalized) {
+            meter.setLevel(normalized, listening);
+        }
+
+        public void setPartial(String partial) {
+            this.transcriptText = partial == null ? "" : partial;
+            transcriptTv.setText(transcriptText.isEmpty() ? "Listening softly…" : transcriptText);
+        }
+
+        public void setFinalResult(String best, List<String> alts) {
+            this.transcriptText = best == null ? "" : best;
+            this.alternatives = alts == null ? Collections.emptyList() : new ArrayList<>(alts);
+            refresh();
+        }
+
+        public void refresh() {
+            Context ctx = getContext();
+            TypewriterTheme t = prefs.getTheme();
+            setBackgroundColor(t.drawerBg);
+            backBtn.setTextColor(t.text);
+            backBtn.setBackground(roundBg(t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 8)));
+            titleTv.setTextColor(t.text);
+            localeTv.setText("🌐 " + VoiceEngine.localeFor(prefs.getActiveLang()));
+            localeTv.setTextColor(t.accentInk);
+            localeTv.setBackground(roundBg(t.accentSoft, 0, 0, dpf(ctx, 10)));
+
+            boolean whisper = prefs.isWhisperMode();
+            whisperPill.setText("Whisper Boost: " + (whisper ? "ON" : "OFF"));
+            whisperPill.setTextColor(whisper ? Color.WHITE : t.muted);
+            whisperPill.setBackground(roundBg(whisper ? t.accent : t.drawerCard, whisper ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 12)));
+
+            boolean cont = prefs.isContinuousVoice();
+            contPill.setText("Continuous: " + (cont ? "ON" : "OFF"));
+            contPill.setTextColor(cont ? Color.WHITE : t.muted);
+            contPill.setBackground(roundBg(cont ? t.accent : t.drawerCard, cont ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 12)));
+
+            meter.setColors(t.drawerBorder, listening ? t.accent : t.muted, Color.parseColor("#EF4444"));
+            transcriptBox.setBackground(roundBg(t.drawerCard, listening ? t.accent : t.drawerBorder, dp(ctx, listening ? 1.5f : 1f), dpf(ctx, 11)));
+            statusTv.setText(statusText);
+            statusTv.setTextColor(listening ? t.accentInk : t.muted);
+            transcriptTv.setText(transcriptText.isEmpty() ? (listening ? "Listening closely for even a quiet hush…" : "Say or whisper a word or sentence") : transcriptText);
+            transcriptTv.setTextColor(transcriptText.isEmpty() ? t.muted : t.text);
+
+            altsLabel.setTextColor(t.muted);
+            altsRow.removeAllViews();
+            if (alternatives.isEmpty()) {
+                altsWrap.setVisibility(GONE);
+            } else {
+                altsWrap.setVisibility(VISIBLE);
+                for (String alt : alternatives) {
+                    TextView chip = new TextView(ctx);
+                    chip.setText(alt); chip.setTextSize(11f); chip.setTextColor(t.accentInk);
+                    chip.setBackground(roundBg(t.accentSoft, t.accent, dp(ctx, 1), dpf(ctx, 11)));
+                    chip.setPadding(dp(ctx, 9), dp(ctx, 4), dp(ctx, 9), dp(ctx, 4));
+                    chip.setOnClickListener(v -> { if (onPickAlternative != null) onPickAlternative.accept(alt); });
+                    LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+                    lp.setMarginEnd(dp(ctx, 5));
+                    altsRow.addView(chip, lp);
+                }
+            }
+
+            actionBtn.setText(listening ? "⏹ Stop Listening" : "🎤 Speak / Whisper");
+            actionBtn.setBackground(roundBg(listening ? Color.parseColor("#DC2626") : t.accent, 0, 0, dpf(ctx, 14)));
+            permBtn.setVisibility(hasPermission ? GONE : VISIBLE);
+            permBtn.setTextColor(t.accentInk);
+            permBtn.setBackground(roundBg(t.accentSoft, t.accent, dp(ctx, 1), dpf(ctx, 14)));
+            hintTv.setTextColor(t.muted);
         }
     }
 }

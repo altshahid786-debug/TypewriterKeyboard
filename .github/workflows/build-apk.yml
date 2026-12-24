@@ -27,5 +27,5 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TypewriterKeyboard-v1.2.0
-          path: TypewriterKeyboard-v1.2.0.apk
+          name: TypewriterKeyboard-v1.3.0
+          path: TypewriterKeyboard-v1.3.0.apk

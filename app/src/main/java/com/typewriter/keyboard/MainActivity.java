@@ -1,16 +1,19 @@
 package com.typewriter.keyboard;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.Editable;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodInfo;
@@ -18,12 +21,13 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 
 public class MainActivity extends Activity {
+    private static final int REQ_MIC = 101;
     private Prefs prefs;
     private SoundEngine sound;
     private TypewriterKeyView preview;
-    private TextView statusTv;
-    private EditText testBox;
-    private LinearLayout themesWrap, bsRow, togglesWrap, feelRow, langsWrap;
+    private TextView statusTv, bsTitle, micPermBtn;
+    private EditText testBox, giphyKeyBox;
+    private LinearLayout themesWrap, bsWrap, togglesWrap, feelRow, langsWrap, voiceTogglesWrap;
 
     private int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density); }
     private float dpf(float v) { return v * getResources().getDisplayMetrics().density; }
@@ -63,7 +67,7 @@ public class MainActivity extends Activity {
         TextView t1 = new TextView(this);
         t1.setText("Typewriter Keyboard"); t1.setTextSize(18f); t1.setTypeface(Typeface.DEFAULT_BOLD); t1.setTextColor(Color.WHITE);
         TextView t2 = new TextView(this);
-        t2.setText("Universal mechanical keyboard · v1.2.0"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
+        t2.setText("Universal mechanical keyboard · v1.3.0"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
         titleCol.addView(t1); titleCol.addView(t2);
 
         TextView dingBtn = new TextView(this);
@@ -251,16 +255,102 @@ public class MainActivity extends Activity {
         tCard.setBackground(cardBg(Color.WHITE, 0x18000000, 1, 16));
         tCard.setPadding(dp(14), dp(14), dp(14), dp(14));
         TextView th1 = new TextView(this);
-        th1.setText("Keyboard Color Themes (10)"); th1.setTextSize(14.5f); th1.setTypeface(Typeface.DEFAULT_BOLD);
+        th1.setText("Keyboard Color Themes (" + TypewriterTheme.ALL.size() + ")"); th1.setTextSize(14.5f); th1.setTypeface(Typeface.DEFAULT_BOLD);
         th1.setTextColor(Color.parseColor("#1C2026"));
         themesWrap = new LinearLayout(this);
         themesWrap.setOrientation(LinearLayout.VERTICAL); themesWrap.setPadding(0, dp(10), 0, dp(6));
-        TextView bsTitle = new TextView(this);
+        bsTitle = new TextView(this);
         bsTitle.setText("Backspace Key Color"); bsTitle.setTextSize(12.5f); bsTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        bsTitle.setTextColor(Color.parseColor("#4B5563")); bsTitle.setPadding(0, dp(6), 0, dp(6));
-        bsRow = new LinearLayout(this); bsRow.setOrientation(LinearLayout.HORIZONTAL);
-        tCard.addView(th1); tCard.addView(themesWrap); tCard.addView(bsTitle); tCard.addView(bsRow);
+        bsTitle.setTextColor(Color.parseColor("#4B5563")); bsTitle.setPadding(0, dp(6), 0, dp(8));
+        bsWrap = new LinearLayout(this); bsWrap.setOrientation(LinearLayout.VERTICAL);
+        tCard.addView(th1); tCard.addView(themesWrap); tCard.addView(bsTitle); tCard.addView(bsWrap);
         addCard(content, tCard, 12);
+
+        // 4b. Voice Dictation & GIPHY Settings Card
+        LinearLayout vgCard = new LinearLayout(this);
+        vgCard.setOrientation(LinearLayout.VERTICAL);
+        vgCard.setBackground(cardBg(Color.WHITE, 0x18000000, 1, 16));
+        vgCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+
+        LinearLayout vgHead = new LinearLayout(this);
+        vgHead.setOrientation(LinearLayout.HORIZONTAL); vgHead.setGravity(Gravity.CENTER_VERTICAL);
+        TextView vgTitle = new TextView(this);
+        vgTitle.setText("Voice Dictation & GIPHY"); vgTitle.setTextSize(14.5f); vgTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        vgTitle.setTextColor(Color.parseColor("#1C2026"));
+        micPermBtn = new TextView(this);
+        micPermBtn.setTextSize(11.5f); micPermBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        micPermBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
+        micPermBtn.setOnClickListener(v -> requestMicPermission());
+        vgHead.addView(vgTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        vgHead.addView(micPermBtn);
+        vgCard.addView(vgHead);
+
+        voiceTogglesWrap = new LinearLayout(this);
+        voiceTogglesWrap.setOrientation(LinearLayout.VERTICAL);
+        voiceTogglesWrap.setPadding(0, dp(6), 0, dp(4));
+        vgCard.addView(voiceTogglesWrap);
+
+        TextView vNote = new TextView(this);
+        vNote.setText("Whisper Boost uses extended silence tolerances, cloud neural recognition, top-5 alternates, continuous auto-restart, and a boosted RMS VU meter. Raw microphone preamp gain is controlled by Android's SpeechRecognizer service.");
+        vNote.setTextSize(11f); vNote.setTextColor(Color.parseColor("#6B7280"));
+        vNote.setPadding(0, dp(2), 0, dp(10));
+        vgCard.addView(vNote);
+
+        TextView gLbl = new TextView(this);
+        gLbl.setText("GIPHY API Key (Optional — for live search)");
+        gLbl.setTextSize(12.5f); gLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        gLbl.setTextColor(Color.parseColor("#4B5563"));
+        vgCard.addView(gLbl);
+
+        TextView gSub = new TextView(this);
+        gSub.setText("12 animated GIF89a typewriter stickers work offline out of the box. Paste your free key from developers.giphy.com to unlock live GIPHY trending & search.");
+        gSub.setTextSize(11f); gSub.setTextColor(Color.parseColor("#6B7280"));
+        gSub.setPadding(0, dp(2), 0, dp(6));
+        vgCard.addView(gSub);
+
+        LinearLayout gRow = new LinearLayout(this);
+        gRow.setOrientation(LinearLayout.HORIZONTAL); gRow.setGravity(Gravity.CENTER_VERTICAL);
+        giphyKeyBox = new EditText(this);
+        giphyKeyBox.setHint("Paste free GIPHY API key…");
+        giphyKeyBox.setText(prefs.getGiphyApiKey());
+        giphyKeyBox.setSingleLine(true);
+        giphyKeyBox.setTextSize(12.5f);
+        giphyKeyBox.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        giphyKeyBox.setTextColor(Color.parseColor("#1C2026"));
+        giphyKeyBox.setHintTextColor(Color.parseColor("#94A3B8"));
+        giphyKeyBox.setBackground(cardBg(Color.parseColor("#F7F8FA"), 0x1A000000, dp(1), 10));
+        giphyKeyBox.setPadding(dp(10), dp(8), dp(10), dp(8));
+
+        TextView gSave = new TextView(this);
+        gSave.setText("Save"); gSave.setTextSize(12f); gSave.setTypeface(Typeface.DEFAULT_BOLD);
+        gSave.setTextColor(Color.WHITE);
+        gSave.setBackground(cardBg(Color.parseColor("#0D9488"), 0, 0, 10));
+        gSave.setPadding(dp(12), dp(8), dp(12), dp(8));
+        gSave.setOnClickListener(v -> {
+            String key = giphyKeyBox.getText().toString().trim();
+            prefs.setGiphyApiKey(key);
+            Toast.makeText(this, key.isEmpty() ? "Cleared GIPHY key (using built-in GIFs)" : "GIPHY API key saved!", Toast.LENGTH_SHORT).show();
+        });
+
+        TextView gClear = new TextView(this);
+        gClear.setText("✕"); gClear.setTextSize(13f); gClear.setTextColor(Color.parseColor("#64748B"));
+        gClear.setBackground(cardBg(Color.parseColor("#F1F5F9"), 0, 0, 10));
+        gClear.setPadding(dp(10), dp(8), dp(10), dp(8));
+        gClear.setOnClickListener(v -> {
+            giphyKeyBox.setText("");
+            prefs.setGiphyApiKey("");
+            Toast.makeText(this, "Cleared GIPHY key", Toast.LENGTH_SHORT).show();
+        });
+
+        gRow.addView(giphyKeyBox, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams gsLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        gsLp.setMarginStart(dp(6));
+        gRow.addView(gSave, gsLp);
+        LinearLayout.LayoutParams gcLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        gcLp.setMarginStart(dp(4));
+        gRow.addView(gClear, gcLp);
+        vgCard.addView(gRow);
+        addCard(content, vgCard, 12);
 
         // 5. Preferences Card
         LinearLayout prefCard = new LinearLayout(this);
@@ -280,7 +370,7 @@ public class MainActivity extends Activity {
         addCard(content, prefCard, 12);
 
         TextView priv = new TextView(this);
-        priv.setText("Privacy: Clipboard history stays locally on your device. Translation runs offline by default; online mode only sends text when you explicitly tap Offline → Online inside the keyboard. Emojis use Android's system color emoji font for broad compatibility.");
+        priv.setText("Privacy: Clipboard history stays locally on your device. Translation runs offline by default; online mode only sends text when toggled ON. Built-in GIFs are generated offline; GIPHY requests run only when you enter your own API key. Voice dictation uses your device's Android SpeechRecognizer. Emojis use Android's native system color emoji font.");
         priv.setTextSize(11.5f); priv.setTextColor(Color.parseColor("#6B7280"));
         priv.setPadding(dp(4), dp(2), dp(4), dp(8));
         content.addView(priv);
@@ -289,6 +379,38 @@ public class MainActivity extends Activity {
         root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         setContentView(root);
         refreshAll();
+        handleMicIntent(getIntent());
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleMicIntent(intent);
+    }
+
+    private void handleMicIntent(Intent intent) {
+        if (intent != null && intent.getBooleanExtra("request_mic", false)) {
+            intent.removeExtra("request_mic");
+            requestMicPermission();
+        }
+    }
+
+    private void requestMicPermission() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "Mic permission already granted!", Toast.LENGTH_SHORT).show();
+            updateMicStatus();
+            return;
+        }
+        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC);
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_MIC) {
+            boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            Toast.makeText(this, ok ? "Mic enabled! Return to keyboard & tap Mic." : "Mic permission denied.", Toast.LENGTH_SHORT).show();
+            updateMicStatus();
+        }
     }
 
     private static final int HORIZONTAL_SAFE = LinearLayout.HORIZONTAL;
@@ -302,6 +424,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         updateStatus();
+        updateMicStatus();
         refreshAll();
     }
 
@@ -318,13 +441,23 @@ public class MainActivity extends Activity {
         statusTv.setBackground(cardBg(Color.parseColor(enabled ? "#CCFBF1" : "#FEF3C7"), 0, 0, 10));
     }
 
+    private void updateMicStatus() {
+        if (micPermBtn == null) return;
+        boolean ok = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        micPermBtn.setText(ok ? "✓ Mic OK" : "Grant Mic");
+        micPermBtn.setTextColor(Color.parseColor(ok ? "#0F766E" : "#FFFFFF"));
+        micPermBtn.setBackground(cardBg(Color.parseColor(ok ? "#CCFBF1" : "#0D9488"), 0, 0, 10));
+    }
+
     private void refreshAll() {
         preview.refreshTheme();
         renderLanguages();
         renderThemes();
         renderBsColors();
+        renderVoiceToggles();
         renderToggles();
         renderFeel();
+        updateMicStatus();
     }
 
     private void renderLanguages() {
@@ -447,19 +580,61 @@ public class MainActivity extends Activity {
     }
 
     private void renderBsColors() {
-        bsRow.removeAllViews();
-        for (TypewriterTheme.BackspaceAccent a : TypewriterTheme.BS_ACCENTS) {
-            boolean active = a.id.equals(prefs.getBsAccentId());
-            View dot = new View(this);
-            GradientDrawable d = new GradientDrawable();
-            d.setShape(GradientDrawable.OVAL); d.setColor(a.mid);
-            d.setStroke(dp(active ? 3 : 1), Color.parseColor(active ? "#1C2026" : "#CBD5E1"));
-            dot.setBackground(d);
-            dot.setOnClickListener(v -> { sound.playKey(); prefs.setBsAccentId(a.id); refreshAll(); });
-            int s = dp(active ? 34 : 30);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, s);
-            lp.setMarginEnd(dp(10));
-            bsRow.addView(dot, lp);
+        bsTitle.setText("Backspace Key Color · " + prefs.getBsAccent().label);
+        bsWrap.removeAllViews();
+        for (int rStart = 0; rStart < TypewriterTheme.BS_ACCENTS.size(); rStart += 6) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            for (int c = 0; c < 6 && rStart + c < TypewriterTheme.BS_ACCENTS.size(); c++) {
+                TypewriterTheme.BackspaceAccent a = TypewriterTheme.BS_ACCENTS.get(rStart + c);
+                boolean active = a.id.equals(prefs.getBsAccentId());
+                View dot = new View(this);
+                GradientDrawable d = new GradientDrawable();
+                d.setShape(GradientDrawable.OVAL); d.setColor(a.mid);
+                d.setStroke(dp(active ? 3 : 1), Color.parseColor(active ? "#1C2026" : "#CBD5E1"));
+                dot.setBackground(d);
+                dot.setOnClickListener(v -> { sound.playKey(); prefs.setBsAccentId(a.id); refreshAll(); });
+                int s = dp(active ? 34 : 30);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, s);
+                lp.setMarginEnd(dp(12));
+                row.addView(dot, lp);
+            }
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rLp.bottomMargin = dp(8);
+            bsWrap.addView(row, rLp);
+        }
+    }
+
+    private void renderVoiceToggles() {
+        voiceTogglesWrap.removeAllViews();
+        String[] labels = {
+            "Whisper Boost (extended hush windows)",
+            "Continuous Auto-Listen (auto-restart)"
+        };
+        boolean[] vals = { prefs.isWhisperMode(), prefs.isContinuousVoice() };
+        Runnable[] acts = {
+            () -> prefs.setWhisperMode(!prefs.isWhisperMode()),
+            () -> prefs.setContinuousVoice(!prefs.isContinuousVoice())
+        };
+        for (int i = 0; i < labels.length; i++) {
+            final Runnable act = acts[i];
+            boolean on = vals[i];
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.HORIZONTAL); r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(0, dp(4), 0, dp(4));
+            TextView tv = new TextView(this);
+            tv.setText(labels[i]); tv.setTextSize(13f); tv.setTextColor(Color.parseColor("#1F2937"));
+            TextView pill = new TextView(this);
+            pill.setText(on ? "ON" : "OFF"); pill.setTextSize(11.5f); pill.setTypeface(Typeface.DEFAULT_BOLD);
+            pill.setGravity(Gravity.CENTER);
+            pill.setTextColor(on ? Color.WHITE : Color.parseColor("#6B7280"));
+            pill.setBackground(cardBg(Color.parseColor(on ? "#0D9488" : "#E5E7EB"), 0, 0, 14));
+            pill.setPadding(dp(14), dp(5), dp(14), dp(5));
+            pill.setOnClickListener(v -> { act.run(); renderVoiceToggles(); });
+            r.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            r.addView(pill);
+            voiceTogglesWrap.addView(r);
         }
     }
 

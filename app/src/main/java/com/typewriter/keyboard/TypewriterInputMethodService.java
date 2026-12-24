@@ -1,9 +1,12 @@
 package com.typewriter.keyboard;
 
 import android.content.ClipData;
+import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.Intent;
 import android.inputmethodservice.InputMethodService;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,8 +16,12 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputContentInfo;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.Toast;
+import java.io.File;
+import java.util.List;
 import java.util.regex.Pattern;
 
 public class TypewriterInputMethodService extends InputMethodService {
@@ -22,6 +29,7 @@ public class TypewriterInputMethodService extends InputMethodService {
 
     private Prefs prefs;
     private SoundEngine sound;
+    private VoiceEngine voiceEngine;
     private ClipboardManager clipboardManager;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
 
@@ -33,11 +41,14 @@ public class TypewriterInputMethodService extends InputMethodService {
     private KeyboardDrawers.ThemesDrawerView themesDrawer;
     private KeyboardDrawers.GhostDrawerView ghostDrawer;
     private KeyboardDrawers.LanguageDrawerView languageDrawer;
+    private KeyboardDrawers.GifDrawerView gifDrawer;
+    private KeyboardDrawers.VoiceDrawerView voiceDrawer;
 
     private String activeDrawer = "keys";
     private boolean translateOpen = false;
     private long lastShiftTapMs = 0L;
     private int currentAction = EditorInfo.IME_ACTION_UNSPECIFIED;
+    private EditorInfo currentEditorInfo = null;
 
     // Local synchronous mirror of text before cursor so suggestions NEVER lag behind app IPC!
     private final StringBuilder typedBuffer = new StringBuilder();
@@ -45,6 +56,7 @@ public class TypewriterInputMethodService extends InputMethodService {
     // Undo state when Space triggers an autocorrect
     private String lastAutoOriginal = null;
     private String lastAutoReplaced = null;
+    private int lastVoiceInsertedLen = 0;
     private boolean expectingSelectionFromSelf = false;
 
     private final ClipboardManager.OnPrimaryClipChangedListener clipListener = () -> {
@@ -67,6 +79,39 @@ public class TypewriterInputMethodService extends InputMethodService {
         super.onCreate();
         prefs = new Prefs(this);
         sound = new SoundEngine(this, prefs);
+        voiceEngine = new VoiceEngine(this, prefs, new VoiceEngine.Listener() {
+            @Override public void onStateChanged(boolean listening, String status) {
+                uiHandler.post(() -> {
+                    if (toolbar != null) toolbar.setVoiceActive(listening);
+                    if (voiceDrawer != null) voiceDrawer.setVoiceState(listening, status);
+                });
+            }
+            @Override public void onRmsLevel(float normalized0to1) {
+                uiHandler.post(() -> {
+                    if (voiceDrawer != null) voiceDrawer.setRms(normalized0to1);
+                });
+            }
+            @Override public void onPartialText(String partial) {
+                uiHandler.post(() -> {
+                    if (voiceDrawer != null) voiceDrawer.setPartial(partial);
+                });
+            }
+            @Override public void onFinalText(String best, List<String> alternatives) {
+                uiHandler.post(() -> {
+                    commitVoiceText(best, false);
+                    if (voiceDrawer != null) voiceDrawer.setFinalResult(best, alternatives);
+                });
+            }
+            @Override public void onError(String message, boolean needsPermission) {
+                uiHandler.post(() -> {
+                    if (toolbar != null) toolbar.setVoiceActive(false);
+                    if (voiceDrawer != null) {
+                        voiceDrawer.setPermissionGranted(!needsPermission && voiceEngine.hasMicPermission());
+                        voiceDrawer.setVoiceState(false, message);
+                    }
+                });
+            }
+        });
         clipboardManager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         try { if (clipboardManager != null) clipboardManager.addPrimaryClipChangedListener(clipListener); } catch (Exception ignored) {}
     }
@@ -113,6 +158,19 @@ public class TypewriterInputMethodService extends InputMethodService {
         toolbar = new KeyboardToolbarView(this, prefs);
         toolbar.listener = new KeyboardToolbarView.Listener() {
             @Override public void onThemesClick() { playFeedback("key"); showDrawer("themes".equals(activeDrawer) ? "keys" : "themes"); }
+            @Override public void onVoiceClick() {
+                playFeedback("key");
+                if ("voice".equals(activeDrawer)) {
+                    if (voiceEngine != null && voiceEngine.isListening()) voiceEngine.stop();
+                    showDrawer("keys");
+                } else {
+                    showDrawer("voice");
+                    if (voiceEngine != null && voiceEngine.hasMicPermission()) {
+                        voiceEngine.start();
+                    }
+                }
+            }
+            @Override public void onGifClick() { playFeedback("key"); showDrawer("gif".equals(activeDrawer) ? "keys" : "gif"); }
             @Override public void onTranslateClick() {
                 playFeedback("key");
                 translateOpen = !translateOpen;
@@ -292,6 +350,7 @@ public class TypewriterInputMethodService extends InputMethodService {
             this::doBackspace,
             () -> showDrawer("keys")
         );
+        emojiDrawer.onOpenGif = () -> showDrawer("gif");
         emojiDrawer.setVisibility(View.GONE);
 
         themesDrawer = new KeyboardDrawers.ThemesDrawerView(this, prefs, this::applyAllThemes, () -> showDrawer("keys"));
@@ -327,6 +386,37 @@ public class TypewriterInputMethodService extends InputMethodService {
         );
         languageDrawer.setVisibility(View.GONE);
 
+        gifDrawer = new KeyboardDrawers.GifDrawerView(
+            this, prefs,
+            entry -> {
+                playFeedback("key");
+                Toast.makeText(this, "Preparing " + entry.title + " GIF…", Toast.LENGTH_SHORT).show();
+                GifEngine.prepareGifFile(this, entry, (file, error) -> uiHandler.post(() -> commitGifOrFallback(entry, file, error)));
+            },
+            () -> currentTextForLookup(24),
+            () -> openCompanion(false),
+            () -> showDrawer("keys")
+        );
+        gifDrawer.setVisibility(View.GONE);
+
+        voiceDrawer = new KeyboardDrawers.VoiceDrawerView(
+            this, prefs,
+            () -> {
+                playFeedback("key");
+                if (voiceEngine == null) return;
+                if (voiceEngine.isListening()) voiceEngine.stop();
+                else if (!voiceEngine.hasMicPermission()) openCompanion(true);
+                else voiceEngine.start();
+            },
+            () -> openCompanion(true),
+            alt -> {
+                playFeedback("key");
+                commitVoiceText(alt, true);
+            },
+            () -> showDrawer("keys")
+        );
+        voiceDrawer.setVisibility(View.GONE);
+
         FrameLayout frame = new FrameLayout(this);
         frame.addView(keyView);
         frame.addView(clipboardDrawer);
@@ -334,6 +424,8 @@ public class TypewriterInputMethodService extends InputMethodService {
         frame.addView(themesDrawer);
         frame.addView(ghostDrawer);
         frame.addView(languageDrawer);
+        frame.addView(gifDrawer);
+        frame.addView(voiceDrawer);
 
         root.addView(translateBar);
         root.addView(toolbar);
@@ -453,6 +545,8 @@ public class TypewriterInputMethodService extends InputMethodService {
 
     @Override public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
+        currentEditorInfo = info;
+        lastVoiceInsertedLen = 0;
         clearAutoUndo();
         syncBufferFromInput();
         applyAllThemes();
@@ -472,7 +566,15 @@ public class TypewriterInputMethodService extends InputMethodService {
         if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
     }
 
+    @Override public void onFinishInputView(boolean finishingInput) {
+        if (voiceEngine != null && voiceEngine.isListening()) voiceEngine.stop();
+        super.onFinishInputView(finishingInput);
+    }
+
     private void showDrawer(String name) {
+        if ("voice".equals(activeDrawer) && !"voice".equals(name) && voiceEngine != null && voiceEngine.isListening()) {
+            voiceEngine.stop();
+        }
         activeDrawer = name;
         toolbar.setActiveDrawer(name);
         keyView.setVisibility("keys".equals(name) ? View.VISIBLE : View.GONE);
@@ -481,12 +583,18 @@ public class TypewriterInputMethodService extends InputMethodService {
         themesDrawer.setVisibility("themes".equals(name) ? View.VISIBLE : View.GONE);
         ghostDrawer.setVisibility("ghost".equals(name) ? View.VISIBLE : View.GONE);
         languageDrawer.setVisibility("languages".equals(name) ? View.VISIBLE : View.GONE);
+        gifDrawer.setVisibility("gif".equals(name) ? View.VISIBLE : View.GONE);
+        voiceDrawer.setVisibility("voice".equals(name) ? View.VISIBLE : View.GONE);
         if ("clipboard".equals(name)) clipboardDrawer.refresh();
         else if ("emoji".equals(name)) emojiDrawer.refresh();
         else if ("themes".equals(name)) themesDrawer.refresh();
         else if ("ghost".equals(name)) ghostDrawer.refresh();
         else if ("languages".equals(name)) languageDrawer.refresh();
-        else keyView.refreshTheme();
+        else if ("gif".equals(name)) gifDrawer.refresh();
+        else if ("voice".equals(name)) {
+            voiceDrawer.setPermissionGranted(voiceEngine != null && voiceEngine.hasMicPermission());
+            voiceDrawer.refresh();
+        } else keyView.refreshTheme();
     }
 
     private void applyAllThemes() {
@@ -498,6 +606,80 @@ public class TypewriterInputMethodService extends InputMethodService {
         themesDrawer.refresh();
         ghostDrawer.refresh();
         languageDrawer.refresh();
+        gifDrawer.applyThemeOnly();
+        voiceDrawer.refresh();
+    }
+
+    private void commitVoiceText(String text, boolean replacePrevious) {
+        if (text == null || text.trim().isEmpty()) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        String clean = text.trim();
+        if (replacePrevious && lastVoiceInsertedLen > 0) {
+            markSelfEdit();
+            ic.deleteSurroundingText(lastVoiceInsertedLen, 0);
+            trimBufferEnd(lastVoiceInsertedLen);
+            lastVoiceInsertedLen = 0;
+        }
+        String prev = currentTextForLookup(2);
+        boolean needSpace = !prev.isEmpty() && !Character.isWhitespace(prev.charAt(prev.length() - 1));
+        String out = (needSpace ? " " : "") + clean + " ";
+        markSelfEdit();
+        ic.commitText(out, 1);
+        appendBuffer(out);
+        lastVoiceInsertedLen = out.length();
+        clearAutoUndo();
+        autoUpdateShift();
+        updateSuggestions();
+        if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
+    }
+
+    private void commitGifOrFallback(GifEngine.GifEntry entry, File file, String error) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        boolean sentMedia = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1 && file != null && file.exists() && editorInfoSupportsGif(currentEditorInfo)) {
+            try {
+                Uri uri = GifFileProvider.uriForFile(file.getName());
+                ClipDescription desc = new ClipDescription(entry.title, new String[]{"image/gif"});
+                Uri link = Uri.parse(entry.webUrl);
+                InputContentInfo contentInfo = new InputContentInfo(uri, desc, link);
+                sentMedia = ic.commitContent(contentInfo, InputConnection.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null);
+            } catch (Exception ignored) {
+                sentMedia = false;
+            }
+        }
+        if (sentMedia) {
+            Toast.makeText(this, "Sent " + entry.title + " GIF", Toast.LENGTH_SHORT).show();
+        } else {
+            String prev = currentTextForLookup(1);
+            boolean needSp = !prev.isEmpty() && !Character.isWhitespace(prev.charAt(prev.length() - 1));
+            String out = (needSp ? " " : "") + entry.webUrl + " ";
+            markSelfEdit();
+            ic.commitText(out, 1);
+            appendBuffer(out);
+            clearAutoUndo();
+            String msg = (error != null) ? "GIF download failed — inserted link" : "App doesn't accept GIFs — inserted link";
+            Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+            updateSuggestions();
+        }
+    }
+
+    private boolean editorInfoSupportsGif(EditorInfo info) {
+        if (info == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1 || info.contentMimeTypes == null) return false;
+        for (String mime : info.contentMimeTypes) {
+            if ("image/gif".equalsIgnoreCase(mime) || "image/*".equalsIgnoreCase(mime) || "*/*".equals(mime)) return true;
+        }
+        return false;
+    }
+
+    private void openCompanion(boolean requestMic) {
+        try {
+            Intent intent = new Intent(this, MainActivity.class);
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if (requestMic) intent.putExtra("request_mic", true);
+            startActivity(intent);
+        } catch (Exception ignored) {}
     }
 
     private void autoUpdateShift() {
@@ -550,6 +732,7 @@ public class TypewriterInputMethodService extends InputMethodService {
     @Override public void onDestroy() {
         uiHandler.removeCallbacksAndMessages(null);
         try { if (clipboardManager != null) clipboardManager.removePrimaryClipChangedListener(clipListener); } catch (Exception ignored) {}
+        if (voiceEngine != null) voiceEngine.destroy();
         sound.release();
         super.onDestroy();
     }
