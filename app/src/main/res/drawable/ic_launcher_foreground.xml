@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer chrome circular rim -->
+    <path
+        android:fillColor="#D4DBE3"
+        android:pathData="M54,28a26,26 0 1,0 0,52a26,26 0 1,0 0,-52z" />
+    <!-- Dark bevel ring -->
+    <path
+        android:fillColor="#48505C"
+        android:pathData="M54,32a22,22 0 1,0 0,44a22,22 0 1,0 0,-44z" />
+    <!-- White enamel keycap face -->
+    <path
+        android:fillColor="#FBFBFD"
+        android:pathData="M54,33.5a20.5,20.5 0 1,0 0,41a20.5,20.5 0 1,0 0,-41z" />
+    <!-- Classic serif T monogram -->
+    <path
+        android:fillColor="#1A1E24"
+        android:pathData="M43,44h22v5.5h-2.2c-0.4,-2.3 -1.2,-3.3 -3.7,-3.3h-3.1v18.2c0,1.6 0.6,2.1 2.7,2.3v1.8h-9.4v-1.8c2.1,-0.2 2.7,-0.7 2.7,-2.3v-18.2h-3.1c-2.5,0 -3.3,1 -3.7,3.3h-2.2z" />
+    <!-- Red enamel accent dot (nod to signature red backspace) -->
+    <path
+        android:fillColor="#F03224"
+        android:pathData="M73,70a6.5,6.5 0 1,0 0,13a6.5,6.5 0 1,0 0,-13z" />
+</vector>

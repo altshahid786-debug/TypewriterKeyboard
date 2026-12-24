@@ -1,0 +1,166 @@
+package com.typewriter.keyboard;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+public class Prefs {
+    public static class ClipItem {
+        public final String id;
+        public final String text;
+        public boolean pinned;
+        public long timestamp;
+
+        public ClipItem(String id, String text, boolean pinned, long timestamp) {
+            this.id = id;
+            this.text = text;
+            this.pinned = pinned;
+            this.timestamp = timestamp;
+        }
+    }
+
+    private final SharedPreferences sp;
+
+    public Prefs(Context context) {
+        sp = context.getSharedPreferences("typewriter_kb_prefs", Context.MODE_PRIVATE);
+    }
+
+    public String getThemeId() { return sp.getString("theme_id", "ivory"); }
+    public void setThemeId(String v) { sp.edit().putString("theme_id", v).apply(); }
+
+    public String getBsAccentId() { return sp.getString("bs_accent_id", "classic"); }
+    public void setBsAccentId(String v) { sp.edit().putString("bs_accent_id", v).apply(); }
+
+    public boolean isSoundEnabled() { return sp.getBoolean("sound_enabled", true); }
+    public void setSoundEnabled(boolean v) { sp.edit().putBoolean("sound_enabled", v).apply(); }
+
+    public boolean isHapticEnabled() { return sp.getBoolean("haptic_enabled", true); }
+    public void setHapticEnabled(boolean v) { sp.edit().putBoolean("haptic_enabled", v).apply(); }
+
+    public boolean isLeversEnabled() { return sp.getBoolean("levers_enabled", true); }
+    public void setLeversEnabled(boolean v) { sp.edit().putBoolean("levers_enabled", v).apply(); }
+
+    public boolean isPopupEnabled() { return sp.getBoolean("popup_enabled", true); }
+    public void setPopupEnabled(boolean v) { sp.edit().putBoolean("popup_enabled", v).apply(); }
+
+    public boolean isAlwaysUppercase() { return sp.getBoolean("always_uppercase", true); }
+    public void setAlwaysUppercase(boolean v) { sp.edit().putBoolean("always_uppercase", v).apply(); }
+
+    public String getKeyFeel() { return sp.getString("key_feel", "crisp"); }
+    public void setKeyFeel(String v) { sp.edit().putString("key_feel", v).apply(); }
+
+    public String getSrcLang() { return sp.getString("src_lang", "en"); }
+    public void setSrcLang(String v) { sp.edit().putString("src_lang", v).apply(); }
+
+    public String getTgtLang() { return sp.getString("tgt_lang", "hi"); }
+    public void setTgtLang(String v) { sp.edit().putString("tgt_lang", v).apply(); }
+
+    public boolean isOnlineTranslate() { return sp.getBoolean("online_translate", false); }
+    public void setOnlineTranslate(boolean v) { sp.edit().putBoolean("online_translate", v).apply(); }
+
+    public String getSkinTone() { return sp.getString("skin_tone", ""); }
+    public void setSkinTone(String v) { sp.edit().putString("skin_tone", v).apply(); }
+
+    public TypewriterTheme getTheme() { return TypewriterTheme.byId(getThemeId()); }
+    public TypewriterTheme.BackspaceAccent getBsAccent() { return TypewriterTheme.bsById(getBsAccentId()); }
+
+    public List<ClipItem> getClips() {
+        String raw = sp.getString("clips_json", null);
+        if (raw == null || raw.isEmpty()) {
+            long now = System.currentTimeMillis();
+            return new ArrayList<>(Arrays.asList(
+                new ClipItem("seed_1", "On my way! Be there in 10 mins.", true, now - 3600000),
+                new ClipItem("seed_2", "Thanks so much, really appreciate it! ✨", false, now - 1800000),
+                new ClipItem("seed_3", "hello@typewriter.studio", true, now - 900000)
+            ));
+        }
+        List<ClipItem> list = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                String t = o.optString("text", "");
+                if (!t.isEmpty()) {
+                    list.add(new ClipItem(
+                        o.optString("id", "c_" + i),
+                        t,
+                        o.optBoolean("pinned", false),
+                        o.optLong("ts", 0L)
+                    ));
+                }
+            }
+        } catch (Exception ignored) {}
+        return list;
+    }
+
+    public void saveClips(List<ClipItem> clips) {
+        JSONArray arr = new JSONArray();
+        int limit = Math.min(40, clips.size());
+        for (int i = 0; i < limit; i++) {
+            ClipItem item = clips.get(i);
+            try {
+                JSONObject o = new JSONObject();
+                o.put("id", item.id);
+                o.put("text", item.text);
+                o.put("pinned", item.pinned);
+                o.put("ts", item.timestamp);
+                arr.put(o);
+            } catch (Exception ignored) {}
+        }
+        sp.edit().putString("clips_json", arr.toString()).apply();
+    }
+
+    public void addClip(String text, boolean pinned) {
+        String clean = text == null ? "" : text.trim();
+        if (clean.isEmpty()) return;
+        List<ClipItem> list = getClips();
+        boolean found = false;
+        for (ClipItem item : list) {
+            if (item.text.equals(clean)) {
+                item.timestamp = System.currentTimeMillis();
+                if (pinned) item.pinned = true;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            list.add(0, new ClipItem("c_" + System.currentTimeMillis(), clean, pinned, System.currentTimeMillis()));
+        }
+        Collections.sort(list, new Comparator<ClipItem>() {
+            @Override public int compare(ClipItem a, ClipItem b) {
+                if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+                return Long.compare(b.timestamp, a.timestamp);
+            }
+        });
+        saveClips(list);
+    }
+
+    public List<String> getRecentEmojis() {
+        String raw = sp.getString("recent_emojis", null);
+        if (raw == null || raw.isEmpty()) {
+            return new ArrayList<>(Arrays.asList("😀","😂","❤️","🔥","✨","👍","🙏","😍","🎉","😭","😊","🥰","💯","🤩","🙌","👻"));
+        }
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) out.add(arr.getString(i));
+        } catch (Exception ignored) {}
+        if (out.isEmpty()) out.addAll(Arrays.asList("😀","😂","❤️","🔥","✨","👍"));
+        return out;
+    }
+
+    public void recordRecentEmoji(String emoji) {
+        List<String> list = getRecentEmojis();
+        list.remove(emoji);
+        list.add(0, emoji);
+        JSONArray arr = new JSONArray();
+        for (int i = 0; i < Math.min(24, list.size()); i++) arr.put(list.get(i));
+        sp.edit().putString("recent_emojis", arr.toString()).apply();
+    }
+}
