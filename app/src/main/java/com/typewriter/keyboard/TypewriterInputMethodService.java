@@ -78,6 +78,7 @@ public class TypewriterInputMethodService extends InputMethodService {
     @Override public void onCreate() {
         super.onCreate();
         prefs = new Prefs(this);
+        PredictionEngine.init(this, prefs);
         sound = new SoundEngine(this, prefs);
         voiceEngine = new VoiceEngine(this, prefs, new VoiceEngine.Listener() {
             @Override public void onStateChanged(boolean listening, String status) {
@@ -190,12 +191,20 @@ public class TypewriterInputMethodService extends InputMethodService {
                 if (ic == null) return;
                 String before = typedBuffer.toString();
                 if (before.isEmpty()) before = textBefore(60);
+                String activeClean = "";
                 if (!before.isEmpty() && !Character.isWhitespace(before.charAt(before.length() - 1))) {
+                    String[] pts = before.split("\\s+");
+                    activeClean = pts[pts.length - 1].replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
                     int n = 0;
                     for (int i = before.length() - 1; i >= 0 && !Character.isWhitespace(before.charAt(i)); i--) n++;
                     markSelfEdit();
                     ic.deleteSurroundingText(n, 0);
                     trimBufferEnd(n);
+                }
+                // Explicitly keeping a verbatim word teaches it to the personal dictionary!
+                if (!activeClean.isEmpty() && word.equals(activeClean) && lastResult.suggestions.size() > 1
+                    && !word.equalsIgnoreCase(lastResult.suggestions.get(1))) {
+                    PredictionEngine.learnWordExplicit(prefs, prefs.getActiveLang(), activeClean);
                 }
                 markSelfEdit();
                 ic.commitText(word + " ", 1);
@@ -226,27 +235,32 @@ public class TypewriterInputMethodService extends InputMethodService {
             @Override public void onSpace() {
                 InputConnection ic = getCurrentInputConnection();
                 if (ic == null) return;
-                // Auto-correct misspelled word / contraction on Space when enabled!
                 String target = prefs.isAutoCorrectEnabled() ? lastResult.autoCorrectTarget : null;
                 String buf = typedBuffer.toString();
-                if (target != null && !buf.isEmpty() && !Character.isWhitespace(buf.charAt(buf.length() - 1))) {
+                String cleanTok = "";
+                String rawTok = "";
+                if (!buf.isEmpty() && !Character.isWhitespace(buf.charAt(buf.length() - 1))) {
                     String[] parts = buf.split("\\s+");
-                    String rawTok = parts[parts.length - 1];
-                    String cleanTok = rawTok.replaceAll("^[^A-Za-z']+|[^A-Za-z']+$", "");
-                    if (!cleanTok.isEmpty() && !cleanTok.equals(target) && rawTok.equals(cleanTok)) {
-                        markSelfEdit();
-                        ic.deleteSurroundingText(cleanTok.length(), 0);
-                        trimBufferEnd(cleanTok.length());
-                        markSelfEdit();
-                        ic.commitText(target + " ", 1);
-                        appendBuffer(target + " ");
-                        lastAutoOriginal = cleanTok;
-                        lastAutoReplaced = target + " ";
-                        autoUpdateShift();
-                        updateSuggestions();
-                        if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
-                        return;
-                    }
+                    rawTok = parts[parts.length - 1];
+                    cleanTok = rawTok.replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
+                }
+                // Auto-correct misspelled word / contraction / accent on Space when enabled!
+                if (target != null && !cleanTok.isEmpty() && !cleanTok.equals(target) && rawTok.equals(cleanTok)) {
+                    markSelfEdit();
+                    ic.deleteSurroundingText(cleanTok.length(), 0);
+                    trimBufferEnd(cleanTok.length());
+                    markSelfEdit();
+                    ic.commitText(target + " ", 1);
+                    appendBuffer(target + " ");
+                    lastAutoOriginal = cleanTok;
+                    lastAutoReplaced = target + " ";
+                    autoUpdateShift();
+                    updateSuggestions();
+                    if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
+                    return;
+                }
+                if (!cleanTok.isEmpty()) {
+                    PredictionEngine.noteTypedWord(prefs, prefs.getActiveLang(), cleanTok);
                 }
                 clearAutoUndo();
                 markSelfEdit();
@@ -299,6 +313,7 @@ public class TypewriterInputMethodService extends InputMethodService {
             }
             @Override public void onLanguageCycle(int delta) {
                 prefs.cycleLang(delta);
+                PredictionEngine.loadLangAsync(prefs.getActiveLang());
                 keyView.reloadLanguage();
                 updateSuggestions();
             }
@@ -378,6 +393,7 @@ public class TypewriterInputMethodService extends InputMethodService {
             this, prefs,
             () -> {
                 playFeedback("key");
+                PredictionEngine.loadLangAsync(prefs.getActiveLang());
                 keyView.reloadLanguage();
                 updateSuggestions();
                 showDrawer("keys");

@@ -1,15 +1,27 @@
 package com.typewriter.keyboard;
 
+import android.content.Context;
+import java.io.BufferedReader;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Rich client-side word completion, typo autocorrect, contraction fixer,
- * and next-word prediction engine (zero network calls, instant lookup).
+ * High-accuracy word completion, keyboard-proximity Damerau-Levenshtein typo correction,
+ * contraction fixer, personal user dictionary, and bigram next-word prediction engine.
+ *
+ * Loads 18 frequency-ranked offline dictionaries from assets/dict/<lang>.txt (118,890 total words):
+ *  - English: 34,664 words (OpenSubtitles + Google 20k + Indian-English/Hinglish/chat/contractions)
+ *  - 17 other languages: up to 6,000 words each
+ *
+ * Zero network calls, instant prefix-bucketed lookup (<2ms), and zero tiny-word filler spam
+ * when typing longer words.
  */
 public class PredictionEngine {
 
     public static class Result {
-        public final List<String> suggestions; // 3 chips: [left, center/primary, right]
+        public final List<String> suggestions; // 3 chips: [left, center/primary, right] ("" if empty)
         public final int primaryIndex;         // index highlighted in toolbar (usually 1)
         public final String autoCorrectTarget; // non-null if pressing Space should auto-replace current word
 
@@ -20,8 +32,64 @@ public class PredictionEngine {
         }
     }
 
-    // Frequency-ordered common English + everyday chat words (~1,000+ high-value words)
-    private static final String[] DICT_WORDS = {
+    // Fast indexed dictionary per language
+    public static class LangIndex {
+        public final String lang;
+        public final String[] words;
+        public final String[] lowerWords;
+        public final Map<String, Integer> rankMap;
+        public final Map<Character, int[]> byFirst;
+        public final Map<String, int[]> byPrefix2;
+
+        LangIndex(String lang, List<String> wordList) {
+            this.lang = lang;
+            int n = wordList.size();
+            this.words = new String[n];
+            this.lowerWords = new String[n];
+            this.rankMap = new HashMap<>(n * 2);
+            Map<Character, List<Integer>> firstTmp = new HashMap<>();
+            Map<String, List<Integer>> pref2Tmp = new HashMap<>();
+            Locale loc = "en".equals(lang) ? Locale.US : Locale.ROOT;
+
+            int idx = 0;
+            for (String w : wordList) {
+                String low = w.toLowerCase(loc);
+                if (rankMap.containsKey(low) || low.isEmpty()) continue;
+                words[idx] = w;
+                lowerWords[idx] = low;
+                rankMap.put(low, idx);
+                char c0 = low.charAt(0);
+                firstTmp.computeIfAbsent(c0, k -> new ArrayList<>()).add(idx);
+                if (low.length() >= 2) {
+                    String p2 = low.substring(0, 2);
+                    pref2Tmp.computeIfAbsent(p2, k -> new ArrayList<>()).add(idx);
+                }
+                idx++;
+            }
+            this.byFirst = toArrayMap(firstTmp);
+            this.byPrefix2 = toArrayMap(pref2Tmp);
+        }
+
+        private static <K> Map<K, int[]> toArrayMap(Map<K, List<Integer>> src) {
+            Map<K, int[]> dst = new HashMap<>(src.size() * 2);
+            for (Map.Entry<K, List<Integer>> e : src.entrySet()) {
+                List<Integer> l = e.getValue();
+                int[] arr = new int[l.size()];
+                for (int i = 0; i < l.size(); i++) arr[i] = l.get(i);
+                dst.put(e.getKey(), arr);
+            }
+            return dst;
+        }
+    }
+
+    private static final Map<String, LangIndex> CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, Set<String>> USER_WORDS = new ConcurrentHashMap<>();
+    private static final Map<String, Map<String, Integer>> PENDING_COUNTS = new ConcurrentHashMap<>();
+    private static final Set<String> LOADING = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private static volatile Context appCtx = null;
+
+    // Minimal inline fallback before async asset load completes (or for pure JVM unit tests)
+    private static final String[] FALLBACK_EN = {
         "the","be","to","of","and","a","in","that","have","I","it","for","not","on","with","he","as","you","do","at",
         "this","but","his","by","from","they","we","say","her","she","or","an","will","my","one","all","would","there",
         "their","what","so","up","out","if","about","who","get","which","go","me","when","make","can","like","time",
@@ -30,116 +98,22 @@ public class PredictionEngine {
         "first","well","way","even","new","want","because","any","these","give","day","most","us","is","are","was",
         "were","been","has","had","did","does","done","doing","going","getting","making","looking","thinking","coming",
         "hello","hey","hi","morning","afternoon","evening","night","tonight","today","tomorrow","yesterday","weekend",
-        "week","month","always","never","sometimes","usually","maybe","sure","yes","yeah","yep","nope","okay","ok",
-        "please","thank","thanks","thankful","sorry","excuse","welcome","awesome","great","amazing","wonderful",
-        "beautiful","pretty","cute","nice","cool","sweet","kind","happy","excited","proud","glad","funny","laugh",
-        "love","lovely","loved","loving","miss","missed","missing","care","heart","forever","together","always",
-        "friend","friends","friendship","family","brother","sister","mother","father","parents","home","house","room",
-        "school","college","class","office","meeting","project","report","email","message","messages","text","texting",
-        "call","calling","called","phone","mobile","number","address","location","place","city","country","travel",
-        "trip","flight","train","bus","car","drive","driving","road","street","traffic","wait","waiting","ready",
-        "arrive","arrived","leaving","left","stay","staying","meet","meeting","soon","later","early","late","fast",
-        "slow","quick","quickly","easy","easily","hard","busy","free","available","possible","probably","definitely",
-        "actually","really","truly","completely","totally","especially","already","still","again","before","during",
-        "between","through","without","within","under","above","around","along","behind","across","towards","against",
-        "something","anything","everything","nothing","someone","anyone","everyone","nobody","somewhere","anywhere",
-        "everywhere","remember","forget","forgot","understand","believe","wonder","suppose","decide","decided",
-        "choose","chosen","change","changed","update","updated","check","checked","checking","send","sending","sent",
-        "receive","received","receiving","reply","replied","answer","question","problem","solution","help","helping",
-        "helped","support","need","needed","needs","should","must","might","though","although","however","therefore",
-        "since","until","while","where","whether","either","neither","both","each","every","many","much","more","less",
-        "few","little","lot","lots","several","enough","different","same","similar","important","special","perfect",
-        "correct","wrong","right","true","false","real","really","better","best","worse","worst","bigger","biggest",
-        "smaller","smallest","longer","shorter","higher","lower","faster","closer","farther","older","younger",
-        "morning","breakfast","lunch","dinner","coffee","tea","water","juice","food","hungry","thirsty","tasty","delicious",
-        "pizza","burger","rice","bread","fruit","mango","apple","cake","chocolate","ice","cream","restaurant","order",
-        "ordered","money","price","cost","pay","paid","payment","buy","bought","shop","shopping","store","market",
-        "game","games","play","playing","played","win","winner","won","lose","lost","team","match","score","cricket",
-        "football","movie","movies","watch","watching","watched","video","videos","music","song","songs","listen",
-        "listening","heard","sound","audio","photo","photos","picture","pictures","image","camera","share","shared",
-        "post","posted","story","status","comment","follow","like","liked","download","downloaded","upload","uploaded",
-        "install","installed","open","opened","close","closed","save","saved","delete","deleted","copy","copied","paste",
-        "pasted","edit","edited","search","searching","find","found","show","showing","start","started","starting",
-        "stop","stopped","finish","finished","build","building","built","create","created","design","write","writing",
-        "written","wrote","read","reading","speak","speaking","spoke","talk","talking","talked","tell","telling","told",
-        "ask","asking","asked","hear","feel","feeling","felt","seem","seems","keep","keeping","kept","hold","holding",
-        "bring","brought","begin","began","follow","turn","turned","move","moving","live","living","sleep","sleeping",
-        "slept","wake","awake","dream","dreams","health","healthy","hospital","doctor","medicine","weather","rain",
-        "raining","sunny","hot","cold","warm","cool","wind","storm","morning","sun","moon","star","stars","sky",
-        "nature","flower","flowers","tree","garden","park","beach","mountain","river","ocean","world","earth","life",
-        "light","dark","bright","color","colors","colour","theme","themes","white","black","red","blue","green","yellow",
-        "pink","purple","orange","brown","silver","gold","brass","ivory","gray","grey","clean","dirty","open","closed",
-        "strong","weak","safe","danger","quiet","loud","calm","peace","trust","truth","honest","respect","brave","smart",
-        "clever","simple","modern","classic","vintage","style","stylish","typewriter","keyboard","key","keys","button",
-        "screen","settings","option","options","feature","features","language","languages","translate","translation",
-        "clipboard","emoji","emojis","sticker","stickers","ghost","sound","haptic","custom","version","release","github",
-        "android","iphone","app","apps","website","internet","online","offline","wifi","battery","charge","charger",
-        "birthday","party","celebrate","congratulations","congrats","festival","holiday","vacation","gift","present",
-        "surprise","wish","wishes","luck","lucky","bless","blessed","peace","joy","smile","smiling","hug","kisses",
-        "india","indian","mumbai","delhi","bangalore","hyderabad","chennai","kolkata","jaipur","pune","ahmedabad",
-        "hindi","urdu","english","spanish","french","german","arabic","japanese","korean","italian","russian","chinese",
-        "namaste","salam","shukriya","dhanyawad","bhai","yaar","dost","acha","accha","theek","thik","bahut","bohot",
-        "kya","hai","nahi","nahin","haan","ha","kaise","kaisa","kaisi","kaha","kahan","abhi","aaj","kal","baad",
-        "chalo","chal","milte","milna","pyar","pyaar","khush","dil","ghar","kaam","paisa","subah","raat","sham",
-        "Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday",
-        "January","February","March","April","May","June","July","August","September","October","November","December",
-        "zero","one","two","three","four","five","six","seven","eight","nine","ten","twenty","thirty","hundred","thousand",
-        "person","people","child","children","baby","girl","boy","woman","women","man","men","everyone","somebody",
-        "body","hand","hands","eye","eyes","face","head","hair","mind","voice","word","words","sentence","letter",
-        "book","books","page","pages","note","notes","list","plan","plans","idea","ideas","story","stories","news",
-        "paper","pen","pencil","table","chair","door","window","bag","clothes","shirt","shoes","watch","ring","key",
-        "morning","tonight","forever","minute","minutes","hour","hours","second","seconds","moment","today","almost",
-        "already","always","among","another","anyone","anything","anyway","around","arrive","became","become","before",
-        "behind","better","beyond","bring","brought","cannot","certain","chance","choose","clear","close","common",
-        "course","cover","current","degree","detail","direct","doctor","dollar","doubt","earlier","early","effect",
-        "effort","energy","enjoy","enough","entire","except","expect","experience","explain","extra","famous","favorite",
-        "figure","final","finally","forward","future","general","group","guess","happen","happened","having","history",
-        "however","include","instead","interest","issue","itself","kitchen","knowledge","large","laugh","learn","learning",
-        "lesson","level","local","longer","lovely","matter","maybe","meaning","member","memory","middle","might","million",
-        "moment","mother","nature","nearly","necessary","normal","notice","nothing","office","often","opinion","outside",
-        "parent","particular","perhaps","period","permit","personal","physical","picked","picture","player","please",
-        "plenty","point","police","position","power","practice","prepare","pretty","probably","promise","public","purpose",
-        "quality","quick","quite","rather","reason","recent","record","region","remain","remind","remove","repeat",
-        "reply","result","return","review","school","season","second","secret","select","serious","service","several",
-        "should","simple","simply","single","sister","situation","slightly","social","special","spend","spent","station",
-        "strong","student","study","subject","success","sudden","suggest","summer","sunday","supply","surely","system",
-        "taking","target","teacher","thank","thanks","their","things","though","thought","through","together","toward",
-        "travel","trouble","trying","understand","unless","useful","usually","value","various","visit","waiting","wanted",
-        "water","weather","welcome","whether","whole","window","winter","within","without","wonder","worked","worker",
-        "working","would","young","yourself","myself","himself","herself","ourselves","themselves","everyone","anything",
-        "everything","nothing","somewhere","anywhere","everywhere","anytime","anyone","sometimes","otherwise","meanwhile",
-        "automatically","immediately","especially","successfully","definitely","absolutely","completely","beautifully",
-        "wonderfully","fortunately","unfortunately","interesting","comfortable","understand","appreciate","appreciated",
-        "congratulations","communication","relationship","information","application","development","experience","important",
-        "different","available","impossible","necessary","tomorrow","yesterday","afternoon","remember","favorite","question",
-        "keyboard","typewriter","autocorrect","suggestion","suggestions","correction","translate","dictionary","clipboard",
-        "I'm","I've","I'll","I'd","don't","can't","won't","didn't","isn't","aren't","wasn't","weren't","hasn't","haven't",
-        "hadn't","doesn't","shouldn't","wouldn't","couldn't","you're","you've","you'll","we're","we've","we'll","they're",
-        "they've","they'll","he's","she's","it's","that's","what's","who's","there's","here's","let's","where's","how's"
+        "please","thank","thanks","sorry","welcome","awesome","great","amazing","wonderful","beautiful","beautifully",
+        "pretty","cute","nice","cool","sweet","happy","excited","love","friend","friends","family","home","house",
+        "work","school","office","meeting","message","call","phone","number","wait","waiting","ready","soon","later",
+        "always","never","maybe","really","actually","probably","definitely","comfort","comfortable","uncomfortable",
+        "understand","understanding","remember","forget","believe","receive","keyboard","typewriter","language","dictionary",
+        "suggestion","suggestions","I'm","I've","I'll","I'd","don't","can't","won't","didn't","isn't","aren't","you're",
+        "it's","that's","what's","there's","let's","walking","running","talking","writing","reading","playing"
     };
+    private static final LangIndex FALLBACK_EN_INDEX = new LangIndex("en", Arrays.asList(FALLBACK_EN));
 
-    private static final List<String> DICT = new ArrayList<>();
-    private static final Set<String> DICT_SET = new HashSet<>();
-    private static final Map<String, Integer> FREQ = new HashMap<>();
-
-    static {
-        for (int i = 0; i < DICT_WORDS.length; i++) {
-            String w = DICT_WORDS[i];
-            String low = w.toLowerCase(Locale.US);
-            if (DICT_SET.add(low)) {
-                DICT.add(w);
-                FREQ.put(low, i);
-            }
-        }
-    }
-
-    // Direct autocorrect map for contractions, typos & common chat shorthand
+    // Direct autocorrect map for contractions, high-confidence misspellings & chat shorthand
     private static final Map<String, String> AUTOCORRECT = new HashMap<>();
     static {
         // Contractions
         AUTOCORRECT.put("im", "I'm");
         AUTOCORRECT.put("ive", "I've");
-        AUTOCORRECT.put("id", "I'd");
         AUTOCORRECT.put("dont", "don't");
         AUTOCORRECT.put("cant", "can't");
         AUTOCORRECT.put("wont", "won't");
@@ -160,6 +134,7 @@ public class PredictionEngine {
         AUTOCORRECT.put("youll", "you'll");
         AUTOCORRECT.put("theyre", "they're");
         AUTOCORRECT.put("theyve", "they've");
+        AUTOCORRECT.put("theyll", "they'll");
         AUTOCORRECT.put("thats", "that's");
         AUTOCORRECT.put("whats", "what's");
         AUTOCORRECT.put("whos", "who's");
@@ -171,7 +146,7 @@ public class PredictionEngine {
         AUTOCORRECT.put("shes", "she's");
         AUTOCORRECT.put("hes", "he's");
         AUTOCORRECT.put("i", "I");
-        // Frequent typos
+        // Frequent typos & transpositions
         AUTOCORRECT.put("teh", "the");
         AUTOCORRECT.put("hte", "the");
         AUTOCORRECT.put("adn", "and");
@@ -191,20 +166,28 @@ public class PredictionEngine {
         AUTOCORRECT.put("becuase", "because");
         AUTOCORRECT.put("beacuse", "because");
         AUTOCORRECT.put("becasue", "because");
+        AUTOCORRECT.put("bcoz", "because");
+        AUTOCORRECT.put("bcuz", "because");
         AUTOCORRECT.put("recieve", "receive");
+        AUTOCORRECT.put("reccomend", "recommend");
+        AUTOCORRECT.put("recomend", "recommend");
         AUTOCORRECT.put("beleive", "believe");
         AUTOCORRECT.put("acheive", "achieve");
         AUTOCORRECT.put("freind", "friend");
         AUTOCORRECT.put("frined", "friend");
         AUTOCORRECT.put("definately", "definitely");
         AUTOCORRECT.put("definatly", "definitely");
+        AUTOCORRECT.put("definitly", "definitely");
         AUTOCORRECT.put("seperate", "separate");
         AUTOCORRECT.put("occured", "occurred");
+        AUTOCORRECT.put("occurence", "occurrence");
         AUTOCORRECT.put("untill", "until");
         AUTOCORRECT.put("writting", "writing");
         AUTOCORRECT.put("tomorow", "tomorrow");
         AUTOCORRECT.put("tommorow", "tomorrow");
+        AUTOCORRECT.put("tommorw", "tomorrow");
         AUTOCORRECT.put("tmrw", "tomorrow");
+        AUTOCORRECT.put("yestarday", "yesterday");
         AUTOCORRECT.put("mornng", "morning");
         AUTOCORRECT.put("morining", "morning");
         AUTOCORRECT.put("beautifull", "beautiful");
@@ -225,7 +208,6 @@ public class PredictionEngine {
         AUTOCORRECT.put("helo", "hello");
         AUTOCORRECT.put("hllo", "hello");
         AUTOCORRECT.put("gud", "good");
-        AUTOCORRECT.put("goood", "good");
         AUTOCORRECT.put("lvoe", "love");
         AUTOCORRECT.put("loev", "love");
         AUTOCORRECT.put("giong", "going");
@@ -233,11 +215,9 @@ public class PredictionEngine {
         AUTOCORRECT.put("coimg", "coming");
         AUTOCORRECT.put("comign", "coming");
         AUTOCORRECT.put("realy", "really");
-        AUTOCORRECT.put("rael", "real");
         AUTOCORRECT.put("awesom", "awesome");
         AUTOCORRECT.put("awsome", "awesome");
         AUTOCORRECT.put("greate", "great");
-        AUTOCORRECT.put("gret", "great");
         AUTOCORRECT.put("wierd", "weird");
         AUTOCORRECT.put("alway", "always");
         AUTOCORRECT.put("alwyas", "always");
@@ -255,8 +235,9 @@ public class PredictionEngine {
         AUTOCORRECT.put("todya", "today");
         AUTOCORRECT.put("verry", "very");
         AUTOCORRECT.put("vrey", "very");
-        AUTOCORRECT.put("wer", "were");
         AUTOCORRECT.put("wher", "where");
+        AUTOCORRECT.put("wich", "which");
+        AUTOCORRECT.put("thier", "their");
         AUTOCORRECT.put("woudl", "would");
         AUTOCORRECT.put("coudl", "could");
         AUTOCORRECT.put("shoudl", "should");
@@ -273,17 +254,21 @@ public class PredictionEngine {
         AUTOCORRECT.put("appriciate", "appreciate");
         AUTOCORRECT.put("imediately", "immediately");
         AUTOCORRECT.put("intresting", "interesting");
+        AUTOCORRECT.put("intersting", "interesting");
         AUTOCORRECT.put("diffrent", "different");
         AUTOCORRECT.put("importent", "important");
         AUTOCORRECT.put("availble", "available");
         AUTOCORRECT.put("necesary", "necessary");
+        AUTOCORRECT.put("neccessary", "necessary");
         AUTOCORRECT.put("remmber", "remember");
         AUTOCORRECT.put("remeber", "remember");
         AUTOCORRECT.put("queston", "question");
         AUTOCORRECT.put("answr", "answer");
         AUTOCORRECT.put("problm", "problem");
         AUTOCORRECT.put("sucess", "success");
+        AUTOCORRECT.put("succesful", "successful");
         AUTOCORRECT.put("suprise", "surprise");
+        AUTOCORRECT.put("surprize", "surprise");
         AUTOCORRECT.put("famly", "family");
         AUTOCORRECT.put("phne", "phone");
         AUTOCORRECT.put("wether", "weather");
@@ -292,58 +277,240 @@ public class PredictionEngine {
         AUTOCORRECT.put("buisness", "business");
         AUTOCORRECT.put("adress", "address");
         AUTOCORRECT.put("accomodate", "accommodate");
+        AUTOCORRECT.put("acomodate", "accommodate");
+        AUTOCORRECT.put("embarass", "embarrass");
+        AUTOCORRECT.put("embarasing", "embarrassing");
         AUTOCORRECT.put("completly", "completely");
-        AUTOCORRECT.put("exited", "excited");
         AUTOCORRECT.put("finaly", "finally");
         AUTOCORRECT.put("happend", "happened");
-        AUTOCORRECT.put("intersting", "interesting");
         AUTOCORRECT.put("knowlege", "knowledge");
         AUTOCORRECT.put("mesage", "message");
         AUTOCORRECT.put("opnion", "opinion");
         AUTOCORRECT.put("perfct", "perfect");
         AUTOCORRECT.put("posible", "possible");
         AUTOCORRECT.put("probaly", "probably");
-        AUTOCORRECT.put("realise", "realize");
+        AUTOCORRECT.put("maintainance", "maintenance");
+        AUTOCORRECT.put("priviledge", "privilege");
+        AUTOCORRECT.put("responsibilty", "responsibility");
+        AUTOCORRECT.put("guarentee", "guarantee");
+        AUTOCORRECT.put("independant", "independent");
+        AUTOCORRECT.put("mispelled", "misspelled");
+        AUTOCORRECT.put("noticable", "noticeable");
+        AUTOCORRECT.put("percieve", "perceive");
+        AUTOCORRECT.put("posession", "possession");
+        AUTOCORRECT.put("prefered", "preferred");
+        AUTOCORRECT.put("refered", "referred");
+        AUTOCORRECT.put("religous", "religious");
+        AUTOCORRECT.put("rythm", "rhythm");
+        AUTOCORRECT.put("scedule", "schedule");
+        AUTOCORRECT.put("truely", "truly");
+        AUTOCORRECT.put("usefull", "useful");
+        AUTOCORRECT.put("vacum", "vacuum");
         AUTOCORRECT.put("somethng", "something");
         AUTOCORRECT.put("someting", "something");
         AUTOCORRECT.put("anythng", "anything");
         AUTOCORRECT.put("everythng", "everything");
         AUTOCORRECT.put("nothng", "nothing");
+        AUTOCORRECT.put("understnd", "understand");
         AUTOCORRECT.put("tonite", "tonight");
         AUTOCORRECT.put("welcom", "welcome");
+        AUTOCORRECT.put("gratefull", "grateful");
+        AUTOCORRECT.put("foriegn", "foreign");
+        AUTOCORRECT.put("commitee", "committee");
+        AUTOCORRECT.put("unbeliveable", "unbelievable");
     }
 
-    // Common bigram next-word predictions
+    // Expanded natural English bigram next-word predictions (used ONLY after whitespace!)
     private static final Map<String, List<String>> NEXT = new HashMap<>();
     static {
         NEXT.put("i'm", Arrays.asList("going", "good", "sorry"));
-        NEXT.put("i", Arrays.asList("am", "love", "will"));
-        NEXT.put("the", Arrays.asList("best", "new", "same"));
-        NEXT.put("a", Arrays.asList("lot", "good", "new"));
+        NEXT.put("i", Arrays.asList("am", "have", "will"));
+        NEXT.put("the", Arrays.asList("best", "same", "next"));
+        NEXT.put("a", Arrays.asList("lot", "good", "little"));
         NEXT.put("to", Arrays.asList("be", "do", "you"));
-        NEXT.put("thank", Arrays.asList("you", "you!", "god"));
+        NEXT.put("thank", Arrays.asList("you", "god", "you!"));
         NEXT.put("thanks", Arrays.asList("so much", "a lot", "for"));
         NEXT.put("how", Arrays.asList("are", "is", "about"));
         NEXT.put("are", Arrays.asList("you", "we", "they"));
         NEXT.put("what", Arrays.asList("is", "are", "about"));
+        NEXT.put("where", Arrays.asList("are", "is", "did"));
+        NEXT.put("when", Arrays.asList("are", "is", "will"));
+        NEXT.put("why", Arrays.asList("are", "did", "not"));
+        NEXT.put("who", Arrays.asList("is", "are", "was"));
         NEXT.put("good", Arrays.asList("morning", "night", "idea"));
-        NEXT.put("happy", Arrays.asList("birthday", "to", "for"));
-        NEXT.put("see", Arrays.asList("you", "ya", "soon"));
+        NEXT.put("happy", Arrays.asList("birthday", "to", "new"));
+        NEXT.put("see", Arrays.asList("you", "soon", "ya"));
         NEXT.put("on", Arrays.asList("my", "the", "time"));
         NEXT.put("my", Arrays.asList("way", "friend", "phone"));
+        NEXT.put("your", Arrays.asList("day", "name", "phone"));
+        NEXT.put("our", Arrays.asList("team", "plan", "meeting"));
+        NEXT.put("their", Arrays.asList("own", "home", "number"));
         NEXT.put("in", Arrays.asList("the", "my", "a"));
         NEXT.put("for", Arrays.asList("you", "the", "me"));
+        NEXT.put("with", Arrays.asList("you", "me", "the"));
+        NEXT.put("from", Arrays.asList("the", "my", "here"));
+        NEXT.put("about", Arrays.asList("it", "the", "that"));
         NEXT.put("love", Arrays.asList("you", "this", "it"));
-        NEXT.put("hello", Arrays.asList("everyone", "there!", "how"));
+        NEXT.put("miss", Arrays.asList("you", "it", "everyone"));
+        NEXT.put("hope", Arrays.asList("you", "it", "everything"));
+        NEXT.put("wish", Arrays.asList("you", "all", "me"));
+        NEXT.put("hello", Arrays.asList("everyone", "there", "how"));
         NEXT.put("hey", Arrays.asList("how", "there", "what's"));
         NEXT.put("have", Arrays.asList("a", "to", "you"));
         NEXT.put("don't", Arrays.asList("know", "worry", "think"));
+        NEXT.put("can't", Arrays.asList("wait", "believe", "do"));
+        NEXT.put("won't", Arrays.asList("be", "take", "work"));
         NEXT.put("can", Arrays.asList("you", "we", "i"));
-        NEXT.put("will", Arrays.asList("be", "you", "do"));
+        NEXT.put("could", Arrays.asList("you", "be", "we"));
+        NEXT.put("should", Arrays.asList("we", "i", "be"));
+        NEXT.put("would", Arrays.asList("you", "like", "be"));
+        NEXT.put("will", Arrays.asList("be", "you", "send"));
+        NEXT.put("want", Arrays.asList("to", "you", "some"));
+        NEXT.put("need", Arrays.asList("to", "help", "some"));
+        NEXT.put("going", Arrays.asList("to", "home", "out"));
+        NEXT.put("come", Arrays.asList("on", "over", "here"));
         NEXT.put("call", Arrays.asList("me", "you", "later"));
+        NEXT.put("send", Arrays.asList("me", "it", "the"));
+        NEXT.put("check", Arrays.asList("it", "this", "your"));
+        NEXT.put("tell", Arrays.asList("me", "him", "her"));
+        NEXT.put("give", Arrays.asList("me", "it", "you"));
+        NEXT.put("make", Arrays.asList("sure", "it", "a"));
+        NEXT.put("take", Arrays.asList("care", "it", "a"));
+        NEXT.put("get", Arrays.asList("it", "back", "ready"));
         NEXT.put("let's", Arrays.asList("go", "meet", "do"));
-        NEXT.put("it's", Arrays.asList("a", "so", "not"));
+        NEXT.put("it's", Arrays.asList("a", "so", "okay"));
         NEXT.put("that's", Arrays.asList("great", "good", "true"));
+        NEXT.put("what's", Arrays.asList("up", "going", "the"));
+        NEXT.put("just", Arrays.asList("got", "wanted", "checked"));
+        NEXT.put("really", Arrays.asList("good", "appreciate", "like"));
+        NEXT.put("very", Arrays.asList("good", "nice", "happy"));
+        NEXT.put("nice", Arrays.asList("to", "day", "one"));
+        NEXT.put("sorry", Arrays.asList("for", "about", "i"));
+        NEXT.put("please", Arrays.asList("send", "check", "let"));
+        NEXT.put("looking", Arrays.asList("forward", "for", "at"));
+        NEXT.put("waiting", Arrays.asList("for", "here", "to"));
+        NEXT.put("talk", Arrays.asList("to", "soon", "later"));
+        NEXT.put("feel", Arrays.asList("like", "good", "better"));
+        NEXT.put("think", Arrays.asList("so", "about", "it's"));
+        NEXT.put("know", Arrays.asList("what", "if", "that"));
+        NEXT.put("yes", Arrays.asList("please", "sure", "it"));
+        NEXT.put("no", Arrays.asList("problem", "worries", "thanks"));
+        NEXT.put("ok", Arrays.asList("sure", "sounds", "got"));
+    }
+
+    // QWERTY key coordinates for keyboard-proximity typo weighting
+    private static final float[][] KEY_POS = new float[26][2];
+    static {
+        String[] rows = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
+        float[] offsets = {0f, 0.35f, 0.85f};
+        for (int r = 0; r < rows.length; r++) {
+            for (int c = 0; c < rows[r].length(); c++) {
+                int idx = rows[r].charAt(c) - 'a';
+                KEY_POS[idx][0] = r;
+                KEY_POS[idx][1] = c + offsets[r];
+            }
+        }
+    }
+
+    private static float keySubCost(char a, char b) {
+        if (a == b) return 0f;
+        if (a >= 'a' && a <= 'z' && b >= 'a' && b <= 'z') {
+            float dr = KEY_POS[a - 'a'][0] - KEY_POS[b - 'a'][0];
+            float dc = KEY_POS[a - 'a'][1] - KEY_POS[b - 'a'][1];
+            float d2 = dr * dr + dc * dc;
+            if (d2 <= 1.65f) return 0.55f; // direct adjacent key!
+            if (d2 <= 4.3f) return 0.85f;  // nearby key
+            return 1.20f;                  // distant key
+        }
+        return 1.0f;
+    }
+
+    private static char[] adjacentKeys(char ch) {
+        if (ch < 'a' || ch > 'z') return new char[0];
+        StringBuilder sb = new StringBuilder();
+        float r0 = KEY_POS[ch - 'a'][0], c0 = KEY_POS[ch - 'a'][1];
+        for (char other = 'a'; other <= 'z'; other++) {
+            if (other == ch) continue;
+            float dr = KEY_POS[other - 'a'][0] - r0;
+            float dc = KEY_POS[other - 'a'][1] - c0;
+            if (dr * dr + dc * dc <= 1.65f) sb.append(other);
+        }
+        return sb.toString().toCharArray();
+    }
+
+    public static void init(Context ctx, Prefs prefs) {
+        appCtx = ctx.getApplicationContext();
+        String active = prefs != null ? prefs.getActiveLang() : "en";
+        if (prefs != null) {
+            USER_WORDS.put("en", Collections.synchronizedSet(new HashSet<>(lowerAll(prefs.getUserWords("en")))));
+            if (!"en".equals(active)) {
+                USER_WORDS.put(active, Collections.synchronizedSet(new HashSet<>(lowerAll(prefs.getUserWords(active)))));
+            }
+        }
+        loadLangAsync("en");
+        if (!"en".equals(active)) loadLangAsync(active);
+    }
+
+    public static void loadLangAsync(String langCode) {
+        final String code = (langCode == null || langCode.isEmpty()) ? "en" : langCode;
+        if (CACHE.containsKey(code) || appCtx == null) return;
+        if (!LOADING.add(code)) return;
+        new Thread(() -> {
+            try {
+                LangIndex idx = loadFromAssets(appCtx, code);
+                if (idx != null) CACHE.put(code, idx);
+            } finally {
+                LOADING.remove(code);
+            }
+        }, "dict-load-" + code).start();
+    }
+
+    // Allows pure-JVM tests to inject preloaded word lists directly
+    public static void injectForTest(String lang, List<String> words) {
+        CACHE.put(lang, new LangIndex(lang, words));
+    }
+
+    private static LangIndex loadFromAssets(Context ctx, String code) {
+        List<String> list = new ArrayList<>(code.equals("en") ? 36000 : 6200);
+        try (InputStream is = ctx.getAssets().open("dict/" + code + ".txt");
+             BufferedReader br = new BufferedReader(new InputStreamReader(is, "UTF-8"))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                String w = line.trim();
+                if (!w.isEmpty()) list.add(w);
+            }
+            if (!list.isEmpty()) return new LangIndex(code, list);
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    private static Set<String> lowerAll(List<String> list) {
+        Set<String> s = new HashSet<>();
+        for (String w : list) s.add(w.toLowerCase(Locale.ROOT));
+        return s;
+    }
+
+    /** Learn a word when user explicitly keeps it (left chip) or types it cleanly twice. */
+    public static void learnWordExplicit(Prefs prefs, String lang, String word) {
+        String code = (lang == null || lang.isEmpty()) ? "en" : lang;
+        if (word == null || word.length() < 3) return;
+        String low = word.toLowerCase(Locale.ROOT);
+        USER_WORDS.computeIfAbsent(code, k -> Collections.synchronizedSet(new HashSet<>())).add(low);
+        if (prefs != null) prefs.addUserWord(code, word);
+    }
+
+    public static void noteTypedWord(Prefs prefs, String lang, String word) {
+        String code = (lang == null || lang.isEmpty()) ? "en" : lang;
+        if (word == null || word.length() < 3 || word.length() > 28) return;
+        String low = word.toLowerCase(Locale.ROOT);
+        LangIndex idx = CACHE.get(code);
+        if (idx != null && idx.rankMap.containsKey(low)) return; // already in dictionary
+        Map<String, Integer> pending = PENDING_COUNTS.computeIfAbsent(code, k -> new ConcurrentHashMap<>());
+        int c = pending.getOrDefault(low, 0) + 1;
+        pending.put(low, c);
+        if (c >= 2) {
+            learnWordExplicit(prefs, code, word);
+        }
     }
 
     public static List<String> suggest(String before) {
@@ -359,6 +526,13 @@ public class PredictionEngine {
         if (!"en".equals(code)) {
             return analyzeNonEnglish(before, code);
         }
+
+        LangIndex index = CACHE.get("en");
+        if (index == null) {
+            loadLangAsync("en");
+            index = FALLBACK_EN_INDEX;
+        }
+
         if (before == null || before.trim().isEmpty()) {
             return new Result(Arrays.asList("I'm", "I", "The"), 1, null);
         }
@@ -386,177 +560,301 @@ public class PredictionEngine {
         boolean firstCap = Character.isUpperCase(cleanToken.charAt(0));
         boolean allCaps = cleanToken.length() > 1 && cleanToken.equals(cleanToken.toUpperCase(Locale.US));
 
-        // 1. Direct autocorrect / contraction hit (highest priority!)
-        String directFix = AUTOCORRECT.get(low);
-
-        // 2. Prefix completion hits (sorted by frequency, then shorter words first)
-        List<String> prefixMatches = new ArrayList<>();
-        for (String w : DICT) {
-            String wl = w.toLowerCase(Locale.US);
-            if (wl.startsWith(low) && !wl.equals(low)) {
-                prefixMatches.add(w);
-            }
-        }
-        prefixMatches.sort((a, b) -> {
-            int fa = FREQ.getOrDefault(a.toLowerCase(Locale.US), 9999);
-            int fb = FREQ.getOrDefault(b.toLowerCase(Locale.US), 9999);
-            return Integer.compare(fa, fb);
-        });
-
-        // 3. Fuzzy typo matches (edit distance 1 or 2 with transposition) when not an exact valid word
-        boolean exactValid = DICT_SET.contains(low);
-        List<String> fuzzyMatches = new ArrayList<>();
-        if (!exactValid && low.length() >= 3) {
-            int maxDist = low.length() <= 4 ? 1 : 2;
-            List<int[]> scored = new ArrayList<>();
-            for (int i = 0; i < DICT.size(); i++) {
-                String wl = DICT.get(i).toLowerCase(Locale.US);
-                if (Math.abs(wl.length() - low.length()) > maxDist) continue;
-                int d = damerauLevenshtein(low, wl, maxDist);
-                if (d > 0 && d <= maxDist) {
-                    // Bonus if first letter matches
-                    int bonus = (wl.charAt(0) == low.charAt(0)) ? 0 : 120;
-                    int score = d * 400 + bonus + i;
-                    scored.add(new int[]{score, i});
-                }
-            }
-            scored.sort(Comparator.comparingInt(a -> a[0]));
-            for (int i = 0; i < Math.min(3, scored.size()); i++) {
-                fuzzyMatches.add(DICT.get(scored.get(i)[1]));
-            }
-        }
-
-        // Compose 3 balanced suggestion chips: [left: verbatim or alt, center: primary fix/completion, right: next best]
-        String center = null;
-        String autoTarget = null;
-        List<String> pool = new ArrayList<>();
-
-        if (directFix != null) {
-            center = matchCase(directFix, firstCap, allCaps, cleanToken);
-            autoTarget = center;
-            pool.addAll(prefixMatches);
-            pool.addAll(fuzzyMatches);
-        } else if (!prefixMatches.isEmpty()) {
-            // Show best full-word completion in center!
-            center = matchCase(prefixMatches.get(0), firstCap, allCaps, cleanToken);
-            // If typed token isn't valid and prefix is super close or typo found, prefer fuzzy if user likely typoed
-            if (!exactValid && !fuzzyMatches.isEmpty() && prefixMatches.get(0).length() - low.length() > 3) {
-                center = matchCase(fuzzyMatches.get(0), firstCap, allCaps, cleanToken);
-                autoTarget = center;
-                pool.addAll(prefixMatches);
-                pool.addAll(fuzzyMatches.subList(1, fuzzyMatches.size()));
-            } else {
-                pool.addAll(prefixMatches.subList(1, prefixMatches.size()));
-                pool.addAll(fuzzyMatches);
-            }
-        } else if (!fuzzyMatches.isEmpty()) {
-            center = matchCase(fuzzyMatches.get(0), firstCap, allCaps, cleanToken);
-            autoTarget = center;
-            if (fuzzyMatches.size() > 1) pool.addAll(fuzzyMatches.subList(1, fuzzyMatches.size()));
-        } else {
-            center = cleanToken;
-        }
-
-        // Deduplicate pool against center and cleanToken
-        LinkedHashSet<String> extras = new LinkedHashSet<>();
-        for (String p : pool) {
-            String mc = matchCase(p, firstCap, allCaps, cleanToken);
-            if (!mc.equalsIgnoreCase(center) && !mc.equals(cleanToken)) extras.add(mc);
-        }
-        Iterator<String> it = extras.iterator();
-        String left = cleanToken.equalsIgnoreCase(center)
-            ? (it.hasNext() ? it.next() : (prefixMatches.isEmpty() ? "the" : cleanToken))
-            : cleanToken;
-        String right = it.hasNext() ? it.next() : (exactValid ? "and" : (prefixMatches.size() > 1 ? matchCase(prefixMatches.get(1), firstCap, allCaps, cleanToken) : "the"));
-        if (right.equalsIgnoreCase(center) || right.equalsIgnoreCase(left)) {
-            right = it.hasNext() ? it.next() : "to";
-        }
-
-        return new Result(Arrays.asList(left, center, right), 1, autoTarget);
+        return analyzeWithIndex(code, index, cleanToken, low, firstCap, allCaps, true, null);
     }
 
     private static Result analyzeNonEnglish(String before, String langCode) {
         List<String> defs = MultiLangPredictions.DEFAULTS.getOrDefault(langCode, Arrays.asList("Hello", "OK", "Thanks"));
-        String[] dict = MultiLangPredictions.DICTS.get(langCode);
-        Map<String, String> fixes = MultiLangPredictions.FIXES.get(langCode);
-
         if (before == null || before.trim().isEmpty() || Character.isWhitespace(before.charAt(before.length() - 1))) {
             return new Result(defs, 1, null);
         }
 
         String[] parts = before.split("\\s+");
         String rawToken = parts[parts.length - 1];
-        // Preserve Unicode letters & combining marks (Devanagari/Bengali/Tamil/Arabic/Cyrillic/etc.)
         String cleanToken = rawToken.replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
-        if (cleanToken.isEmpty() || dict == null) {
+        if (cleanToken.isEmpty()) {
             return new Result(defs, 1, null);
+        }
+
+        LangIndex index = CACHE.get(langCode);
+        if (index == null) {
+            loadLangAsync(langCode);
+            String[] dict = MultiLangPredictions.DICTS.get(langCode);
+            if (dict == null) return new Result(Arrays.asList("", cleanToken, ""), 1, null);
+            index = new LangIndex(langCode, Arrays.asList(dict));
         }
 
         String low = cleanToken.toLowerCase(Locale.ROOT);
         boolean firstCap = Character.isUpperCase(cleanToken.charAt(0));
-        String directFix = fixes != null ? fixes.get(low) : null;
-        if (directFix != null && directFix.equalsIgnoreCase(cleanToken)) directFix = null;
+        boolean allCaps = cleanToken.length() > 1 && cleanToken.equals(cleanToken.toUpperCase(Locale.ROOT)) && !cleanToken.equals(low);
+        Map<String, String> fixes = MultiLangPredictions.FIXES.get(langCode);
+        return analyzeWithIndex(langCode, index, cleanToken, low, firstCap, allCaps, isLatinScript(langCode), fixes);
+    }
 
-        List<String> prefix = new ArrayList<>();
-        for (String w : dict) {
-            String wl = w.toLowerCase(Locale.ROOT);
-            if (wl.startsWith(low) && !wl.equals(low)) {
-                prefix.add(w);
-                if (prefix.size() >= 6) break;
+    private static boolean isLatinScript(String code) {
+        return "en".equals(code) || "es".equals(code) || "fr".equals(code) || "de".equals(code)
+            || "pt".equals(code) || "it".equals(code) || "tr".equals(code) || "id".equals(code);
+    }
+
+    private static class ScoredCand {
+        final String word;
+        final String lower;
+        final int rank;
+        final float editCost;
+        final double score;
+        ScoredCand(String word, String lower, int rank, float editCost, double score) {
+            this.word = word; this.lower = lower; this.rank = rank; this.editCost = editCost; this.score = score;
+        }
+    }
+
+    private static Result analyzeWithIndex(
+            String langCode, LangIndex index,
+            String cleanToken, String low,
+            boolean firstCap, boolean allCaps,
+            boolean latinQwerty, Map<String, String> customFixes
+    ) {
+        Set<String> userWords = USER_WORDS.get(langCode);
+        boolean inUserDict = userWords != null && userWords.contains(low);
+        Integer exactRank = index.rankMap.get(low);
+        boolean exactValid = (exactRank != null) || inUserDict;
+
+        // 1. Direct autocorrect / contraction hit
+        String directFix = "en".equals(langCode)
+            ? AUTOCORRECT.get(low)
+            : (customFixes != null ? customFixes.get(low) : null);
+        if (directFix != null && directFix.equalsIgnoreCase(cleanToken)) directFix = null;
+        // Also don't auto-overwrite a word user explicitly taught!
+        if (inUserDict && directFix != null && !"i".equals(low)) directFix = null;
+
+        // 2. Prefix completion hits (bucketed by first 1-2 chars -> instant!)
+        int L = low.length();
+        int[] pBucket = L >= 2 ? index.byPrefix2.get(low.substring(0, 2)) : index.byFirst.get(low.charAt(0));
+        List<ScoredCand> prefixCands = new ArrayList<>();
+        if (pBucket != null) {
+            for (int i : pBucket) {
+                String wl = index.lowerWords[i];
+                if (wl.length() <= L || !wl.startsWith(low)) continue;
+                int lenDiff = wl.length() - L;
+                // Keep completions reasonably close in length unless query is very short
+                if (L >= 5 && lenDiff > 9) continue;
+                double sc = lenDiff * 85.0 + Math.log1p(i) * 155.0;
+                prefixCands.add(new ScoredCand(index.words[i], wl, i, 0f, sc));
+            }
+            prefixCands.sort(Comparator.comparingDouble(a -> a.score));
+        }
+
+        // Also include personal user words that start with low
+        if (userWords != null) {
+            List<String> uwSnap;
+            synchronized (userWords) { uwSnap = new ArrayList<>(userWords); }
+            for (String uw : uwSnap) {
+                if (uw.length() > L && uw.startsWith(low)) {
+                    prefixCands.add(0, new ScoredCand(uw, uw, 0, 0f, (uw.length() - L) * 90.0 - 200.0));
+                }
             }
         }
 
-        String center = cleanToken;
-        String autoTarget = null;
-        List<String> extras = new ArrayList<>();
-        if (directFix != null) {
-            center = firstCap && Character.isLowerCase(directFix.charAt(0))
-                ? Character.toUpperCase(directFix.charAt(0)) + directFix.substring(1) : directFix;
-            autoTarget = center;
-            extras.addAll(prefix);
-        } else if (!prefix.isEmpty()) {
-            String best = prefix.get(0);
-            center = firstCap && Character.isLowerCase(best.charAt(0))
-                ? Character.toUpperCase(best.charAt(0)) + best.substring(1) : best;
-            for (int i = 1; i < prefix.size(); i++) extras.add(prefix.get(i));
+        // 3. Fuzzy keyboard-proximity Damerau-Levenshtein matches (ONLY when NOT an exact valid word & L >= 3!)
+        List<ScoredCand> fuzzyCands = new ArrayList<>();
+        if (!exactValid && L >= 3) {
+            int maxDist = L <= 4 ? 1 : (L <= 7 ? 2 : 3);
+            float maxCost = L == 3 ? 1.15f : (L == 4 ? 1.28f : (L <= 7 ? 2.08f : 2.88f));
+
+            List<int[]> buckets = new ArrayList<>(8);
+            int[] b0 = index.byFirst.get(low.charAt(0));
+            if (b0 != null) buckets.add(b0);
+            // Transposed first 2 letters (e.g. "teh" -> "the", "hte" -> "the", "rfeind" -> "friend")
+            if (low.charAt(1) != low.charAt(0)) {
+                int[] b1 = index.byFirst.get(low.charAt(1));
+                if (b1 != null) buckets.add(b1);
+            }
+            // First-key fat-finger neighbors on QWERTY (e.g. "jello" -> "hello", "yhe" -> "the")
+            if (latinQwerty && L >= 3) {
+                for (char nb : adjacentKeys(low.charAt(0))) {
+                    if (nb == low.charAt(1)) continue;
+                    int[] bn = index.byFirst.get(nb);
+                    if (bn != null) buckets.add(bn);
+                }
+            }
+
+            Set<Integer> visited = new HashSet<>();
+            for (int[] bucket : buckets) {
+                for (int i : bucket) {
+                    if (!visited.add(i)) continue;
+                    // For short 3-4 letter words, ignore ultra-rare names/jargon so "tomo" never suggests "tomi"!
+                    if (L <= 4 && i > 10000) continue;
+                    if (i > 28000) continue;
+                    String wl = index.lowerWords[i];
+                    int wLen = wl.length();
+                    if (Math.abs(wLen - L) > maxDist) continue;
+
+                    float d = weightedDamerauLevenshtein(low, wl, maxCost, latinQwerty);
+                    if (d <= 0f || d > maxCost) continue;
+
+                    int cp = commonPrefix(low, wl);
+                    int cs = commonSuffix(low, wl);
+                    int absDiff = Math.abs(wLen - L);
+                    double shorterPen = (wLen < L) ? (L - wLen) * 145.0 : 0.0;
+                    double firstBonus = (wl.charAt(0) == low.charAt(0)) ? -140.0 : 0.0;
+                    double score = d * 1000.0
+                        + absDiff * 175.0
+                        + shorterPen
+                        + firstBonus
+                        - cp * 115.0
+                        - cs * 60.0
+                        + Math.log1p(i) * 95.0;
+                    fuzzyCands.add(new ScoredCand(index.words[i], wl, i, d, score));
+                }
+            }
+            fuzzyCands.sort(Comparator.comparingDouble(a -> a.score));
         }
 
-        String left = cleanToken.equalsIgnoreCase(center) ? defs.get(0) : cleanToken;
-        String right = !extras.isEmpty() ? extras.get(0) : defs.get(Math.min(1, defs.size() - 1));
-        if (right.equalsIgnoreCase(center) || right.equalsIgnoreCase(left)) {
-            right = defs.get(Math.min(2, defs.size() - 1));
+        // Compose 3 distraction-free chips — ZERO filler small words ("the", "and", "to", "Hello") while typing!
+        String left = "";
+        String center = cleanToken;
+        String right = "";
+        String autoTarget = null;
+        List<String> extrasPool = new ArrayList<>();
+
+        if (directFix != null) {
+            center = matchCase(directFix, firstCap, allCaps, cleanToken, langCode);
+            autoTarget = center;
+            left = cleanToken;
+            for (ScoredCand p : prefixCands) {
+                if (p.rank < 4500) extrasPool.add(p.word);
+            }
+            for (ScoredCand f : fuzzyCands) {
+                if (f.rank < 4500 && f.editCost <= 1.1f) extrasPool.add(f.word);
+            }
+        } else if (exactValid) {
+            // User typed a valid complete word! Keep it in CENTER (do NOT overwrite on Space!)
+            // Show only genuine LONGER extensions if available; leave unused slots EMPTY ("")!
+            center = (exactRank != null && !firstCap && !allCaps && index.words[exactRank].equals("I"))
+                ? "I" : cleanToken;
+            if (!prefixCands.isEmpty()) left = matchCase(prefixCands.get(0).word, firstCap, allCaps, cleanToken, langCode);
+            if (prefixCands.size() > 1) right = matchCase(prefixCands.get(1).word, firstCap, allCaps, cleanToken, langCode);
+        } else if (!prefixCands.isEmpty() || !fuzzyCands.isEmpty()) {
+            ScoredCand bestPrefix = prefixCands.isEmpty() ? null : prefixCands.get(0);
+            ScoredCand bestFuzzy = fuzzyCands.isEmpty() ? null : fuzzyCands.get(0);
+
+            boolean preferFuzzy = false;
+            if (bestPrefix == null) {
+                preferFuzzy = true;
+            } else if (bestFuzzy != null && bestFuzzy.rank < 4000) {
+                int pLenDiff = bestPrefix.lower.length() - L;
+                // Only prefer typo correction over a valid common prefix if it is a very tight
+                // transposition/adjacent-key slip (<= 0.65) AND the prefix is much longer or rare!
+                if (bestFuzzy.editCost <= 0.65f && (pLenDiff >= 4 || bestPrefix.rank > 8000)) {
+                    preferFuzzy = true;
+                } else if (bestPrefix.rank > 10000 && bestFuzzy.editCost <= 1.15f) {
+                    preferFuzzy = true;
+                }
+            }
+
+            left = cleanToken;
+            if (preferFuzzy) {
+                center = matchCase(bestFuzzy.word, firstCap, allCaps, cleanToken, langCode);
+                // Auto-correct on Space only when confident & similar length (never radically shrink/grow a word!)
+                if (bestFuzzy.editCost <= 2.2f
+                    && Math.abs(bestFuzzy.lower.length() - L) <= 2
+                    && bestFuzzy.rank < 20000) {
+                    autoTarget = center;
+                }
+                for (int k = 1; k < fuzzyCands.size() && k < 5; k++) {
+                    ScoredCand fc = fuzzyCands.get(k);
+                    if (fc.rank < 8000 && fc.editCost <= bestFuzzy.editCost + 0.85f) extrasPool.add(fc.word);
+                }
+                for (int k = 0; k < prefixCands.size() && k < 3; k++) {
+                    if (prefixCands.get(k).rank < 6000) extrasPool.add(prefixCands.get(k).word);
+                }
+            } else {
+                center = matchCase(bestPrefix.word, firstCap, allCaps, cleanToken, langCode);
+                for (int k = 1; k < prefixCands.size() && k < 5; k++) extrasPool.add(prefixCands.get(k).word);
+                for (int k = 0; k < fuzzyCands.size() && k < 3; k++) {
+                    ScoredCand fc = fuzzyCands.get(k);
+                    if (fc.editCost <= 0.95f && fc.rank < 3500) extrasPool.add(fc.word);
+                }
+            }
         }
+
+        // Fill right slot from extrasPool without duplicates (leave "" if nothing genuinely close!)
+        if (!extrasPool.isEmpty()) {
+            for (String cand : extrasPool) {
+                String mc = matchCase(cand, firstCap, allCaps, cleanToken, langCode);
+                if (!mc.equalsIgnoreCase(center) && !mc.equalsIgnoreCase(left)) {
+                    right = mc;
+                    break;
+                }
+            }
+        }
+
+        // Clean up duplicate left/center if e.g. directFix only differs in case
+        if (left.equals(center)) left = "";
+        if (right.equals(center) || right.equals(left)) right = "";
+
         return new Result(Arrays.asList(left, center, right), 1, autoTarget);
     }
 
-    private static String matchCase(String suggestion, boolean firstCap, boolean allCaps, String raw) {
-        if (suggestion.equals("I") || suggestion.startsWith("I'")) return suggestion;
-        if (allCaps && raw.length() > 1) return suggestion.toUpperCase(Locale.US);
+    private static int commonPrefix(String a, String b) {
+        int n = Math.min(a.length(), b.length());
+        int i = 0;
+        while (i < n && a.charAt(i) == b.charAt(i)) i++;
+        return i;
+    }
+
+    private static int commonSuffix(String a, String b) {
+        int m = a.length(), n = b.length(), lim = Math.min(m, n), i = 0;
+        while (i < lim && a.charAt(m - 1 - i) == b.charAt(n - 1 - i)) i++;
+        return i;
+    }
+
+    private static boolean isVowel(char c) {
+        return c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u';
+    }
+
+    private static String matchCase(String suggestion, boolean firstCap, boolean allCaps, String raw, String lang) {
+        if ("en".equals(lang) && (suggestion.equals("I") || suggestion.startsWith("I'"))) return suggestion;
+        Locale loc = "en".equals(lang) ? Locale.US : Locale.ROOT;
+        if (allCaps && raw.length() > 1) return suggestion.toUpperCase(loc);
         if (firstCap && !suggestion.isEmpty() && Character.isLowerCase(suggestion.charAt(0))) {
             return Character.toUpperCase(suggestion.charAt(0)) + suggestion.substring(1);
         }
         return suggestion;
     }
 
-    // Fast bounded Optimal String Alignment (Damerau-Levenshtein) supporting adjacent swaps like teh -> the
-    private static int damerauLevenshtein(String a, String b, int maxDist) {
+    /**
+     * Bounded QWERTY-proximity weighted Damerau-Levenshtein (Optimal String Alignment).
+     * Rewards adjacent keys (0.55), transpositions (0.60), double letters (0.62), and missing vowels (0.78).
+     */
+    private static float weightedDamerauLevenshtein(String a, String b, float maxCost, boolean qwerty) {
         int m = a.length(), n = b.length();
-        if (Math.abs(m - n) > maxDist) return maxDist + 1;
-        int[][] dp = new int[m + 1][n + 1];
+        float[][] dp = new float[m + 1][n + 1];
         for (int i = 0; i <= m; i++) dp[i][0] = i;
         for (int j = 0; j <= n; j++) dp[0][j] = j;
+
         for (int i = 1; i <= m; i++) {
-            int rowMin = maxDist + 1;
+            char ca = a.charAt(i - 1);
+            float rowMin = maxCost + 1f;
             for (int j = 1; j <= n; j++) {
-                int cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
-                int v = Math.min(Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1), dp[i - 1][j - 1] + cost);
-                if (i > 1 && j > 1 && a.charAt(i - 1) == b.charAt(j - 2) && a.charAt(i - 2) == b.charAt(j - 1)) {
-                    v = Math.min(v, dp[i - 2][j - 2] + 1);
+                char cb = b.charAt(j - 1);
+                float subCost = (ca == cb) ? 0f : (qwerty ? keySubCost(ca, cb) : 1.0f);
+                float delCost = (i > 1 && ca == a.charAt(i - 2)) ? 0.62f : ((qwerty && isVowel(ca)) ? 0.78f : 1.0f);
+                float insCost = (j > 1 && cb == b.charAt(j - 2)) ? 0.62f : ((qwerty && isVowel(cb)) ? 0.78f : 1.0f);
+
+                float v = dp[i - 1][j - 1] + subCost;
+                float del = dp[i - 1][j] + delCost;
+                if (del < v) v = del;
+                float ins = dp[i][j - 1] + insCost;
+                if (ins < v) v = ins;
+
+                if (i > 1 && j > 1 && ca == b.charAt(j - 2) && a.charAt(i - 2) == cb) {
+                    float trans = dp[i - 2][j - 2] + 0.60f;
+                    if (trans < v) v = trans;
                 }
                 dp[i][j] = v;
                 if (v < rowMin) rowMin = v;
             }
-            if (rowMin > maxDist) return maxDist + 1;
+            if (rowMin > maxCost) return maxCost + 1f;
         }
         return dp[m][n];
     }

@@ -140,6 +140,33 @@ public class Prefs {
     public boolean isContinuousVoice() { return sp.getBoolean("continuous_voice", true); }
     public void setContinuousVoice(boolean v) { sp.edit().putBoolean("continuous_voice", v).apply(); }
 
+    public List<String> getUserWords(String lang) {
+        String key = "user_words_" + (lang == null || lang.isEmpty() ? "en" : lang);
+        String raw = sp.getString(key, null);
+        List<String> out = new ArrayList<>();
+        if (raw == null || raw.isEmpty()) return out;
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                String w = arr.optString(i, "").trim();
+                if (!w.isEmpty()) out.add(w);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    public void addUserWord(String lang, String word) {
+        String clean = word == null ? "" : word.trim();
+        if (clean.length() < 3 || clean.length() > 32) return;
+        String key = "user_words_" + (lang == null || lang.isEmpty() ? "en" : lang);
+        List<String> list = getUserWords(lang);
+        list.removeIf(w -> w.equalsIgnoreCase(clean));
+        list.add(0, clean);
+        JSONArray arr = new JSONArray();
+        for (int i = 0; i < Math.min(300, list.size()); i++) arr.put(list.get(i));
+        sp.edit().putString(key, arr.toString()).apply();
+    }
+
     public TypewriterTheme getTheme() { return TypewriterTheme.byId(getThemeId()); }
     public TypewriterTheme.BackspaceAccent getBsAccent() { return TypewriterTheme.bsById(getBsAccentId()); }
 
