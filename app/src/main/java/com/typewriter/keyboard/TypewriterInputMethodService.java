@@ -25,6 +25,10 @@ import android.widget.Toast;
 import java.io.File;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Pattern;
 
 public class TypewriterInputMethodService extends InputMethodService {
@@ -36,6 +40,12 @@ public class TypewriterInputMethodService extends InputMethodService {
     private VoiceEngine voiceEngine;
     private ClipboardManager clipboardManager;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService predExec = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "tw-predict");
+        t.setDaemon(true);
+        return t;
+    });
+    private final AtomicInteger predGen = new AtomicInteger(0);
 
     private LinearLayout root;
     private KeyboardDrawers.TranslateBarView translateBar;
@@ -70,10 +80,14 @@ public class TypewriterInputMethodService extends InputMethodService {
     private boolean isPasswordField = false;
     private boolean isNumericField = false;
     private boolean isEmailOrUri = false;
+    private boolean hasSelection = false;
+    private volatile boolean cachedHapticEnabled = true;
+    private volatile String cachedKeyFeel = "crisp";
 
     // Local synchronous mirror of text before cursor so suggestions NEVER lag behind app IPC!
     private final StringBuilder typedBuffer = new StringBuilder();
-    private PredictionEngine.Result lastResult = PredictionEngine.analyze("");
+    private volatile PredictionEngine.Result lastResult = PredictionEngine.analyze("");
+    private volatile String lastResultToken = "";
     // Undo state when Space triggers an autocorrect
     private String lastAutoOriginal = null;
     private String lastAutoReplaced = null;
@@ -101,6 +115,9 @@ public class TypewriterInputMethodService extends InputMethodService {
     @Override public void onCreate() {
         super.onCreate();
         prefs = new Prefs(this);
+        cachedHapticEnabled = prefs.isHapticEnabled();
+        cachedKeyFeel = prefs.getKeyFeel();
+        Haptics.init(this);
         PredictionEngine.init(this, prefs);
         sound = new SoundEngine(this, prefs);
         voiceEngine = new VoiceEngine(this, prefs, new VoiceEngine.Listener() {
@@ -281,7 +298,12 @@ public class TypewriterInputMethodService extends InputMethodService {
                 lastSpaceMs = 0L;
                 markSelfEdit();
                 ic.commitText(ch, 1);
-                appendBuffer(ch);
+                if (hasSelection) {
+                    hasSelection = false;
+                    uiHandler.post(TypewriterInputMethodService.this::syncBufferFromInput);
+                } else {
+                    appendBuffer(ch);
+                }
                 clearAutoUndo();
                 if (keyView.layer == TypewriterKeyView.KeyboardLayer.ABC && keyView.shiftState == TypewriterKeyView.ShiftState.ONCE) {
                     keyView.setShiftState(TypewriterKeyView.ShiftState.OFF);
@@ -336,11 +358,15 @@ public class TypewriterInputMethodService extends InputMethodService {
                     updateSuggestions();
                 }, 40L);
             }
-            @Override public void onGlideWord(String keySequence) {
-                if (isPasswordField || isNumericField || keySequence == null || keySequence.length() < 2) return;
+            @Override public void onGlidePath(float[] pathX, float[] pathY, int count, Map<Character, float[]> keyCoords, float keyUnit, String fallbackSeq) {
+                if (isPasswordField || isNumericField || count < 2) return;
                 InputConnection ic = getCurrentInputConnection();
                 if (ic == null) return;
-                List<String> cands = PredictionEngine.predictGlide(prefs.getActiveLang(), keySequence);
+                String lang = prefs.getActiveLang();
+                List<String> cands = PredictionEngine.predictGlidePath(lang, pathX, pathY, count, keyCoords, keyUnit);
+                if (cands == null || cands.isEmpty()) {
+                    cands = PredictionEngine.predictGlide(lang, fallbackSeq);
+                }
                 if (cands == null || cands.isEmpty()) return;
                 String word = cands.get(0);
                 if (keyView.shiftState == TypewriterKeyView.ShiftState.LOCK) {
@@ -353,7 +379,12 @@ public class TypewriterInputMethodService extends InputMethodService {
                 String out = (needLeadSpace ? " " : "") + word + " ";
                 markSelfEdit();
                 ic.commitText(out, 1);
-                appendBuffer(out);
+                if (hasSelection) {
+                    hasSelection = false;
+                    uiHandler.post(TypewriterInputMethodService.this::syncBufferFromInput);
+                } else {
+                    appendBuffer(out);
+                }
                 lastWasSuggestionSpace = true;
                 clearAutoUndo();
                 lastGlideReplaced = word + " ";
@@ -663,7 +694,12 @@ public class TypewriterInputMethodService extends InputMethodService {
         String activeClean = "";
         if (!before.isEmpty() && !Character.isWhitespace(before.charAt(before.length() - 1))) {
             String[] pts = before.split("\\s+");
-            activeClean = pts[pts.length - 1].replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
+            String rawTok = pts[pts.length - 1];
+            // Never wipe a URL or email address in a regular text field when tapping a chip!
+            if (rawTok.contains("@") || rawTok.contains("://") || rawTok.contains("/")) {
+                return;
+            }
+            activeClean = rawTok.replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
             int n = 0;
             for (int i = before.length() - 1; i >= 0 && !Character.isWhitespace(before.charAt(i)); i--) n++;
             markSelfEdit();
@@ -719,8 +755,6 @@ public class TypewriterInputMethodService extends InputMethodService {
             }
         }
 
-        String target = (prefs.isAutoCorrectEnabled() && !isPasswordField && !isNumericField && !isEmailOrUri)
-            ? lastResult.autoCorrectTarget : null;
         String buf = typedBuffer.toString();
         String cleanTok = "";
         String rawTok = "";
@@ -728,6 +762,16 @@ public class TypewriterInputMethodService extends InputMethodService {
             String[] parts = buf.split("\\s+");
             rawTok = parts[parts.length - 1];
             cleanTok = rawTok.replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
+        }
+
+        // Prevent stale background autocorrect AND still apply instant O(1) contraction/typo fixes!
+        String target = null;
+        if (prefs.isAutoCorrectEnabled() && !isPasswordField && !isNumericField && !isEmailOrUri
+            && !cleanTok.isEmpty() && rawTok.equals(cleanTok)) {
+            target = PredictionEngine.quickAutoCorrect(prefs.getActiveLang(), cleanTok);
+            if (target == null && cleanTok.equalsIgnoreCase(lastResultToken)) {
+                target = lastResult.autoCorrectTarget;
+            }
         }
         // Auto-correct misspelled word / contraction / accent on Space when enabled!
         if (target != null && !cleanTok.isEmpty() && !cleanTok.equals(target) && rawTok.equals(cleanTok)) {
@@ -752,7 +796,12 @@ public class TypewriterInputMethodService extends InputMethodService {
         clearAutoUndo();
         markSelfEdit();
         ic.commitText(" ", 1);
-        appendBuffer(" ");
+        if (hasSelection) {
+            hasSelection = false;
+            uiHandler.post(this::syncBufferFromInput);
+        } else {
+            appendBuffer(" ");
+        }
         lastSpaceMs = now;
         lastWasSuggestionSpace = false;
         autoUpdateShift();
@@ -920,7 +969,7 @@ public class TypewriterInputMethodService extends InputMethodService {
     private void markSelfEdit() {
         expectingSelectionFromSelf = true;
         uiHandler.removeCallbacks(resetSelfEditFlag);
-        uiHandler.postDelayed(resetSelfEditFlag, 180L);
+        uiHandler.postDelayed(resetSelfEditFlag, 90L);
     }
 
     private final Runnable resetSelfEditFlag = () -> expectingSelectionFromSelf = false;
@@ -966,6 +1015,7 @@ public class TypewriterInputMethodService extends InputMethodService {
 
     @Override public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd, int candidatesStart, int candidatesEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd);
+        hasSelection = (newSelStart >= 0 && newSelEnd >= 0 && newSelStart != newSelEnd);
         if (!expectingSelectionFromSelf) {
             clearAutoUndo();
             lastWasSuggestionSpace = false;
@@ -1071,25 +1121,31 @@ public class TypewriterInputMethodService extends InputMethodService {
     }
 
     private void applyAllThemes() {
+        cachedHapticEnabled = prefs.isHapticEnabled();
+        cachedKeyFeel = prefs.getKeyFeel();
+        if (sound != null) sound.refreshPrefs();
         if (root != null) root.setBackgroundColor(prefs.getTheme().deckBottom);
         toolbar.setIncognito(prefs.isIncognitoMode());
         toolbar.applyTheme();
-        translateBar.applyTheme();
+        if (translateOpen) translateBar.applyTheme();
         keyView.refreshTheme();
-        clipboardDrawer.refresh();
-        emojiDrawer.refresh();
-        themesDrawer.refresh();
-        ghostDrawer.refresh();
-        languageDrawer.refresh();
-        gifDrawer.applyThemeOnly();
-        voiceDrawer.refresh();
-        toolsDrawer.refresh();
-        textEditDrawer.refresh();
-        calcDrawer.refresh();
-        numPadDrawer.refresh();
-        snippetsDrawer.refresh();
-        symbolsDrawer.refresh();
-        fontStylesDrawer.refresh();
+
+        // Only rebuild the CURRENTLY VISIBLE drawer — hidden drawers refresh lazily in showDrawer()!
+        // Fixes massive 300-800ms lag when tapping text fields, rotating, or switching themes!
+        if ("clipboard".equals(activeDrawer)) clipboardDrawer.refresh();
+        else if ("emoji".equals(activeDrawer)) emojiDrawer.refresh();
+        else if ("themes".equals(activeDrawer)) themesDrawer.refresh();
+        else if ("ghost".equals(activeDrawer)) ghostDrawer.refresh();
+        else if ("languages".equals(activeDrawer)) languageDrawer.refresh();
+        else if ("gif".equals(activeDrawer)) gifDrawer.applyThemeOnly();
+        else if ("voice".equals(activeDrawer)) voiceDrawer.refresh();
+        else if ("tools".equals(activeDrawer)) toolsDrawer.refresh();
+        else if ("textedit".equals(activeDrawer)) textEditDrawer.refresh();
+        else if ("calc".equals(activeDrawer)) calcDrawer.refresh();
+        else if ("numpad".equals(activeDrawer)) numPadDrawer.refresh();
+        else if ("snippets".equals(activeDrawer)) snippetsDrawer.refresh();
+        else if ("symbols".equals(activeDrawer)) symbolsDrawer.refresh();
+        else if ("fonts".equals(activeDrawer)) fontStylesDrawer.refresh();
     }
 
     private void commitVoiceText(String text, boolean replacePrevious) {
@@ -1179,42 +1235,74 @@ public class TypewriterInputMethodService extends InputMethodService {
 
     private void updateSuggestions() {
         if (isPasswordField) {
+            predGen.incrementAndGet();
             lastResult = new PredictionEngine.Result(Arrays.asList("", "", ""), 1, null);
+            lastResultToken = "";
             toolbar.setSuggestions(lastResult.suggestions, false, 1);
             return;
         }
         if (isEmailOrUri) {
+            predGen.incrementAndGet();
             String before = currentTextForLookup(40);
             List<String> chips = before.contains("@")
                 ? Arrays.asList(".com", ".in", ".org")
                 : Arrays.asList("@", ".com", "/");
             lastResult = new PredictionEngine.Result(chips, 1, null);
+            lastResultToken = "";
             toolbar.setSuggestions(chips, false, 1);
             return;
         }
-        String before = currentTextForLookup(80);
-        lastResult = PredictionEngine.analyze(before, prefs.getActiveLang());
-        List<String> show = new java.util.ArrayList<>(lastResult.suggestions);
-        if (prefs.isEmojiSuggestEnabled() && !before.isEmpty() && !Character.isWhitespace(before.charAt(before.length() - 1))) {
-            String[] pts = before.split("\\s+");
-            String raw = pts[pts.length - 1].replaceAll("^[^\\p{L}]+|[^\\p{L}]+$", "");
-            String em = FancyTextEngine.emojiFor(raw);
-            if (em != null && !show.contains(em)) {
-                if (show.size() > 2 && show.get(2).isEmpty()) show.set(2, em);
-                else if (show.size() > 0 && show.get(0).isEmpty()) show.set(0, em);
-            }
+
+        final String before = currentTextForLookup(80);
+        final String lang = prefs.getActiveLang();
+        final boolean emojiHints = prefs.isEmojiSuggestEnabled();
+        final boolean autoCorrectOn = prefs.isAutoCorrectEnabled();
+
+        // Instant O(1) path for empty / whitespace (zero thread hop!)
+        if (before.isEmpty() || Character.isWhitespace(before.charAt(before.length() - 1))) {
+            predGen.incrementAndGet();
+            PredictionEngine.Result res = PredictionEngine.analyze(before, lang);
+            lastResult = res;
+            lastResultToken = "";
+            toolbar.setSuggestions(res.suggestions, false, res.primaryIndex);
+            return;
         }
-        boolean highlight = prefs.isAutoCorrectEnabled() && lastResult.autoCorrectTarget != null;
-        toolbar.setSuggestions(show, highlight, lastResult.primaryIndex);
+
+        String[] pts = before.split("\\s+");
+        final String rawTok = pts[pts.length - 1];
+        final String cleanTok = rawTok.replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
+        final int gen = predGen.incrementAndGet();
+
+        // Offload prefix + Damerau-Levenshtein fuzzy search off the main UI thread so typing is locked 120fps!
+        predExec.execute(() -> {
+            if (gen != predGen.get()) return;
+            PredictionEngine.Result res = PredictionEngine.analyze(before, lang);
+            if (gen != predGen.get()) return;
+            final List<String> show = new java.util.ArrayList<>(res.suggestions);
+            if (emojiHints && !cleanTok.isEmpty()) {
+                String em = FancyTextEngine.emojiFor(cleanTok);
+                if (em != null && !show.contains(em)) {
+                    if (show.size() > 2 && show.get(2).isEmpty()) show.set(2, em);
+                    else if (show.size() > 0 && show.get(0).isEmpty()) show.set(0, em);
+                }
+            }
+            uiHandler.post(() -> {
+                if (gen != predGen.get() || toolbar == null) return;
+                lastResult = res;
+                lastResultToken = cleanTok;
+                boolean highlight = autoCorrectOn && res.autoCorrectTarget != null;
+                toolbar.setSuggestions(show, highlight, res.primaryIndex);
+            });
+        });
     }
 
     private void playFeedback(String kind) {
         if ("tick".equals(kind)) {
-            Haptics.trigger(keyView, this, prefs, "tick");
+            if (cachedHapticEnabled) Haptics.triggerCached(keyView, this, cachedKeyFeel, "tick");
             return;
         }
         if ("lp".equals(kind)) {
-            Haptics.trigger(keyView, this, prefs, "lp");
+            if (cachedHapticEnabled) Haptics.triggerCached(keyView, this, cachedKeyFeel, "lp");
             return;
         }
         if ("space".equals(kind)) sound.playSpace();
@@ -1222,10 +1310,12 @@ public class TypewriterInputMethodService extends InputMethodService {
         else if ("enter".equals(kind)) sound.playEnterBell();
         else sound.playKey();
 
-        Haptics.trigger(keyView, this, prefs, kind);
+        if (cachedHapticEnabled) Haptics.triggerCached(keyView, this, cachedKeyFeel, kind);
     }
 
     @Override public void onDestroy() {
+        predGen.incrementAndGet();
+        predExec.shutdownNow();
         uiHandler.removeCallbacksAndMessages(null);
         try { if (clipboardManager != null) clipboardManager.removePrimaryClipChangedListener(clipListener); } catch (Exception ignored) {}
         if (voiceEngine != null) voiceEngine.destroy();

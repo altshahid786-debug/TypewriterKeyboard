@@ -83,9 +83,11 @@ public class PredictionEngine {
     }
 
     private static final Map<String, LangIndex> CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, LangIndex> FALLBACK_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, Set<String>> USER_WORDS = new ConcurrentHashMap<>();
     private static final Map<String, Map<String, Integer>> PENDING_COUNTS = new ConcurrentHashMap<>();
     private static final Set<String> LOADING = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private static final ThreadLocal<float[][]> DP_BUF = ThreadLocal.withInitial(() -> new float[44][44]);
     private static volatile Context appCtx = null;
 
     // Minimal inline fallback before async asset load completes (or for pure JVM unit tests)
@@ -425,17 +427,25 @@ public class PredictionEngine {
         return 1.0f;
     }
 
-    private static char[] adjacentKeys(char ch) {
-        if (ch < 'a' || ch > 'z') return new char[0];
-        StringBuilder sb = new StringBuilder();
-        float r0 = KEY_POS[ch - 'a'][0], c0 = KEY_POS[ch - 'a'][1];
-        for (char other = 'a'; other <= 'z'; other++) {
-            if (other == ch) continue;
-            float dr = KEY_POS[other - 'a'][0] - r0;
-            float dc = KEY_POS[other - 'a'][1] - c0;
-            if (dr * dr + dc * dc <= 1.65f) sb.append(other);
+    private static final char[][] ADJ_KEYS = new char[26][];
+    static {
+        for (int i = 0; i < 26; i++) {
+            StringBuilder sb = new StringBuilder(8);
+            float r0 = KEY_POS[i][0], c0 = KEY_POS[i][1];
+            for (int j = 0; j < 26; j++) {
+                if (i == j) continue;
+                float dr = KEY_POS[j][0] - r0;
+                float dc = KEY_POS[j][1] - c0;
+                if (dr * dr + dc * dc <= 1.65f) sb.append((char) ('a' + j));
+            }
+            ADJ_KEYS[i] = sb.toString().toCharArray();
         }
-        return sb.toString().toCharArray();
+    }
+    private static final char[] EMPTY_CHARS = new char[0];
+
+    private static char[] adjacentKeys(char ch) {
+        if (ch < 'a' || ch > 'z') return EMPTY_CHARS;
+        return ADJ_KEYS[ch - 'a'];
     }
 
     public static void init(Context ctx, Prefs prefs) {
@@ -520,7 +530,221 @@ public class PredictionEngine {
     }
 
     /**
-     * Fast Glide / Swipe-to-Type matcher.
+     * O(1) synchronous check for Space autocorrect (contractions / high-confidence typos)
+     * so rapid Space taps never miss fixes or apply a stale background suggestion.
+     */
+    public static String quickAutoCorrect(String langCode, String cleanToken) {
+        if (cleanToken == null || cleanToken.isEmpty()) return null;
+        String code = (langCode == null || langCode.isEmpty()) ? "en" : langCode;
+        Locale loc = "en".equals(code) ? Locale.US : Locale.ROOT;
+        String low = cleanToken.toLowerCase(loc);
+        Set<String> uw = USER_WORDS.get(code);
+        if (uw != null && uw.contains(low) && !"i".equals(low)) return null;
+        String fix = "en".equals(code) ? AUTOCORRECT.get(low)
+            : (MultiLangPredictions.FIXES.get(code) != null ? MultiLangPredictions.FIXES.get(code).get(low) : null);
+        if (fix == null || fix.equalsIgnoreCase(cleanToken)) return null;
+        boolean firstCap = Character.isUpperCase(cleanToken.charAt(0));
+        boolean allCaps = cleanToken.length() > 1 && cleanToken.equals(cleanToken.toUpperCase(loc));
+        return matchCase(fix, firstCap, allCaps, cleanToken, code);
+    }
+
+    /**
+     * Geometric SHARK²-style Glide / Swipe-to-Type decoder using live key coordinates!
+     * Resamples the raw finger polyline to N=20 evenly spaced points, selects candidate words
+     * starting/ending near the swipe endpoints, scores both:
+     *   - forward monotonic distance from word letters to path points
+     *   - reverse coverage from path points to the word's key-to-key polyline segments
+     * Handles messy real-world curves, accidental neighbor pass-throughs, slightly missed
+     * start/end keys, and double letters ("hello", "good", "running", "letter").
+     */
+    public static List<String> predictGlidePath(
+            String langCode,
+            float[] rawX, float[] rawY, int pointCount,
+            Map<Character, float[]> keyCoords, float keyUnit
+    ) {
+        if (pointCount < 2 || keyCoords == null || keyCoords.isEmpty() || keyUnit <= 1f) {
+            return Collections.emptyList();
+        }
+        String code = (langCode == null || langCode.isEmpty()) ? "en" : langCode;
+        Locale loc = "en".equals(code) ? Locale.US : Locale.ROOT;
+        LangIndex index = CACHE.get(code);
+        if (index == null) {
+            index = "en".equals(code) ? FALLBACK_EN_INDEX : FALLBACK_CACHE.get(code);
+            if (index == null) return Collections.emptyList();
+        }
+
+        // Compute arc length & reject tiny accidental wobbles (< 0.80 key widths)
+        float[] cumLen = new float[pointCount];
+        float totalLen = 0f;
+        for (int i = 1; i < pointCount; i++) {
+            float dx = rawX[i] - rawX[i - 1], dy = rawY[i] - rawY[i - 1];
+            totalLen += (float) Math.hypot(dx, dy);
+            cumLen[i] = totalLen;
+        }
+        if (totalLen < keyUnit * 0.80f) return Collections.emptyList();
+
+        // Resample to N evenly spaced points normalized in keyUnit coordinates
+        final int N = 28;
+        float[] rx = new float[N];
+        float[] ry = new float[N];
+        int src = 0;
+        float invU = 1f / keyUnit;
+        for (int k = 0; k < N; k++) {
+            float target = (totalLen * k) / (N - 1);
+            while (src < pointCount - 2 && cumLen[src + 1] < target) src++;
+            float segLen = cumLen[src + 1] - cumLen[src];
+            float t = segLen > 1e-4f ? (target - cumLen[src]) / segLen : 0f;
+            rx[k] = (rawX[src] + (rawX[src + 1] - rawX[src]) * t) * invU;
+            ry[k] = (rawY[src] + (rawY[src + 1] - rawY[src]) * t) * invU;
+        }
+
+        float sx = rx[0], sy = ry[0], ex = rx[N - 1], ey = ry[N - 1];
+        float normPathLen = totalLen * invU;
+
+        // Normalize key coordinates once into keyUnit space
+        Map<Character, float[]> nk = new HashMap<>(keyCoords.size() * 2);
+        List<Map.Entry<Character, float[]>> startRanked = new ArrayList<>();
+        Set<Character> endSet = new HashSet<>();
+        for (Map.Entry<Character, float[]> e : keyCoords.entrySet()) {
+            float[] p = e.getValue();
+            float nx = p[0] * invU, ny = p[1] * invU;
+            char ch = Character.toLowerCase(e.getKey());
+            nk.put(ch, new float[]{nx, ny});
+            float dStart = (float) Math.hypot(nx - sx, ny - sy);
+            float dEnd = (float) Math.hypot(nx - ex, ny - ey);
+            if (dStart <= 1.60f) startRanked.add(new AbstractMap.SimpleEntry<>(ch, new float[]{dStart}));
+            if (dEnd <= 1.75f) endSet.add(ch);
+        }
+        if (startRanked.isEmpty() || endSet.isEmpty()) return Collections.emptyList();
+        startRanked.sort(Comparator.comparingDouble(a -> a.getValue()[0]));
+
+        // Check up to 3 nearest starting keys (covers slightly off-center thumb landings!)
+        int maxStarts = Math.min(3, startRanked.size());
+        float[] px = new float[24];
+        float[] py = new float[24];
+        float[] cumIdeal = new float[24];
+        List<ScoredCand> cands = new ArrayList<>();
+
+        for (int si = 0; si < maxStarts; si++) {
+            char sc = startRanked.get(si).getKey();
+            float startDist = startRanked.get(si).getValue()[0];
+            int[] bucket = index.byFirst.get(sc);
+            if (bucket == null) continue;
+            int limit = Math.min(bucket.length, si == 0 ? 4500 : 1800);
+            for (int bi = 0; bi < limit; bi++) {
+                int i = bucket[bi];
+                if (i > 12000) break;
+                String wl = index.lowerWords[i];
+                int wLen = wl.length();
+                if (wLen < 2 || wLen > 20) continue;
+                char ec = wl.charAt(wLen - 1);
+                if (!endSet.contains(ec)) continue;
+
+                // Build collapsed key-center polyline + cumulative arc length (merges double letters like "ll", "oo")
+                int pn = 0;
+                float idealLen = 0f;
+                boolean ok = true;
+                char prevC = 0;
+                for (int k = 0; k < wLen; k++) {
+                    char wc = wl.charAt(k);
+                    if (k > 0 && wc == prevC) continue;
+                    prevC = wc;
+                    float[] pt = nk.get(wc);
+                    if (pt == null) { ok = false; break; }
+                    px[pn] = pt[0]; py[pn] = pt[1];
+                    if (pn > 0) idealLen += (float) Math.hypot(px[pn] - px[pn - 1], py[pn] - py[pn - 1]);
+                    cumIdeal[pn] = idealLen;
+                    pn++;
+                }
+                if (!ok || pn < 2 || idealLen < 1e-4f) continue;
+
+                // Strong path-length filter (stops short words like "tow"/"me"/"bail" beating "tomorrow"/"message"/"beautiful"!)
+                if (normPathLen > 3.2f && idealLen < normPathLen * 0.48f) continue;
+                if (idealLen > normPathLen * 2.15f + 2.2f) continue;
+
+                float endDist = (float) Math.hypot(px[pn - 1] - ex, py[pn - 1] - ey);
+                if (startDist > 1.55f || endDist > 1.70f) continue;
+
+                // 1. Arc-length-guided monotonic letter-to-path alignment (prevents self-crossing jumps to end!)
+                int curT = 0;
+                float fwdSum = 0f;
+                float maxLetterDist = 0f;
+                float invIdeal = 1f / idealLen;
+                for (int k = 0; k < pn; k++) {
+                    float expT = cumIdeal[k] * invIdeal * (N - 1);
+                    int lo = Math.max(curT, (int) Math.floor(expT) - 7);
+                    int hi = Math.min(N - 1, (int) Math.ceil(expT) + 7);
+                    if (k == 0) { lo = 0; hi = Math.min(4, N - 1); }
+                    if (k == pn - 1) { lo = Math.max(curT, N - 4); hi = N - 1; }
+                    if (lo > hi) lo = hi = Math.min(N - 1, curT);
+                    float bestAdj = Float.MAX_VALUE;
+                    int bestT = lo;
+                    float bestRealD = Float.MAX_VALUE;
+                    for (int t = lo; t <= hi; t++) {
+                        float dx = rx[t] - px[k], dy = ry[t] - py[k];
+                        float d = (float) Math.hypot(dx, dy);
+                        float adj = d + Math.abs(t - expT) * 0.14f;
+                        if (adj < bestAdj) { bestAdj = adj; bestT = t; bestRealD = d; }
+                    }
+                    fwdSum += bestRealD;
+                    if (bestRealD > maxLetterDist) maxLetterDist = bestRealD;
+                    curT = bestT;
+                }
+                if (maxLetterDist > 2.20f) continue;
+                float fwdAvg = fwdSum / pn;
+
+                // 2. Monotonic reverse path-to-segment coverage (local window prevents premature jump on self-crossing words like "tomorrow"!)
+                float revSum = 0f;
+                float revMax = 0f;
+                int curS = 0;
+                for (int t = 0; t < N; t++) {
+                    float bestSeg = distPointToSeg(rx[t], ry[t], px[curS], py[curS], px[curS + 1], py[curS + 1]);
+                    int bestS = curS;
+                    int sMax = Math.min(pn - 1, curS + 3);
+                    for (int s = curS + 1; s < sMax; s++) {
+                        float sd = distPointToSeg(rx[t], ry[t], px[s], py[s], px[s + 1], py[s + 1]);
+                        if (sd + 0.02f < bestSeg) { bestSeg = sd; bestS = s; }
+                    }
+                    curS = bestS;
+                    revSum += bestSeg;
+                    if (bestSeg > revMax) revMax = bestSeg;
+                }
+                float revAvg = revSum / N;
+                if (revAvg > 1.85f || revMax > 3.8f) continue;
+
+                // 3. Balanced path-length ratio + mild frequency tie-break
+                float lenDiff = Math.abs(idealLen - normPathLen) / Math.max(1.5f, normPathLen);
+                double score = startDist * 1.35
+                    + endDist * 1.35
+                    + fwdAvg * 2.25
+                    + revAvg * 2.35
+                    + revMax * 0.90
+                    + maxLetterDist * 0.85
+                    + lenDiff * 2.40
+                    + Math.log1p(i) * 0.125;
+                cands.add(new ScoredCand(index.words[i], wl, i, fwdAvg, score));
+            }
+        }
+        cands.sort(Comparator.comparingDouble(a -> a.score));
+        List<String> out = new ArrayList<>(3);
+        for (int i = 0; i < cands.size() && out.size() < 3; i++) {
+            String w = cands.get(i).word;
+            if (!out.contains(w)) out.add(w);
+        }
+        return out;
+    }
+
+    private static float distPointToSeg(float px, float py, float ax, float ay, float bx, float by) {
+        float vx = bx - ax, vy = by - ay;
+        float len2 = vx * vx + vy * vy;
+        if (len2 < 1e-5f) return (float) Math.hypot(px - ax, py - ay);
+        float t = ((px - ax) * vx + (py - ay) * vy) / len2;
+        t = Math.max(0f, Math.min(1f, t));
+        return (float) Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+    }
+
+    /**
+     * Fast Glide / Swipe-to-Type fallback matcher (key-sequence only).
      * Scores dictionary words whose start/end keys match the traversed key sequence
      * and whose letters appear in order (handling double letters automatically!).
      */
@@ -663,9 +887,11 @@ public class PredictionEngine {
         LangIndex index = CACHE.get(langCode);
         if (index == null) {
             loadLangAsync(langCode);
-            String[] dict = MultiLangPredictions.DICTS.get(langCode);
-            if (dict == null) return new Result(Arrays.asList("", cleanToken, ""), 1, null);
-            index = new LangIndex(langCode, Arrays.asList(dict));
+            index = FALLBACK_CACHE.computeIfAbsent(langCode, k -> {
+                String[] dict = MultiLangPredictions.DICTS.get(k);
+                return dict != null ? new LangIndex(k, Arrays.asList(dict)) : null;
+            });
+            if (index == null) return new Result(Arrays.asList("", cleanToken, ""), 1, null);
         }
 
         String low = cleanToken.toLowerCase(Locale.ROOT);
@@ -715,7 +941,9 @@ public class PredictionEngine {
         int[] pBucket = L >= 2 ? index.byPrefix2.get(low.substring(0, 2)) : index.byFirst.get(low.charAt(0));
         List<ScoredCand> prefixCands = new ArrayList<>();
         if (pBucket != null) {
+            int pScan = 0;
             for (int i : pBucket) {
+                if (++pScan > 1800) break;
                 String wl = index.lowerWords[i];
                 if (wl.length() <= L || !wl.startsWith(low)) continue;
                 int lenDiff = wl.length() - L;
@@ -739,35 +967,50 @@ public class PredictionEngine {
         }
 
         // 3. Fuzzy keyboard-proximity Damerau-Levenshtein matches (ONLY when NOT an exact valid word & L >= 3!)
+        // byFirst buckets are strictly disjoint, so a tiny bitmask/char list guarantees zero duplicates
+        // with ZERO HashSet<Integer> boxing allocations!
         List<ScoredCand> fuzzyCands = new ArrayList<>();
         if (!exactValid && L >= 3) {
             int maxDist = L <= 4 ? 1 : (L <= 7 ? 2 : 3);
             float maxCost = L == 3 ? 1.15f : (L == 4 ? 1.28f : (L <= 7 ? 2.08f : 2.88f));
+            int rankLimit = L <= 4 ? 10000 : 24000;
 
             List<int[]> buckets = new ArrayList<>(8);
-            int[] b0 = index.byFirst.get(low.charAt(0));
-            if (b0 != null) buckets.add(b0);
-            // Transposed first 2 letters (e.g. "teh" -> "the", "hte" -> "the", "rfeind" -> "friend")
-            if (low.charAt(1) != low.charAt(0)) {
-                int[] b1 = index.byFirst.get(low.charAt(1));
-                if (b1 != null) buckets.add(b1);
+            List<Integer> bucketCaps = new ArrayList<>(8);
+            long seenMask = 0L;
+            char c0 = low.charAt(0);
+            int[] b0 = index.byFirst.get(c0);
+            if (b0 != null) {
+                buckets.add(b0); bucketCaps.add(3000);
+                if (c0 >= 'a' && c0 <= 'z') seenMask |= (1L << (c0 - 'a'));
             }
-            // First-key fat-finger neighbors on QWERTY (e.g. "jello" -> "hello", "yhe" -> "the")
-            if (latinQwerty && L >= 3) {
-                for (char nb : adjacentKeys(low.charAt(0))) {
-                    if (nb == low.charAt(1)) continue;
+            char c1 = low.charAt(1);
+            if (c1 != c0) {
+                int[] b1 = index.byFirst.get(c1);
+                if (b1 != null) {
+                    buckets.add(b1); bucketCaps.add(1500);
+                    if (c1 >= 'a' && c1 <= 'z') seenMask |= (1L << (c1 - 'a'));
+                }
+            }
+            // First-key fat-finger neighbors on QWERTY (skip already added buckets)
+            if (latinQwerty) {
+                for (char nb : adjacentKeys(c0)) {
+                    int bit = (nb >= 'a' && nb <= 'z') ? (1 << (nb - 'a')) : 0;
+                    if (bit != 0 && (seenMask & bit) != 0) continue;
                     int[] bn = index.byFirst.get(nb);
-                    if (bn != null) buckets.add(bn);
+                    if (bn != null) {
+                        buckets.add(bn); bucketCaps.add(900);
+                        seenMask |= bit;
+                    }
                 }
             }
 
-            Set<Integer> visited = new HashSet<>();
-            for (int[] bucket : buckets) {
-                for (int i : bucket) {
-                    if (!visited.add(i)) continue;
-                    // For short 3-4 letter words, ignore ultra-rare names/jargon so "tomo" never suggests "tomi"!
-                    if (L <= 4 && i > 10000) continue;
-                    if (i > 28000) continue;
+            for (int bi = 0; bi < buckets.size(); bi++) {
+                int[] bucket = buckets.get(bi);
+                int cap = Math.min(bucket.length, bucketCaps.get(bi));
+                for (int j = 0; j < cap; j++) {
+                    int i = bucket[j];
+                    if (i > rankLimit) break; // byFirst arrays are sorted by frequency rank!
                     String wl = index.lowerWords[i];
                     int wLen = wl.length();
                     if (Math.abs(wLen - L) > maxDist) continue;
@@ -779,7 +1022,7 @@ public class PredictionEngine {
                     int cs = commonSuffix(low, wl);
                     int absDiff = Math.abs(wLen - L);
                     double shorterPen = (wLen < L) ? (L - wLen) * 145.0 : 0.0;
-                    double firstBonus = (wl.charAt(0) == low.charAt(0)) ? -140.0 : 0.0;
+                    double firstBonus = (wl.charAt(0) == c0) ? -140.0 : 0.0;
                     double score = d * 1000.0
                         + absDiff * 175.0
                         + shorterPen
@@ -912,7 +1155,7 @@ public class PredictionEngine {
      */
     private static float weightedDamerauLevenshtein(String a, String b, float maxCost, boolean qwerty) {
         int m = a.length(), n = b.length();
-        float[][] dp = new float[m + 1][n + 1];
+        float[][] dp = (m < 44 && n < 44) ? DP_BUF.get() : new float[m + 1][n + 1];
         for (int i = 0; i <= m; i++) dp[i][0] = i;
         for (int j = 0; j <= n; j++) dp[0][j] = j;
 

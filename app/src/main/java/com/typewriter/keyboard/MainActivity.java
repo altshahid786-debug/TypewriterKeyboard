@@ -68,7 +68,7 @@ public class MainActivity extends Activity {
         TextView t1 = new TextView(this);
         t1.setText("Typewriter Keyboard"); t1.setTextSize(18f); t1.setTypeface(Typeface.DEFAULT_BOLD); t1.setTextColor(Color.WHITE);
         TextView t2 = new TextView(this);
-        t2.setText("Universal mechanical keyboard · v2.0.0"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
+        t2.setText("Universal mechanical keyboard · v2.0.1"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
         titleCol.addView(t1); titleCol.addView(t2);
 
         TextView dingBtn = new TextView(this);
@@ -243,8 +243,11 @@ public class MainActivity extends Activity {
                 int next = Math.max(0, Math.min(len, pos + deltaChars));
                 testBox.setSelection(next);
             }
-            @Override public void onGlideWord(String keySequence) {
-                java.util.List<String> cands = PredictionEngine.predictGlide(prefs.getActiveLang(), keySequence);
+            @Override public void onGlidePath(float[] pathX, float[] pathY, int count, java.util.Map<Character, float[]> keyCoords, float keyUnit, String fallbackSeq) {
+                java.util.List<String> cands = PredictionEngine.predictGlidePath(prefs.getActiveLang(), pathX, pathY, count, keyCoords, keyUnit);
+                if (cands == null || cands.isEmpty()) {
+                    cands = PredictionEngine.predictGlide(prefs.getActiveLang(), fallbackSeq);
+                }
                 if (cands != null && !cands.isEmpty()) {
                     testBox.append(cands.get(0) + " ");
                     sound.playSpace();
@@ -485,6 +488,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshAll() {
+        sound.refreshPrefs();
         preview.refreshTheme();
         renderLanguages();
         renderThemes();
@@ -802,6 +806,7 @@ public class MainActivity extends Activity {
             prefs.getSoundPack(),
             id -> {
                 prefs.setSoundPack(id);
+                sound.refreshPrefs();
                 if ("bell".equals(id)) sound.playEnterBell();
                 else sound.playKey();
                 renderProSettings();
@@ -811,7 +816,7 @@ public class MainActivity extends Activity {
             new String[]{"low", "med", "high"},
             new String[]{"Low", "Medium", "High"},
             prefs.getSoundVolume(),
-            id -> { prefs.setSoundVolume(id); sound.playKey(); renderProSettings(); }, 12f);
+            id -> { prefs.setSoundVolume(id); sound.refreshPrefs(); sound.playKey(); renderProSettings(); }, 12f);
 
         renderChoiceRow(spaceRow,
             new String[]{"cursor", "lang"},

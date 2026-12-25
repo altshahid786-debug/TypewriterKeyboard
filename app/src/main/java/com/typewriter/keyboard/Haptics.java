@@ -8,104 +8,136 @@ import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
- * Crisp mechanical-keyboard haptic feedback engine supporting:
- * - Android 13+ (API 33) VibrationAttributes.USAGE_TOUCH so OEMs never suppress key haptics
- * - Android 10+ (API 29) predefined hardware effects (EFFECT_TICK / CLICK / HEAVY_CLICK)
- *   verified via areAllEffectsSupported() on API 30+ (falls back to tuned one-shot amplitude on ERM motors)
- * - Soft / Crisp / Heavy key feel profiles + subtle slide tick on long-press strips
+ * Low-latency mechanical-keyboard haptic engine (v2.0.1).
+ * Caches Vibrator, capabilities, attributes, and predefined VibrationEffects once,
+ * and dispatches binder IPCs off the UI main thread so rapid typing never stalls!
  */
 public class Haptics {
+    private static final ExecutorService EXEC = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "tw-haptic");
+        t.setDaemon(true);
+        t.setPriority(Thread.NORM_PRIORITY + 1);
+        return t;
+    });
 
-    public static void trigger(View view, Context ctx, Prefs prefs, String kind) {
-        if (prefs == null || !prefs.isHapticEnabled()) return;
-        String feel = prefs.getKeyFeel();
-        boolean isLp = "lp".equals(kind);
-        boolean isTick = "tick".equals(kind);
-        boolean isEnter = "enter".equals(kind);
-        boolean isBack = "back".equals(kind);
+    private static volatile boolean initialized = false;
+    private static Vibrator vibrator = null;
+    private static boolean hasVib = false;
+    private static boolean hasAmp = false;
+    private static VibrationAttributes touchAttrs = null;
+    private static AudioAttributes sonifAttrs = null;
+    private static boolean supTick = false, supClick = false, supHeavy = false;
 
-        long ms;
-        int amp;
-        int effectId;
-        if (isTick) {
-            ms = 11L;
-            amp = 75;
-            effectId = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? VibrationEffect.EFFECT_TICK : 0;
-        } else if (isLp) {
-            ms = 28L;
-            amp = 215;
-            effectId = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? VibrationEffect.EFFECT_HEAVY_CLICK : 0;
-        } else if ("soft".equals(feel)) {
-            ms = (isEnter || isBack) ? 20L : 16L;
-            amp = (isEnter || isBack) ? 120 : 95;
-            effectId = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? VibrationEffect.EFFECT_TICK : 0;
-        } else if ("heavy".equals(feel)) {
-            ms = (isEnter || isBack) ? 40L : 34L;
-            amp = 255;
-            effectId = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? VibrationEffect.EFFECT_HEAVY_CLICK : 0;
-        } else {
-            // "crisp" (default)
-            ms = (isEnter || isBack) ? 30L : 24L;
-            amp = (isEnter || isBack) ? 215 : 185;
-            effectId = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? VibrationEffect.EFFECT_CLICK : 0;
-        }
+    private static VibrationEffect effTick, effLp, effSoft, effSoftStrong, effCrisp, effCrispStrong, effHeavy, effHeavyStrong;
 
-        boolean fired = false;
+    public static void init(Context ctx) {
+        if (initialized || ctx == null) return;
+        initialized = true;
         try {
-            Vibrator v = (Vibrator) ctx.getSystemService(Context.VIBRATOR_SERVICE);
+            Context app = ctx.getApplicationContext();
+            Vibrator v = (Vibrator) app.getSystemService(Context.VIBRATOR_SERVICE);
             if (v != null && v.hasVibrator()) {
-                VibrationEffect effect = buildEffect(v, ms, amp, effectId);
+                vibrator = v;
+                hasVib = true;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    hasAmp = v.hasAmplitudeControl();
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    try {
+                        int[] st = v.areEffectsSupported(
+                            VibrationEffect.EFFECT_TICK,
+                            VibrationEffect.EFFECT_CLICK,
+                            VibrationEffect.EFFECT_HEAVY_CLICK
+                        );
+                        if (st != null && st.length == 3) {
+                            supTick = st[0] == Vibrator.VIBRATION_EFFECT_SUPPORT_YES;
+                            supClick = st[1] == Vibrator.VIBRATION_EFFECT_SUPPORT_YES;
+                            supHeavy = st[2] == Vibrator.VIBRATION_EFFECT_SUPPORT_YES;
+                        }
+                    } catch (Exception ignored) {}
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    supTick = supClick = supHeavy = true;
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    VibrationAttributes attrs = new VibrationAttributes.Builder()
+                    touchAttrs = new VibrationAttributes.Builder()
                         .setUsage(VibrationAttributes.USAGE_TOUCH)
                         .build();
-                    v.vibrate(effect, attrs);
-                    fired = true;
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    AudioAttributes attrs = new AudioAttributes.Builder()
+                    sonifAttrs = new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                         .build();
-                    v.vibrate(effect, attrs);
-                    fired = true;
-                } else {
-                    v.vibrate(ms);
-                    fired = true;
                 }
+                effTick        = makeEffect(11L, 75,  Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? VibrationEffect.EFFECT_TICK : 0, supTick);
+                effLp          = makeEffect(28L, 215, Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? VibrationEffect.EFFECT_HEAVY_CLICK : 0, supHeavy);
+                effSoft        = makeEffect(16L, 95,  Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? VibrationEffect.EFFECT_TICK : 0, supTick);
+                effSoftStrong  = makeEffect(20L, 120, Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? VibrationEffect.EFFECT_TICK : 0, supTick);
+                effCrisp       = makeEffect(24L, 185, Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? VibrationEffect.EFFECT_CLICK : 0, supClick);
+                effCrispStrong = makeEffect(30L, 215, Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? VibrationEffect.EFFECT_CLICK : 0, supClick);
+                effHeavy       = makeEffect(34L, 255, Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? VibrationEffect.EFFECT_HEAVY_CLICK : 0, supHeavy);
+                effHeavyStrong = makeEffect(40L, 255, Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ? VibrationEffect.EFFECT_HEAVY_CLICK : 0, supHeavy);
             }
         } catch (Exception ignored) {}
-
-        // Guaranteed fallback using View haptic feedback if Vibrator service was unavailable/rejected
-        if (!fired && view != null) {
-            try {
-                int hc = isLp ? HapticFeedbackConstants.LONG_PRESS : HapticFeedbackConstants.KEYBOARD_TAP;
-                view.performHapticFeedback(hc);
-            } catch (Exception ignored) {}
-        }
     }
 
-    private static VibrationEffect buildEffect(Vibrator v, long ms, int amp, int effectId) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            boolean supported = true;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+    private static VibrationEffect makeEffect(long ms, int amp, int effectId, boolean supported) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && supported) {
+            return VibrationEffect.createPredefined(effectId);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return VibrationEffect.createOneShot(ms, hasAmp ? Math.max(1, Math.min(255, amp)) : VibrationEffect.DEFAULT_AMPLITUDE);
+        }
+        return null;
+    }
+
+    public static void trigger(View view, Context ctx, Prefs prefs, String kind) {
+        if (prefs == null || !prefs.isHapticEnabled()) return;
+        triggerCached(view, ctx, prefs.getKeyFeel(), kind);
+    }
+
+    public static void triggerCached(View view, Context ctx, String feel, String kind) {
+        if (!initialized && ctx != null) init(ctx);
+        final boolean isLp = "lp".equals(kind);
+        final boolean isTick = "tick".equals(kind);
+        final boolean strong = "enter".equals(kind) || "back".equals(kind);
+
+        if (!hasVib || vibrator == null) {
+            if (view != null) {
                 try {
-                    int[] status = v.areEffectsSupported(effectId);
-                    supported = (status != null && status.length > 0
-                        && status[0] == Vibrator.VIBRATION_EFFECT_SUPPORT_YES);
-                } catch (Exception ignored) {
-                    supported = false;
+                    view.performHapticFeedback(isLp ? HapticFeedbackConstants.LONG_PRESS : HapticFeedbackConstants.KEYBOARD_TAP);
+                } catch (Exception ignored) {}
+            }
+            return;
+        }
+
+        final VibrationEffect eff;
+        final long legacyMs;
+        if (isTick) {
+            eff = effTick; legacyMs = 11L;
+        } else if (isLp) {
+            eff = effLp; legacyMs = 28L;
+        } else if ("soft".equals(feel)) {
+            eff = strong ? effSoftStrong : effSoft; legacyMs = strong ? 20L : 16L;
+        } else if ("heavy".equals(feel)) {
+            eff = strong ? effHeavyStrong : effHeavy; legacyMs = strong ? 40L : 34L;
+        } else {
+            eff = strong ? effCrispStrong : effCrisp; legacyMs = strong ? 30L : 24L;
+        }
+
+        EXEC.execute(() -> {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && eff != null) {
+                    vibrator.vibrate(eff, touchAttrs);
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && eff != null) {
+                    vibrator.vibrate(eff, sonifAttrs);
+                } else {
+                    vibrator.vibrate(legacyMs);
                 }
-            }
-            if (supported) {
-                return VibrationEffect.createPredefined(effectId);
-            }
-        }
-        int finalAmp = VibrationEffect.DEFAULT_AMPLITUDE;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && v.hasAmplitudeControl()) {
-            finalAmp = Math.max(1, Math.min(255, amp));
-        }
-        return VibrationEffect.createOneShot(ms, finalAmp);
+            } catch (Exception ignored) {}
+        });
     }
 }

@@ -1274,7 +1274,9 @@ public class KeyboardDrawers {
             scroll.addView(gridWrap);
             addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
 
-            refresh();
+            applyChrome();
+            buildTags();
+            renderGrid();
         }
 
         public void refresh() {

@@ -31,8 +31,14 @@ public class SoundEngine {
     private int bellId = 0;
     private final Map<String, int[]> packIds = new HashMap<>(); // [key, space, back]
 
+    private volatile boolean cachedEnabled = true;
+    private volatile String cachedPack = "typewriter";
+    private volatile float cachedVol = 0.58f;
+    private volatile float cachedBellGain = 0.65f;
+
     public SoundEngine(Context context, Prefs prefs) {
         this.prefs = prefs;
+        refreshPrefs();
         final Context app = context.getApplicationContext();
         try {
             AudioAttributes attrs = new AudioAttributes.Builder()
@@ -43,6 +49,17 @@ public class SoundEngine {
             // Synthesize WAVs off main thread so keyboard opens instantaneously!
             new Thread(() -> buildAllPacks(app), "tw-sfx-synth").start();
         } catch (Exception ignored) {}
+    }
+
+    public void refreshPrefs() {
+        cachedEnabled = prefs.isSoundEnabled();
+        cachedPack = prefs.getSoundPack();
+        String f = prefs.getKeyFeel();
+        float base = "soft".equals(f) ? 0.55f : ("heavy".equals(f) ? 1.0f : 0.80f);
+        String vol = prefs.getSoundVolume();
+        float mult = "low".equals(vol) ? 0.42f : ("high".equals(vol) ? 1.0f : 0.72f);
+        cachedVol = Math.min(1.0f, base * mult);
+        cachedBellGain = "bell".equals(cachedPack) ? 1.0f : ("typewriter".equals(cachedPack) ? 0.65f : 0.25f);
     }
 
     private void buildAllPacks(Context ctx) {
@@ -85,51 +102,41 @@ public class SoundEngine {
         }
     }
 
-    private float feelVol() {
-        String f = prefs.getKeyFeel();
-        float base = "soft".equals(f) ? 0.55f : ("heavy".equals(f) ? 1.0f : 0.80f);
-        String vol = prefs.getSoundVolume();
-        float mult = "low".equals(vol) ? 0.42f : ("high".equals(vol) ? 1.0f : 0.72f);
-        return Math.min(1.0f, base * mult);
-    }
-
     private int[] currentIds() {
-        int[] ids = packIds.get(prefs.getSoundPack());
+        int[] ids = packIds.get(cachedPack);
         return ids != null ? ids : packIds.get("typewriter");
     }
 
     public void playKey() {
-        if (!prefs.isSoundEnabled() || pool == null) return;
+        if (!cachedEnabled || pool == null) return;
         int[] ids = currentIds();
         if (ids == null || ids[0] == 0) return;
-        float v = feelVol();
+        float v = cachedVol;
         pool.play(ids[0], v, v, 1, 0, 0.92f + rng.nextFloat() * 0.16f);
     }
 
     public void playSpace() {
-        if (!prefs.isSoundEnabled() || pool == null) return;
+        if (!cachedEnabled || pool == null) return;
         int[] ids = currentIds();
         if (ids == null || ids[1] == 0) return;
-        float v = feelVol() * 0.95f;
+        float v = cachedVol * 0.95f;
         pool.play(ids[1], v, v, 1, 0, 0.95f + rng.nextFloat() * 0.10f);
     }
 
     public void playBackspace() {
-        if (!prefs.isSoundEnabled() || pool == null) return;
+        if (!cachedEnabled || pool == null) return;
         int[] ids = currentIds();
         if (ids == null || ids[2] == 0) return;
-        float v = feelVol() * 0.92f;
+        float v = cachedVol * 0.92f;
         pool.play(ids[2], v, v, 1, 0, 1.0f);
     }
 
     public void playEnterBell() {
-        if (!prefs.isSoundEnabled() || pool == null) return;
+        if (!cachedEnabled || pool == null) return;
         int[] ids = currentIds();
-        float v = feelVol();
+        float v = cachedVol;
         if (ids != null && ids[0] != 0) pool.play(ids[0], v, v, 1, 0, 0.85f);
-        String pack = prefs.getSoundPack();
-        float bellGain = "bell".equals(pack) ? 1.0f : ("typewriter".equals(pack) ? 0.65f : 0.25f);
-        if (bellId != 0 && bellGain > 0f) pool.play(bellId, v * bellGain, v * bellGain, 1, 0, 1.0f);
+        if (bellId != 0 && cachedBellGain > 0f) pool.play(bellId, v * cachedBellGain, v * cachedBellGain, 1, 0, 1.0f);
     }
 
     public void playBellOnly() {

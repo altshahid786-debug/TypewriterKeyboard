@@ -3,7 +3,22 @@
 A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **5 synthesized mechanical switch sound packs**, **Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **18 universal layouts & scripts**, **118,890-word offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **whisper-tuned continuous Voice Dictation**, **36-language live translation + Auto-Detect**, and **26 color themes + 12 backspace accents**.
 
 ## Download APK
-Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v2.0.0.apk`), or download the latest build from **Actions → Build Android APK**.
+Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v2.0.1.apk`), or download the latest build from **Actions → Build Android APK**.
+
+## What's Fixed in v2.0.1 (Zero-Lag Typing, SHARK² Glide & Multi-Touch Fixes)
+- **Eliminated Typing Lag**:
+  - Offloaded prefix + Damerau-Levenshtein dictionary lookups off the main UI thread (`tw-predict` executor with stale-token guard so Space never applies an old autocorrect while still doing instant O(1) contraction/typo fixes).
+  - Eliminated `HashSet<Integer>` boxing, `adjacentKeys()` allocations, repeated non-English `LangIndex` rebuilds, and per-word `float[][]` allocations in `PredictionEngine` (thread-local DP scratch buffer + disjoint-bucket bitmask + capped scans).
+  - **Lazy Drawer Refreshes**: `applyAllThemes()` now only updates the **currently visible** drawer instead of rebuilding all 14 hidden drawers (hundreds of Views) on every text-box tap, rotation, or theme switch. Deferred `GifDrawerView` network fetch until the GIF drawer is actually opened.
+  - **Zero Main-Thread Haptic Stalls**: `Haptics.java` now caches `Vibrator`, capabilities (`areEffectsSupported`), attributes, and prebuilt `VibrationEffect`s once, dispatching IPCs on a dedicated `tw-haptic` thread.
+  - **Zero Full-Bitmap Rebuilds on Capital Letters**: `TypewriterKeyView` caches all hot prefs/locale in fields, skips gradient shaders on brief pressed-key draws, uses primitive `float[256]` glide arrays (zero `PointF` GC churn), and renders the `Shift` active state as a tiny dynamic overlay so typing `H → e → l → l → o` never rebuilds `baseBitmap`.
+- **Upgraded Glide / Swipe-to-Type (SHARK² Geometric Path Matcher)**:
+  - Replaced raw key-hit string matching with arc-length-resampled (`N=20`) **geometric polyline matching** against live key-center coordinates — tolerating messy curves, neighbor pass-throughs, slightly off-center starts/ends, and double letters (`hello`, `good`, `beautiful`, `morning`).
+  - Raised glide activation threshold (`max(34dp, 0.80×keyW)`) and downsampled instead of dropping the start of long words (`256`-point buffer). Short accidental slips fall back to a normal keypress instead of eating your tap!
+- **Typing & Multi-Touch Fixes**:
+  - True **Shift chording** (hold `Shift` + tap letter for uppercase without toggling Caps).
+  - **Spacebar cursor deadzone (`22dp`)** before scrubbing (`12dp`/char) so thumb rolls while tapping Space never jump the cursor instead of inserting a space.
+  - **Deliberate Backspace swipe-delete-word (`44dp` initial / `42dp` step)**, non-blocking multi-touch `ACTION_MOVE`, fast roll-over glide cancellation, tighter edge snapping (`16dp × 14dp`, excluding One-Handed rail), and `hasSelection` / URL-safe suggestion taps.
 
 ## What's New in v2.0.0 (Speed, Landscape Overhaul & Complete Pro Toolkit)
 - **Hardware-Accelerated Offscreen Bitmap Deck Cache**: Replaced CPU software rendering (`LAYER_TYPE_SOFTWARE`) and per-frame gradient/shadow rebuilds with a cached `baseBitmap` static deck — each tap redraws only the active keycap, pop-up preview, or glide ribbon trail (dramatically faster frame times; auto-recycled on detach).
@@ -57,7 +72,7 @@ Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid
 - **Companion Setup & Test App**: 2-step **Enable → Switch** setup, live interactive preview keyboard, 18-language manager, 26-theme gallery, 12 backspace colors, Voice/Mic permission controls, and full Layout/Landscape/Pro Tools settings.
 
 ## Install on Android
-1. Download `TypewriterKeyboard-v2.0.0.apk` from Releases.
+1. Download `TypewriterKeyboard-v2.0.1.apk` from Releases.
 2. Open the APK on your Android phone (allow *Install unknown apps* if prompted). Updates install cleanly over prior builds (same signing key).
 3. Launch **Typewriter Keyboard**, tap **1. Enable Keyboard**, then **2. Switch Keyboard**.
 4. *(Optional)* Tap **Grant Mic** in the app for Voice Dictation.
@@ -68,7 +83,7 @@ Requires JDK 17+ and Android SDK (API 35).
 ```bash
 # Fast zero-dependency SDK build (no Maven download needed):
 ./build-apk.sh
-# Output: TypewriterKeyboard-v2.0.0.apk
+# Output: TypewriterKeyboard-v2.0.1.apk
 ```
 
 You can also open the folder directly in **Android Studio** using the included `build.gradle.kts` files.
