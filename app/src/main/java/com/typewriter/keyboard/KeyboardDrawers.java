@@ -1,6 +1,7 @@
 package com.typewriter.keyboard;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -33,6 +34,24 @@ public class KeyboardDrawers {
 
     private static int dp(Context c, float v) { return (int) (v * c.getResources().getDisplayMetrics().density); }
     private static float dpf(Context c, float v) { return v * c.getResources().getDisplayMetrics().density; }
+    private static boolean isLand(Context c) {
+        return c.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+    }
+
+    static int drawerHeightPx(Context ctx, Prefs prefs) {
+        return TypewriterKeyView.recommendedHeightPx(ctx, prefs, false);
+    }
+
+    static void syncDrawerHeight(View v, Prefs prefs) {
+        int target = drawerHeightPx(v.getContext(), prefs);
+        android.view.ViewGroup.LayoutParams lp = v.getLayoutParams();
+        if (lp == null) {
+            v.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, target));
+        } else if (lp.height != target) {
+            lp.height = target;
+            v.setLayoutParams(lp);
+        }
+    }
 
     static GradientDrawable roundBg(int fill, int stroke, int strokePx, float radiusPx) {
         GradientDrawable g = new GradientDrawable();
@@ -289,7 +308,7 @@ public class KeyboardDrawers {
             this.prefs = prefs;
             this.onInsert = onInsert;
             setOrientation(VERTICAL);
-            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(ctx, 256)));
+            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, drawerHeightPx(ctx, prefs)));
 
             LinearLayout header = new LinearLayout(ctx);
             header.setOrientation(HORIZONTAL);
@@ -338,6 +357,7 @@ public class KeyboardDrawers {
         }
 
         public void refresh() {
+            syncDrawerHeight(this, prefs);
             Context ctx = getContext();
             TypewriterTheme t = prefs.getTheme();
             setBackgroundColor(t.drawerBg);
@@ -418,7 +438,7 @@ public class KeyboardDrawers {
             this.prefs = prefs;
             this.onEmoji = onEmoji;
             setOrientation(VERTICAL);
-            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(ctx, 256)));
+            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, drawerHeightPx(ctx, prefs)));
 
             LinearLayout top = new LinearLayout(ctx);
             top.setOrientation(HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
@@ -488,6 +508,7 @@ public class KeyboardDrawers {
         }
 
         public void refresh() {
+            syncDrawerHeight(this, prefs);
             Context ctx = getContext();
             TypewriterTheme t = prefs.getTheme();
             TypewriterTheme.BackspaceAccent bs = prefs.getBsAccent();
@@ -551,14 +572,15 @@ public class KeyboardDrawers {
             catLabel.setTextColor(t.muted);
 
             gridWrap.removeAllViews();
-            int cols = 8;
+            int cols = isLand(ctx) ? 10 : 8;
+            int cellH = dp(ctx, isLand(ctx) ? 31 : 36);
             for (int i = 0; i < items.size(); i += cols) {
                 LinearLayout row = new LinearLayout(ctx);
                 row.setOrientation(HORIZONTAL);
                 for (int c = 0; c < cols; c++) {
                     TextView cell = new TextView(ctx);
-                    cell.setGravity(Gravity.CENTER); cell.setTextSize(22f);
-                    cell.setLayoutParams(new LayoutParams(0, dp(ctx, 36), 1f));
+                    cell.setGravity(Gravity.CENTER); cell.setTextSize(isLand(ctx) ? 20f : 22f);
+                    cell.setLayoutParams(new LayoutParams(0, cellH, 1f));
                     int idx = i + c;
                     if (idx < items.size()) {
                         String raw = items.get(idx);
@@ -601,7 +623,7 @@ public class KeyboardDrawers {
             this.prefs = prefs;
             this.onChanged = onChanged;
             setOrientation(VERTICAL);
-            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(ctx, 256)));
+            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, drawerHeightPx(ctx, prefs)));
 
             LinearLayout header = new LinearLayout(ctx);
             header.setOrientation(HORIZONTAL); header.setGravity(Gravity.CENTER_VERTICAL);
@@ -636,6 +658,7 @@ public class KeyboardDrawers {
         }
 
         public void refresh() {
+            syncDrawerHeight(this, prefs);
             Context ctx = getContext();
             TypewriterTheme t = prefs.getTheme();
             setBackgroundColor(t.drawerBg);
@@ -664,6 +687,8 @@ public class KeyboardDrawers {
                     card.setPadding(dp(ctx, 8), dp(ctx, 7), dp(ctx, 8), dp(ctx, 7));
                     card.setOnClickListener(v -> {
                         prefs.setThemeId(th.id);
+                        if (th.isDark) prefs.setDarkThemeId(th.id);
+                        else prefs.setLightThemeId(th.id);
                         prefs.setBsAccentId("classic");
                         onChanged.run();
                         refresh();
@@ -831,6 +856,124 @@ public class KeyboardDrawers {
             LayoutParams fwLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
             fwLp.topMargin = dp(ctx, 6);
             body.addView(feelWrap, fwLp);
+
+            // Sound Pack & Volume
+            addSecHdr(ctx, body, t, "SWITCH SOUND PACK & VOLUME");
+            addChoiceRow(ctx, body, t, SoundEngine.PACK_IDS, SoundEngine.PACK_NAMES, prefs.getSoundPack(), id -> {
+                prefs.setSoundPack(id); onChanged.run(); refresh();
+            }, 9.5f);
+            addChoiceRow(ctx, body, t, new String[]{"low","med","high"}, new String[]{"Vol: Low","Vol: Med","Vol: High"}, prefs.getSoundVolume(), id -> {
+                prefs.setSoundVolume(id); onChanged.run(); refresh();
+            }, 10.5f);
+
+            // Layout & Landscape
+            addSecHdr(ctx, body, t, "LAYOUT & LANDSCAPE");
+            addChoiceRow(ctx, body, t, new String[]{"compact","normal","tall"}, new String[]{"Height: Compact","Height: Normal","Height: Tall"}, prefs.getKbHeight(), id -> {
+                prefs.setKbHeight(id); onChanged.run(); refresh();
+            }, 9.8f);
+            addChoiceRow(ctx, body, t, new String[]{"off","left","right"}, new String[]{"1-Hand: Off","1-Hand: Left","1-Hand: Right"}, prefs.getOneHandedMode(), id -> {
+                prefs.setOneHandedMode(id); onChanged.run(); refresh();
+            }, 9.8f);
+            addBoolRow(ctx, body, t,
+                new String[]{"Num Row", "Split Land", "Land Full"},
+                new boolean[]{prefs.isNumberRowEnabled(), prefs.isSplitLandscape(), prefs.isLandscapeFullscreen()},
+                new Runnable[]{
+                    () -> prefs.setNumberRowEnabled(!prefs.isNumberRowEnabled()),
+                    () -> prefs.setSplitLandscape(!prefs.isSplitLandscape()),
+                    () -> prefs.setLandscapeFullscreen(!prefs.isLandscapeFullscreen())
+                }, onChanged, this::refresh);
+
+            // Smart Typing & Privacy
+            addSecHdr(ctx, body, t, "SMART TYPING & PRIVACY");
+            addChoiceRow(ctx, body, t, new String[]{"cursor","lang"}, new String[]{"Spacebar: Cursor Pad","Spacebar: Lang Swipe"}, prefs.getSpacebarMode(), id -> {
+                prefs.setSpacebarMode(id); onChanged.run(); refresh();
+            }, 10f);
+            addBoolRow(ctx, body, t,
+                new String[]{"Glide", "2-Sp '.'", "Smart Punct"},
+                new boolean[]{prefs.isGlideTypeEnabled(), prefs.isDoubleSpacePeriod(), prefs.isSmartPunctuation()},
+                new Runnable[]{
+                    () -> prefs.setGlideTypeEnabled(!prefs.isGlideTypeEnabled()),
+                    () -> prefs.setDoubleSpacePeriod(!prefs.isDoubleSpacePeriod()),
+                    () -> prefs.setSmartPunctuation(!prefs.isSmartPunctuation())
+                }, onChanged, this::refresh);
+            addBoolRow(ctx, body, t,
+                new String[]{"Emoji Hint", "Auto-Dark", "Incognito"},
+                new boolean[]{prefs.isEmojiSuggestEnabled(), prefs.isAutoDarkTheme(), prefs.isIncognitoMode()},
+                new Runnable[]{
+                    () -> prefs.setEmojiSuggestEnabled(!prefs.isEmojiSuggestEnabled()),
+                    () -> prefs.setAutoDarkTheme(!prefs.isAutoDarkTheme()),
+                    () -> prefs.setIncognitoMode(!prefs.isIncognitoMode())
+                }, onChanged, this::refresh);
+
+            TextView resetDict = new TextView(ctx);
+            resetDict.setText("Reset Personal Learned Words");
+            resetDict.setTextSize(10.5f); resetDict.setTypeface(Typeface.DEFAULT_BOLD); resetDict.setGravity(Gravity.CENTER);
+            resetDict.setTextColor(t.muted);
+            resetDict.setBackground(roundBg(t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 12)));
+            resetDict.setPadding(dp(ctx, 10), dp(ctx, 7), dp(ctx, 10), dp(ctx, 7));
+            resetDict.setOnClickListener(v -> {
+                PredictionEngine.clearUserWords(prefs);
+                Toast.makeText(ctx, "Cleared personal learned words", Toast.LENGTH_SHORT).show();
+            });
+            LayoutParams rdLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            rdLp.topMargin = dp(ctx, 8);
+            body.addView(resetDict, rdLp);
+        }
+
+        private static void addSecHdr(Context ctx, LinearLayout body, TypewriterTheme t, String label) {
+            TextView h = new TextView(ctx);
+            h.setText(label); h.setTextSize(11f); h.setTypeface(Typeface.DEFAULT_BOLD);
+            h.setTextColor(t.muted); h.setPadding(dp(ctx, 2), dp(ctx, 10), 0, dp(ctx, 5));
+            body.addView(h);
+        }
+
+        private static void addChoiceRow(Context ctx, LinearLayout body, TypewriterTheme t,
+                                         String[] ids, String[] lbls, String current,
+                                         StringCallback onPick, float textSp) {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(HORIZONTAL);
+            for (int i = 0; i < ids.length; i++) {
+                final String id = ids[i];
+                boolean sel = id.equals(current);
+                TextView p = new TextView(ctx);
+                p.setText(lbls[i]); p.setTextSize(textSp); p.setTypeface(Typeface.DEFAULT_BOLD);
+                p.setGravity(Gravity.CENTER); p.setSingleLine(true); p.setEllipsize(TextUtils.TruncateAt.END);
+                p.setTextColor(sel ? Color.WHITE : t.muted);
+                p.setBackground(roundBg(sel ? t.accent : t.drawerCard, sel ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 12)));
+                p.setPadding(dp(ctx, 3), dp(ctx, 6), dp(ctx, 3), dp(ctx, 6));
+                p.setOnClickListener(v -> onPick.accept(id));
+                LayoutParams lp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+                if (i < ids.length - 1) lp.setMarginEnd(dp(ctx, 4));
+                row.addView(p, lp);
+            }
+            LayoutParams rp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            rp.bottomMargin = dp(ctx, 6);
+            body.addView(row, rp);
+        }
+
+        private static void addBoolRow(Context ctx, LinearLayout body, TypewriterTheme t,
+                                       String[] labels, boolean[] vals, Runnable[] acts,
+                                       Runnable onChanged, Runnable refreshFn) {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(HORIZONTAL);
+            for (int i = 0; i < labels.length; i++) {
+                final Runnable act = acts[i];
+                boolean on = vals[i];
+                TextView p = new TextView(ctx);
+                p.setText(labels[i] + ": " + (on ? "ON" : "OFF"));
+                p.setTextSize(10f); p.setTypeface(Typeface.DEFAULT_BOLD);
+                p.setGravity(Gravity.CENTER); p.setSingleLine(true);
+                p.setTextColor(on ? Color.WHITE : t.muted);
+                p.setBackground(roundBg(on ? t.accent : t.drawerCard, on ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 12)));
+                p.setPadding(dp(ctx, 3), dp(ctx, 6), dp(ctx, 3), dp(ctx, 6));
+                p.setOnClickListener(v -> { act.run(); onChanged.run(); refreshFn.run(); });
+                LayoutParams lp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+                if (i < labels.length - 1) lp.setMarginEnd(dp(ctx, 4));
+                row.addView(p, lp);
+            }
+            LayoutParams rp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            rp.bottomMargin = dp(ctx, 6);
+            body.addView(row, rp);
         }
     }
 
@@ -848,7 +991,7 @@ public class KeyboardDrawers {
             this.prefs = prefs;
             this.onInsert = onInsert;
             setOrientation(VERTICAL);
-            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(ctx, 256)));
+            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, drawerHeightPx(ctx, prefs)));
 
             LinearLayout header = new LinearLayout(ctx);
             header.setOrientation(HORIZONTAL); header.setGravity(Gravity.CENTER_VERTICAL);
@@ -883,6 +1026,7 @@ public class KeyboardDrawers {
         }
 
         public void refresh() {
+            syncDrawerHeight(this, prefs);
             Context ctx = getContext();
             TypewriterTheme t = prefs.getTheme();
             setBackgroundColor(t.drawerBg);
@@ -960,7 +1104,7 @@ public class KeyboardDrawers {
             this.prefs = prefs;
             this.onLangSelected = onLangSelected;
             setOrientation(VERTICAL);
-            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(ctx, 256)));
+            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, drawerHeightPx(ctx, prefs)));
 
             LinearLayout header = new LinearLayout(ctx);
             header.setOrientation(HORIZONTAL); header.setGravity(Gravity.CENTER_VERTICAL);
@@ -993,6 +1137,7 @@ public class KeyboardDrawers {
         }
 
         public void refresh() {
+            syncDrawerHeight(this, prefs);
             Context ctx = getContext();
             TypewriterTheme t = prefs.getTheme();
             setBackgroundColor(t.drawerBg);
@@ -1083,7 +1228,7 @@ public class KeyboardDrawers {
             this.typedQuerySupplier = typedQuerySupplier;
             this.onOpenSettings = onOpenSettings;
             setOrientation(VERTICAL);
-            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(ctx, 256)));
+            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, drawerHeightPx(ctx, prefs)));
 
             LinearLayout header = new LinearLayout(ctx);
             header.setOrientation(HORIZONTAL); header.setGravity(Gravity.CENTER_VERTICAL);
@@ -1145,6 +1290,7 @@ public class KeyboardDrawers {
         }
 
         private void applyChrome() {
+            syncDrawerHeight(this, prefs);
             Context ctx = getContext();
             TypewriterTheme t = prefs.getTheme();
             setBackgroundColor(t.drawerBg);
@@ -1233,13 +1379,14 @@ public class KeyboardDrawers {
             TypewriterTheme t = prefs.getTheme();
             gridWrap.removeAllViews();
 
-            int cols = 3;
+            int cols = isLand(ctx) ? 5 : 3;
+            int cardH = dp(ctx, isLand(ctx) ? 52 : 64);
             for (int i = 0; i < currentItems.size(); i += cols) {
                 LinearLayout row = new LinearLayout(ctx);
                 row.setOrientation(HORIZONTAL);
                 for (int c = 0; c < cols; c++) {
                     int idx = i + c;
-                    LayoutParams lp = new LayoutParams(0, dp(ctx, 64), 1f);
+                    LayoutParams lp = new LayoutParams(0, cardH, 1f);
                     if (c < cols - 1) lp.setMarginEnd(dp(ctx, 6));
                     if (idx >= currentItems.size()) {
                         row.addView(new View(ctx), lp);
@@ -1406,7 +1553,7 @@ public class KeyboardDrawers {
             this.onRequestPermission = onRequestPermission;
             this.onPickAlternative = onPickAlternative;
             setOrientation(VERTICAL);
-            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(ctx, 256)));
+            setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, drawerHeightPx(ctx, prefs)));
 
             LinearLayout header = new LinearLayout(ctx);
             header.setOrientation(HORIZONTAL); header.setGravity(Gravity.CENTER_VERTICAL);
@@ -1555,6 +1702,7 @@ public class KeyboardDrawers {
         }
 
         public void refresh() {
+            syncDrawerHeight(this, prefs);
             Context ctx = getContext();
             TypewriterTheme t = prefs.getTheme();
             setBackgroundColor(t.drawerBg);
@@ -1575,10 +1723,18 @@ public class KeyboardDrawers {
             contPill.setTextColor(cont ? Color.WHITE : t.muted);
             contPill.setBackground(roundBg(cont ? t.accent : t.drawerCard, cont ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 12)));
 
+            boolean land = isLand(ctx);
+            android.view.ViewGroup.LayoutParams mLp = meter.getLayoutParams();
+            if (mLp != null) {
+                int targetMh = dp(ctx, land ? 20 : 34);
+                if (mLp.height != targetMh) { mLp.height = targetMh; meter.setLayoutParams(mLp); }
+            }
             meter.setColors(t.drawerBorder, listening ? t.accent : t.muted, Color.parseColor("#EF4444"));
+            transcriptBox.setPadding(dp(ctx, 10), dp(ctx, land ? 4 : 8), dp(ctx, 10), dp(ctx, land ? 4 : 8));
             transcriptBox.setBackground(roundBg(t.drawerCard, listening ? t.accent : t.drawerBorder, dp(ctx, listening ? 1.5f : 1f), dpf(ctx, 11)));
             statusTv.setText(statusText);
             statusTv.setTextColor(listening ? t.accentInk : t.muted);
+            transcriptTv.setMaxLines(land ? 1 : 2);
             transcriptTv.setText(transcriptText.isEmpty() ? (listening ? "Listening closely for even a quiet hush…" : "Say or whisper a word or sentence") : transcriptText);
             transcriptTv.setTextColor(transcriptText.isEmpty() ? t.muted : t.text);
 
@@ -1600,11 +1756,13 @@ public class KeyboardDrawers {
                 }
             }
 
+            actionBtn.setPadding(dp(ctx, 18), dp(ctx, land ? 6 : 10), dp(ctx, 18), dp(ctx, land ? 6 : 10));
             actionBtn.setText(listening ? "⏹ Stop Listening" : "🎤 Speak / Whisper");
             actionBtn.setBackground(roundBg(listening ? Color.parseColor("#DC2626") : t.accent, 0, 0, dpf(ctx, 14)));
             permBtn.setVisibility(hasPermission ? GONE : VISIBLE);
             permBtn.setTextColor(t.accentInk);
             permBtn.setBackground(roundBg(t.accentSoft, t.accent, dp(ctx, 1), dpf(ctx, 14)));
+            hintTv.setVisibility(land ? GONE : VISIBLE);
             hintTv.setTextColor(t.muted);
         }
     }

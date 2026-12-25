@@ -170,6 +170,104 @@ public class Prefs {
         sp.edit().putString(key, arr.toString()).apply();
     }
 
+    public void clearUserWords() {
+        SharedPreferences.Editor ed = sp.edit();
+        for (String k : new ArrayList<>(sp.getAll().keySet())) {
+            if (k.startsWith("user_words_")) ed.remove(k);
+        }
+        ed.apply();
+    }
+
+    // --- v2.0.0 Flagship Settings ---
+    public String getKbHeight() { return sp.getString("kb_height", "normal"); } // compact | normal | tall
+    public void setKbHeight(String v) { sp.edit().putString("kb_height", v).apply(); }
+
+    public boolean isNumberRowEnabled() { return sp.getBoolean("number_row", false); }
+    public void setNumberRowEnabled(boolean v) { sp.edit().putBoolean("number_row", v).apply(); }
+
+    public String getOneHandedMode() { return sp.getString("one_handed", "off"); } // off | left | right
+    public void setOneHandedMode(String v) { sp.edit().putString("one_handed", v).apply(); }
+
+    public boolean isSplitLandscape() { return sp.getBoolean("split_landscape", false); }
+    public void setSplitLandscape(boolean v) { sp.edit().putBoolean("split_landscape", v).apply(); }
+
+    public boolean isLandscapeFullscreen() { return sp.getBoolean("landscape_fullscreen", false); }
+    public void setLandscapeFullscreen(boolean v) { sp.edit().putBoolean("landscape_fullscreen", v).apply(); }
+
+    public String getSpacebarMode() { return sp.getString("spacebar_mode", "cursor"); } // cursor | lang
+    public void setSpacebarMode(String v) { sp.edit().putString("spacebar_mode", v).apply(); }
+
+    public boolean isDoubleSpacePeriod() { return sp.getBoolean("double_space_period", true); }
+    public void setDoubleSpacePeriod(boolean v) { sp.edit().putBoolean("double_space_period", v).apply(); }
+
+    public boolean isSmartPunctuation() { return sp.getBoolean("smart_punctuation", true); }
+    public void setSmartPunctuation(boolean v) { sp.edit().putBoolean("smart_punctuation", v).apply(); }
+
+    public boolean isGlideTypeEnabled() { return sp.getBoolean("glide_type", true); }
+    public void setGlideTypeEnabled(boolean v) { sp.edit().putBoolean("glide_type", v).apply(); }
+
+    public boolean isEmojiSuggestEnabled() { return sp.getBoolean("emoji_suggest", true); }
+    public void setEmojiSuggestEnabled(boolean v) { sp.edit().putBoolean("emoji_suggest", v).apply(); }
+
+    public String getFancyFont() { return sp.getString("fancy_font", "normal"); }
+    public void setFancyFont(String v) { sp.edit().putString("fancy_font", v).apply(); }
+
+    public String getSoundPack() { return sp.getString("sound_pack", "typewriter"); } // typewriter | blue | linear | membrane | bell
+    public void setSoundPack(String v) { sp.edit().putString("sound_pack", v).apply(); }
+
+    public String getSoundVolume() { return sp.getString("sound_volume", "med"); } // low | med | high
+    public void setSoundVolume(String v) { sp.edit().putString("sound_volume", v).apply(); }
+
+    public boolean isAutoDarkTheme() { return sp.getBoolean("auto_dark_theme", false); }
+    public void setAutoDarkTheme(boolean v) { sp.edit().putBoolean("auto_dark_theme", v).apply(); }
+
+    public String getLightThemeId() { return sp.getString("light_theme_id", "ivory"); }
+    public void setLightThemeId(String v) { sp.edit().putString("light_theme_id", v).apply(); }
+
+    public String getDarkThemeId() { return sp.getString("dark_theme_id", "obsidian"); }
+    public void setDarkThemeId(String v) { sp.edit().putString("dark_theme_id", v).apply(); }
+
+    public boolean isIncognitoMode() { return sp.getBoolean("incognito_mode", false); }
+    public void setIncognitoMode(boolean v) { sp.edit().putBoolean("incognito_mode", v).apply(); }
+
+    public List<String> getSnippets() {
+        String raw = sp.getString("snippets_json", null);
+        if (raw == null || raw.isEmpty()) {
+            return new ArrayList<>(Arrays.asList(
+                "On my way! Be there soon.",
+                "Thanks a lot, really appreciate it! 🙏",
+                "Can I call you back in 10 minutes?",
+                "Please share your location 📍",
+                "Best regards,\n",
+                "Good morning! Have a great day ahead ☀️"
+            ));
+        }
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                String s = arr.optString(i, "");
+                if (!s.isEmpty()) out.add(s);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    public void saveSnippets(List<String> list) {
+        JSONArray arr = new JSONArray();
+        for (int i = 0; i < Math.min(40, list.size()); i++) arr.put(list.get(i));
+        sp.edit().putString("snippets_json", arr.toString()).apply();
+    }
+
+    public void addSnippet(String text) {
+        String clean = text == null ? "" : text.trim();
+        if (clean.isEmpty()) return;
+        List<String> list = getSnippets();
+        list.remove(clean);
+        list.add(0, clean);
+        saveSnippets(list);
+    }
+
     public TypewriterTheme getTheme() { return TypewriterTheme.byId(getThemeId()); }
     public TypewriterTheme.BackspaceAccent getBsAccent() { return TypewriterTheme.bsById(getBsAccentId()); }
 

@@ -7,70 +7,133 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Random;
 
 /**
- * Pure-Java PCM WAV synthesizer loaded into SoundPool for zero-latency
- * mechanical typewriter clack, spacebar thud, backspace snap, and carriage bell.
+ * Pure-Java PCM WAV synthesizer loaded asynchronously into SoundPool.
+ * Supports 5 distinct mechanical switch sound packs + volume levels:
+ *  - typewriter : vintage metal hammer clack + carriage bell
+ *  - blue       : crisp clicky mechanical Blue switch
+ *  - linear     : deep creamy "thock" linear switch
+ *  - membrane   : soft quiet hushed office tap
+ *  - bell       : punchy classic typewriter + loud brass bell
  */
 public class SoundEngine {
+    public static final String[] PACK_IDS = {"typewriter", "blue", "linear", "membrane", "bell"};
+    public static final String[] PACK_NAMES = {"Typewriter", "Blue Click", "Thock", "Soft", "Bell+"};
+
     private static final int SAMPLE_RATE = 22050;
     private final Prefs prefs;
     private final Random rng = new Random();
     private SoundPool pool;
-    private int clackId = 0, spaceId = 0, backId = 0, bellId = 0;
+    private int bellId = 0;
+    private final Map<String, int[]> packIds = new HashMap<>(); // [key, space, back]
 
     public SoundEngine(Context context, Prefs prefs) {
         this.prefs = prefs;
+        final Context app = context.getApplicationContext();
         try {
             AudioAttributes attrs = new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build();
-            pool = new SoundPool.Builder().setMaxStreams(6).setAudioAttributes(attrs).build();
-            File dir = new File(context.getCacheDir(), "tw_sfx");
-            if (!dir.exists()) dir.mkdirs();
-            clackId = pool.load(writeWav(new File(dir, "clack.wav"), synthClack(0.048, 2200.0, 310.0)).getAbsolutePath(), 1);
-            spaceId = pool.load(writeWav(new File(dir, "space.wav"), synthClack(0.068, 920.0, 175.0)).getAbsolutePath(), 1);
-            backId  = pool.load(writeWav(new File(dir, "back.wav"),  synthClack(0.052, 1380.0, 240.0)).getAbsolutePath(), 1);
-            bellId  = pool.load(writeWav(new File(dir, "bell.wav"),  synthBell(0.55)).getAbsolutePath(), 1);
+            pool = new SoundPool.Builder().setMaxStreams(8).setAudioAttributes(attrs).build();
+            // Synthesize WAVs off main thread so keyboard opens instantaneously!
+            new Thread(() -> buildAllPacks(app), "tw-sfx-synth").start();
         } catch (Exception ignored) {}
+    }
+
+    private void buildAllPacks(Context ctx) {
+        try {
+            File dir = new File(ctx.getCacheDir(), "tw_sfx_v2");
+            if (!dir.exists()) dir.mkdirs();
+            if (pool == null) return;
+
+            File bellF = new File(dir, "bell.wav");
+            if (!bellF.exists()) writeWav(bellF, synthBell(0.58));
+            if (pool != null) bellId = pool.load(bellF.getAbsolutePath(), 1);
+
+            registerPack(dir, "typewriter", 0.046, 2200, 310, 0.72, 0.28, 0.48,  0.068, 920, 175,  0.052, 1380, 240);
+            registerPack(dir, "blue",       0.032, 3600, 520, 0.85, 0.45, 0.25,  0.048, 2200, 280, 0.036, 2900, 420);
+            registerPack(dir, "linear",     0.052, 540,  145, 0.28, 0.16, 0.92,  0.072, 340, 105,  0.054, 460,  130);
+            registerPack(dir, "membrane",   0.030, 820,  185, 0.30, 0.08, 0.45,  0.044, 520, 140,  0.032, 680,  160);
+            registerPack(dir, "bell",       0.050, 2500, 330, 0.76, 0.34, 0.52,  0.072, 980, 180,  0.055, 1520, 255);
+        } catch (Exception ignored) {}
+    }
+
+    private void registerPack(
+            File dir, String id,
+            double kd, double kf, double kt, double nh, double nr, double nt,
+            double sd, double sf, double st,
+            double bd, double bf, double bt
+    ) throws Exception {
+        if (pool == null) return;
+        File fk = new File(dir, id + "_k.wav");
+        File fs = new File(dir, id + "_s.wav");
+        File fb = new File(dir, id + "_b.wav");
+        if (!fk.exists()) writeWav(fk, synthClack(kd, kf, kt, nh, nr, nt));
+        if (!fs.exists()) writeWav(fs, synthClack(sd, sf, st, nh * 0.8, nr * 0.7, nt * 1.1));
+        if (!fb.exists()) writeWav(fb, synthClack(bd, bf, bt, nh * 0.9, nr * 0.8, nt));
+        if (pool != null) {
+            packIds.put(id, new int[]{
+                pool.load(fk.getAbsolutePath(), 1),
+                pool.load(fs.getAbsolutePath(), 1),
+                pool.load(fb.getAbsolutePath(), 1)
+            });
+        }
     }
 
     private float feelVol() {
         String f = prefs.getKeyFeel();
-        if ("soft".equals(f)) return 0.48f;
-        if ("heavy".equals(f)) return 1.0f;
-        return 0.78f;
+        float base = "soft".equals(f) ? 0.55f : ("heavy".equals(f) ? 1.0f : 0.80f);
+        String vol = prefs.getSoundVolume();
+        float mult = "low".equals(vol) ? 0.42f : ("high".equals(vol) ? 1.0f : 0.72f);
+        return Math.min(1.0f, base * mult);
+    }
+
+    private int[] currentIds() {
+        int[] ids = packIds.get(prefs.getSoundPack());
+        return ids != null ? ids : packIds.get("typewriter");
     }
 
     public void playKey() {
-        if (!prefs.isSoundEnabled() || pool == null || clackId == 0) return;
+        if (!prefs.isSoundEnabled() || pool == null) return;
+        int[] ids = currentIds();
+        if (ids == null || ids[0] == 0) return;
         float v = feelVol();
-        pool.play(clackId, v, v, 1, 0, 0.91f + rng.nextFloat() * 0.18f);
+        pool.play(ids[0], v, v, 1, 0, 0.92f + rng.nextFloat() * 0.16f);
     }
 
     public void playSpace() {
-        if (!prefs.isSoundEnabled() || pool == null || spaceId == 0) return;
+        if (!prefs.isSoundEnabled() || pool == null) return;
+        int[] ids = currentIds();
+        if (ids == null || ids[1] == 0) return;
         float v = feelVol() * 0.95f;
-        pool.play(spaceId, v, v, 1, 0, 0.95f + rng.nextFloat() * 0.10f);
+        pool.play(ids[1], v, v, 1, 0, 0.95f + rng.nextFloat() * 0.10f);
     }
 
     public void playBackspace() {
-        if (!prefs.isSoundEnabled() || pool == null || backId == 0) return;
-        float v = feelVol() * 0.90f;
-        pool.play(backId, v, v, 1, 0, 1.0f);
+        if (!prefs.isSoundEnabled() || pool == null) return;
+        int[] ids = currentIds();
+        if (ids == null || ids[2] == 0) return;
+        float v = feelVol() * 0.92f;
+        pool.play(ids[2], v, v, 1, 0, 1.0f);
     }
 
     public void playEnterBell() {
         if (!prefs.isSoundEnabled() || pool == null) return;
+        int[] ids = currentIds();
         float v = feelVol();
-        if (clackId != 0) pool.play(clackId, v, v, 1, 0, 0.86f);
-        if (bellId != 0) pool.play(bellId, v * 0.65f, v * 0.65f, 1, 0, 1.0f);
+        if (ids != null && ids[0] != 0) pool.play(ids[0], v, v, 1, 0, 0.85f);
+        String pack = prefs.getSoundPack();
+        float bellGain = "bell".equals(pack) ? 1.0f : ("typewriter".equals(pack) ? 0.65f : 0.25f);
+        if (bellId != 0 && bellGain > 0f) pool.play(bellId, v * bellGain, v * bellGain, 1, 0, 1.0f);
     }
 
     public void playBellOnly() {
-        if (pool != null && bellId != 0) pool.play(bellId, 0.72f, 0.72f, 1, 0, 1.0f);
+        if (pool != null && bellId != 0) pool.play(bellId, 0.78f, 0.78f, 1, 0, 1.0f);
     }
 
     public void release() {
@@ -80,21 +143,21 @@ public class SoundEngine {
         }
     }
 
-    private short[] synthClack(double durSec, double noiseFreq, double thudFreq) {
+    private short[] synthClack(double durSec, double noiseFreq, double thudFreq, double nGain, double rGain, double tGain) {
         int n = (int) (SAMPLE_RATE * durSec);
         short[] out = new short[n];
         double prev = 0.0;
         Random r = new Random(42);
         for (int i = 0; i < n; i++) {
             double t = (double) i / SAMPLE_RATE;
-            double envN = Math.exp(-t * 95.0);
+            double envN = Math.exp(-t * 100.0);
             double envT = Math.exp(-t * 68.0);
             double raw = r.nextDouble() * 2.0 - 1.0;
             double hp = raw - prev * 0.62;
             prev = raw;
-            double ring = Math.sin(2.0 * Math.PI * noiseFreq * t) * Math.exp(-t * 140.0) * 0.28;
-            double thud = Math.sin(2.0 * Math.PI * Math.max(65.0, thudFreq - t * 900.0) * t) * envT * 0.48;
-            double s = (hp * envN * 0.72 + ring + thud) * 22000.0;
+            double ring = Math.sin(2.0 * Math.PI * noiseFreq * t) * Math.exp(-t * 145.0) * rGain;
+            double thud = Math.sin(2.0 * Math.PI * Math.max(60.0, thudFreq - t * 880.0) * t) * envT * tGain;
+            double s = (hp * envN * nGain + ring + thud) * 23000.0;
             out[i] = (short) Math.max(-32767.0, Math.min(32767.0, s));
         }
         return out;
@@ -105,11 +168,11 @@ public class SoundEngine {
         short[] out = new short[n];
         for (int i = 0; i < n; i++) {
             double t = (double) i / SAMPLE_RATE;
-            double env = Math.exp(-t * 6.8);
-            double f1 = Math.sin(2.0 * Math.PI * 2093.0 * t) * 0.55;
+            double env = Math.exp(-t * 6.5);
+            double f1 = Math.sin(2.0 * Math.PI * 2093.0 * t) * 0.58;
             double f2 = Math.sin(2.0 * Math.PI * 4186.0 * t) * 0.25 * Math.exp(-t * 10.0);
             double f3 = Math.sin(2.0 * Math.PI * 6279.0 * t) * 0.10 * Math.exp(-t * 14.0);
-            double s = (f1 + f2 + f3) * env * 22000.0;
+            double s = (f1 + f2 + f3) * env * 22500.0;
             out[i] = (short) Math.max(-32767.0, Math.min(32767.0, s));
         }
         return out;

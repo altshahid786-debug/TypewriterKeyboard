@@ -1,6 +1,7 @@
 package com.typewriter.keyboard;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.graphics.*;
 import android.text.TextUtils;
 import android.view.Gravity;
@@ -18,7 +19,7 @@ public class KeyboardToolbarView extends LinearLayout {
         void onGifClick();
         void onTranslateClick();
         void onClipboardClick();
-        void onGhostClick();
+        void onToolsClick();
         void onSuggestionClick(String word);
     }
 
@@ -26,13 +27,14 @@ public class KeyboardToolbarView extends LinearLayout {
     private final float density;
     public Listener listener;
     private final List<TextView> sugViews = new ArrayList<>();
-    private final MiniIconButton btnThemes, btnVoice, btnGif, btnTranslate, btnClipboard, btnGhost;
+    private final MiniIconButton btnThemes, btnVoice, btnGif, btnTranslate, btnClipboard, btnTools;
     private final View div1, div2;
 
     public String activeDrawer = "keys";
     public boolean translateOpen = false;
     public boolean showClipDot = false;
     public boolean voiceActive = false;
+    public boolean incognitoActive = false;
 
     public KeyboardToolbarView(Context context, Prefs prefs) {
         super(context);
@@ -41,7 +43,7 @@ public class KeyboardToolbarView extends LinearLayout {
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
         setPadding(dp(4), 0, dp(4), 0);
-        setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, dp(44)));
+        setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, barHeightPx(context)));
 
         btnThemes = new MiniIconButton(context, MiniIconButton.Kind.TYPEWRITER, () -> { if (listener != null) listener.onThemesClick(); });
         addView(btnThemes, new LayoutParams(dp(33), dp(36)));
@@ -78,18 +80,28 @@ public class KeyboardToolbarView extends LinearLayout {
         btnGif = new MiniIconButton(context, MiniIconButton.Kind.GIF, () -> { if (listener != null) listener.onGifClick(); });
         btnTranslate = new MiniIconButton(context, MiniIconButton.Kind.TRANSLATE, () -> { if (listener != null) listener.onTranslateClick(); });
         btnClipboard = new MiniIconButton(context, MiniIconButton.Kind.CLIPBOARD, () -> { if (listener != null) listener.onClipboardClick(); });
-        btnGhost = new MiniIconButton(context, MiniIconButton.Kind.GHOST, () -> { if (listener != null) listener.onGhostClick(); });
+        btnTools = new MiniIconButton(context, MiniIconButton.Kind.TOOLS, () -> { if (listener != null) listener.onToolsClick(); });
         addView(btnVoice, new LayoutParams(dp(29), dp(36)));
         addView(btnGif, new LayoutParams(dp(30), dp(36)));
         addView(btnTranslate, new LayoutParams(dp(29), dp(36)));
         addView(btnClipboard, new LayoutParams(dp(29), dp(36)));
-        addView(btnGhost, new LayoutParams(dp(28), dp(36)));
+        addView(btnTools, new LayoutParams(dp(29), dp(36)));
 
         setSuggestions(Arrays.asList("I'm", "I", "The"));
         applyTheme();
     }
 
     private int dp(float v) { return (int) (v * density); }
+
+    private int barHeightPx(Context ctx) {
+        boolean land = ctx.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        return dp(land ? 36f : 44f);
+    }
+
+    private boolean isToolsDrawer(String d) {
+        return "tools".equals(d) || "textedit".equals(d) || "calc".equals(d) || "numpad".equals(d)
+            || "snippets".equals(d) || "symbols".equals(d) || "fonts".equals(d) || "ghost".equals(d);
+    }
 
     private boolean highlightPrimary = false;
     private int primaryIndex = 1;
@@ -132,10 +144,17 @@ public class KeyboardToolbarView extends LinearLayout {
     public void setTranslateOpen(boolean o) { translateOpen = o; applyTheme(); }
     public void setShowClipDot(boolean show) { showClipDot = show; btnClipboard.showDot = show; btnClipboard.invalidate(); }
     public void setVoiceActive(boolean active) { voiceActive = active; btnVoice.showDot = active; applyTheme(); }
+    public void setIncognito(boolean active) { incognitoActive = active; btnTools.showDot = active; applyTheme(); }
 
     public void applyTheme() {
+        int h = barHeightPx(getContext());
+        android.view.ViewGroup.LayoutParams lp = getLayoutParams();
+        if (lp != null && lp.height != h) {
+            lp.height = h;
+            setLayoutParams(lp);
+        }
         TypewriterTheme t = prefs.getTheme();
-        setBackgroundColor(t.toolbarBg);
+        setBackgroundColor(incognitoActive ? blend(t.toolbarBg, Color.parseColor("#312E81"), 0.16f) : t.toolbarBg);
         div1.setBackgroundColor(t.toolbarBorder);
         div2.setBackgroundColor(t.toolbarBorder);
         applySuggestionStyle();
@@ -147,11 +166,22 @@ public class KeyboardToolbarView extends LinearLayout {
         btnGif.apply(t.text, t.accent, t.accentSoft, "gif".equals(activeDrawer));
         btnTranslate.apply(t.text, t.accent, t.accentSoft, translateOpen);
         btnClipboard.apply(t.text, t.accent, t.accentSoft, "clipboard".equals(activeDrawer));
-        btnGhost.apply(t.text, t.accent, t.accentSoft, "ghost".equals(activeDrawer));
+        int toolsAccent = incognitoActive ? Color.parseColor("#6366F1") : t.accent;
+        int toolsSoft = incognitoActive ? 0x266366F1 : t.accentSoft;
+        btnTools.dotColor = Color.parseColor("#6366F1");
+        btnTools.apply(t.text, toolsAccent, toolsSoft, isToolsDrawer(activeDrawer) || incognitoActive);
+    }
+
+    private static int blend(int base, int tint, float ratio) {
+        float inv = 1f - ratio;
+        int r = (int) (Color.red(base) * inv + Color.red(tint) * ratio);
+        int g = (int) (Color.green(base) * inv + Color.green(tint) * ratio);
+        int b = (int) (Color.blue(base) * inv + Color.blue(tint) * ratio);
+        return Color.argb(Color.alpha(base), r, g, b);
     }
 
     private static class MiniIconButton extends View {
-        enum Kind { TYPEWRITER, VOICE, GIF, TRANSLATE, CLIPBOARD, GHOST }
+        enum Kind { TYPEWRITER, VOICE, GIF, TRANSLATE, CLIPBOARD, TOOLS }
         private final Kind kind;
         private final float density;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -159,6 +189,7 @@ public class KeyboardToolbarView extends LinearLayout {
         private final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Path path = new Path();
         private int iconColor = Color.DKGRAY, accentColor = Color.parseColor("#0D9488"), activeBg = 0x220D9488;
+        int dotColor = 0;
         private boolean active = false;
         boolean showDot = false;
 
@@ -214,7 +245,6 @@ public class KeyboardToolbarView extends LinearLayout {
                     break;
                 }
                 case VOICE: {
-                    // Microphone capsule + U cradle + base stand
                     p.setColor(col);
                     canvas.drawRoundRect(cx - dp(3.1f), cy - dp(7.6f), cx + dp(3.1f), cy + dp(0.8f), dp(3.1f), dp(3.1f), p);
                     sp.setColor(col);
@@ -263,22 +293,20 @@ public class KeyboardToolbarView extends LinearLayout {
                     }
                     break;
                 }
-                case GHOST: {
-                    sp.setColor(col); sp.setStrokeWidth(dp(1.55f));
-                    float top = cy - dp(7.4f), bot = cy + dp(7.4f);
-                    path.reset();
-                    path.moveTo(cx - dp(6.3f), bot);
-                    path.lineTo(cx - dp(6.3f), cy - dp(1f));
-                    path.arcTo(new RectF(cx - dp(6.3f), top, cx + dp(6.3f), cy + dp(5.4f)), 180f, 180f, false);
-                    path.lineTo(cx + dp(6.3f), bot);
-                    path.lineTo(cx + dp(3.1f), bot - dp(2f));
-                    path.lineTo(cx, bot);
-                    path.lineTo(cx - dp(3.1f), bot - dp(2f));
-                    path.close();
-                    canvas.drawPath(path, sp);
+                case TOOLS: {
+                    // Clean 4-square rounded grid icon
+                    sp.setColor(col);
+                    sp.setStrokeWidth(dp(1.45f));
+                    float g = dp(1.4f), s = dp(5.2f), r = dp(1.6f);
+                    canvas.drawRoundRect(cx - g - s, cy - g - s, cx - g, cy - g, r, r, sp);
+                    canvas.drawRoundRect(cx + g, cy - g - s, cx + g + s, cy - g, r, r, sp);
+                    canvas.drawRoundRect(cx - g - s, cy + g, cx - g, cy + g + s, r, r, sp);
                     p.setColor(col);
-                    canvas.drawCircle(cx - dp(2.2f), cy - dp(1f), dp(0.95f), p);
-                    canvas.drawCircle(cx + dp(2.2f), cy - dp(1f), dp(0.95f), p);
+                    canvas.drawRoundRect(cx + g, cy + g, cx + g + s, cy + g + s, r, r, p);
+                    if (showDot) {
+                        p.setColor(dotColor != 0 ? dotColor : accentColor);
+                        canvas.drawCircle(cx + dp(7.4f), cy - dp(6.8f), dp(2.6f), p);
+                    }
                     break;
                 }
             }

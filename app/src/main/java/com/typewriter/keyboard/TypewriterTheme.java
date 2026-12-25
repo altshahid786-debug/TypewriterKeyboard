@@ -5,7 +5,7 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * 20 handcrafted vintage & modern mechanical typewriter color themes
+ * 26 handcrafted vintage & modern mechanical typewriter color themes
  * plus 12 customizable Backspace enamel key accents!
  */
 public class TypewriterTheme {
@@ -213,7 +213,55 @@ public class TypewriterTheme {
             c("#F43F5E"), c("#BE123C"), c("#881337"), c("#FFF1F2"),
             c("#E6D4B3"), c("#9C855A"), c("#4F4128"), c("#3B47361C"), c("#2B2112"), c("#CFB992"), c("#ECDBBC"), c("#524328"),
             c("#F2EAE0"), c("#FFFCF8"), c("#248C7245"), c("#A16207"), c("#22A16207"), c("#854D0E"),
-            c("#66332919"), c("#FFFCF8"), false)
+            c("#66332919"), c("#FFFCF8"), false),
+        // 21. Solarized Cream
+        new TypewriterTheme("solarized", "Solarized Cream", "Solarized", "Warm study",
+            c("#FDF6E3"), c("#EEE8D5"), c("#F8F1DC"), c("#26586E75"), c("#073642"), c("#586E75"),
+            c("#FFFBF0"), c("#D3CBB3"), c("#839496"), c("#FFFDF6"), c("#EFE8D4"), c("#4A586E75"), c("#073642"),
+            c("#EE6A5E"), c("#DC322F"), c("#A11F1C"), c("#FFF5F5"),
+            c("#E4DCC4"), c("#93A1A1"), c("#586E75"), c("#3B073642"), c("#073642"), c("#D3CBB3"), c("#EEE8D5"), c("#586E75"),
+            c("#F5EEDB"), c("#FFFDF6"), c("#26586E75"), c("#268BD2"), c("#22268BD2"), c("#1D6FA5"),
+            c("#66073642"), c("#FFFDF6"), false),
+        // 22. Matcha Dark
+        new TypewriterTheme("matchadark", "Matcha Dark", "Matcha Dk", "Zen forest",
+            c("#1A231E"), c("#101713"), c("#17201B"), c("#26A3C9A8"), c("#E6F2EB"), c("#8EAA99"),
+            c("#B4D4BC"), c("#5C8068"), c("#263A2E"), c("#28382F"), c("#16211B"), c("#3AA3C9A8"), c("#F0FAF3"),
+            c("#F59E0B"), c("#D97706"), c("#92400E"), c("#241203"),
+            c("#A3C4AC"), c("#4D6E59"), c("#1F2F25"), c("#99000000"), c("#0B110E"), c("#5D8069"), c("#B8D9C1"), c("#283A2F"),
+            c("#141C18"), c("#1F2B24"), c("#26A3C9A8"), c("#4ADE80"), c("#2E4ADE80"), c("#86EFAC"),
+            c("#6BE6F2EB"), c("#24332A"), true),
+        // 23. Retro Gameboy
+        new TypewriterTheme("gameboy", "Retro Handheld", "Retro GB", "Classic olive",
+            c("#D7D9CE"), c("#B8BCAC"), c("#E2E4DA"), c("#28303B24"), c("#232C1C"), c("#57624C"),
+            c("#EEF0E6"), c("#A6AB98"), c("#5F6752"), c("#F3F5EC"), c("#D6DBC9"), c("#4D303B24"), c("#1E2817"),
+            c("#B93A73"), c("#962357"), c("#6D153D"), c("#FDF2F8"),
+            c("#C5CAB8"), c("#7B836E"), c("#3D4533"), c("#3B1E2817"), c("#1E2817"), c("#AEB4A0"), c("#DCE0D0"), c("#47513B"),
+            c("#CFD3C5"), c("#F1F3EA"), c("#28303B24"), c("#4A3A9C"), c("#224A3A9C"), c("#3A2C7D"),
+            c("#66232C1C"), c("#F1F3EA"), false),
+        // 24. Amber Terminal
+        new TypewriterTheme("terminal", "Amber CRT", "CRT Amber", "Retro hacker",
+            c("#16130E"), c("#0B0906"), c("#13100B"), c("#2EF59E0B"), c("#FDE68A"), c("#B48940"),
+            c("#FCD34D"), c("#B45309"), c("#451A03"), c("#241E14"), c("#120E09"), c("#40F59E0B"), c("#FDE68A"),
+            c("#FB7185"), c("#E11D48"), c("#881337"), c("#FFF1F2"),
+            c("#D99B38"), c("#784812"), c("#2A1905"), c("#99000000"), c("#050402"), c("#925E18"), c("#FBBF24"), c("#3B2406"),
+            c("#120F0A"), c("#1D1810"), c("#2EF59E0B"), c("#F59E0B"), c("#33F59E0B"), c("#FCD34D"),
+            c("#6BFDE68A"), c("#211B12"), true),
+        // 25. Nordic Slate
+        new TypewriterTheme("nord", "Nordic Slate", "Nord", "Frost blue",
+            c("#2E3440"), c("#232831"), c("#2B303B"), c("#2688C0D0"), c("#ECEFF4"), c("#9AA6BA"),
+            c("#81A1C1"), c("#4C566A"), c("#2E3440"), c("#3B4252"), c("#2B303B"), c("#3388C0D0"), c("#ECEFF4"),
+            c("#D08770"), c("#BF616A"), c("#8E3E46"), c("#FFF5F5"),
+            c("#8896AE"), c("#4C566A"), c("#262B35"), c("#99000000"), c("#1C2027"), c("#5E6B82"), c("#A4B1C6"), c("#323845"),
+            c("#262B34"), c("#343B48"), c("#2688C0D0"), c("#88C0D0"), c("#3388C0D0"), c("#88C0D0"),
+            c("#6BECEFF4"), c("#38404F"), true),
+        // 26. Royal Purple
+        new TypewriterTheme("royal", "Royal Amethyst", "Amethyst", "Velvet plum",
+            c("#231633"), c("#140B20"), c("#1E122C"), c("#2EC084FC"), c("#F5EDFF"), c("#AE94C9"),
+            c("#E9D5FF"), c("#8B5CF6"), c("#3B1B66"), c("#33214A"), c("#1C102B"), c("#3DC084FC"), c("#FAF5FF"),
+            c("#F472B6"), c("#DB2777"), c("#9D174D"), c("#FDF2F8"),
+            c("#C4B5FD"), c("#6D4B94"), c("#2E1D45"), c("#99000000"), c("#0D0614"), c("#8063A8"), c("#D8B4FE"), c("#362252"),
+            c("#1A1026"), c("#2A1B3D"), c("#2EC084FC"), c("#A855F7"), c("#33A855F7"), c("#D8B4FE"),
+            c("#6BF5EDFF"), c("#2F1F44"), true)
     );
 
     public static final List<BackspaceAccent> BS_ACCENTS = Arrays.asList(

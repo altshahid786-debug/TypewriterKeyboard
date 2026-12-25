@@ -5,13 +5,17 @@ import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
+import android.graphics.Insets;
 import android.inputmethodservice.InputMethodService;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputContentInfo;
@@ -19,11 +23,13 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.Toast;
 import java.io.File;
+import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Pattern;
 
 public class TypewriterInputMethodService extends InputMethodService {
     private static final Pattern SENTENCE_END = Pattern.compile("[.!?\\n]\\s*$");
+    private static final String PULLBACK_PUNCT = ".,!?:;";
 
     private Prefs prefs;
     private SoundEngine sound;
@@ -31,6 +37,7 @@ public class TypewriterInputMethodService extends InputMethodService {
     private ClipboardManager clipboardManager;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
 
+    private LinearLayout root;
     private KeyboardDrawers.TranslateBarView translateBar;
     private KeyboardToolbarView toolbar;
     private TypewriterKeyView keyView;
@@ -42,11 +49,27 @@ public class TypewriterInputMethodService extends InputMethodService {
     private KeyboardDrawers.GifDrawerView gifDrawer;
     private KeyboardDrawers.VoiceDrawerView voiceDrawer;
 
+    // v2.0.0 Pro Tools Drawers
+    private KeyboardToolsDrawers.ToolsHubDrawerView toolsDrawer;
+    private KeyboardToolsDrawers.TextEditDrawerView textEditDrawer;
+    private KeyboardToolsDrawers.CalculatorDrawerView calcDrawer;
+    private KeyboardToolsDrawers.NumPadDrawerView numPadDrawer;
+    private KeyboardToolsDrawers.SnippetsDrawerView snippetsDrawer;
+    private KeyboardToolsDrawers.SymbolsDrawerView symbolsDrawer;
+    private KeyboardToolsDrawers.FontStylesDrawerView fontStylesDrawer;
+
     private String activeDrawer = "keys";
     private boolean translateOpen = false;
     private long lastShiftTapMs = 0L;
+    private long lastSpaceMs = 0L;
+    private boolean lastWasSuggestionSpace = false;
     private int currentAction = EditorInfo.IME_ACTION_UNSPECIFIED;
     private EditorInfo currentEditorInfo = null;
+
+    // Smart InputType field flags
+    private boolean isPasswordField = false;
+    private boolean isNumericField = false;
+    private boolean isEmailOrUri = false;
 
     // Local synchronous mirror of text before cursor so suggestions NEVER lag behind app IPC!
     private final StringBuilder typedBuffer = new StringBuilder();
@@ -54,11 +77,13 @@ public class TypewriterInputMethodService extends InputMethodService {
     // Undo state when Space triggers an autocorrect
     private String lastAutoOriginal = null;
     private String lastAutoReplaced = null;
+    private String lastGlideReplaced = null;
     private int lastVoiceInsertedLen = 0;
     private boolean expectingSelectionFromSelf = false;
 
     private final ClipboardManager.OnPrimaryClipChangedListener clipListener = () -> {
         try {
+            if (prefs != null && prefs.isIncognitoMode()) return;
             if (clipboardManager == null) return;
             ClipData clip = clipboardManager.getPrimaryClip();
             if (clip != null && clip.getItemCount() > 0) {
@@ -115,9 +140,45 @@ public class TypewriterInputMethodService extends InputMethodService {
         try { if (clipboardManager != null) clipboardManager.addPrimaryClipChangedListener(clipListener); } catch (Exception ignored) {}
     }
 
+    /** Prevent Android's full-screen white ExtractText overlay unless explicitly opted in. */
+    @Override public boolean onEvaluateFullscreenMode() {
+        return prefs != null && prefs.isLandscapeFullscreen();
+    }
+
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (prefs == null || root == null) return;
+        syncAutoDarkTheme();
+        applyAllThemes();
+        if (keyView != null) {
+            keyView.invalidateCache();
+            keyView.refreshTheme();
+        }
+        root.requestApplyInsets();
+    }
+
     @Override public View onCreateInputView() {
-        LinearLayout root = new LinearLayout(this);
+        syncAutoDarkTheme();
+        root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(prefs.getTheme().deckBottom);
+
+        // Android 15 edge-to-edge + landscape camera-cutout safe padding (left/right/bottom only!)
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int l = 0, r = 0, b = 0;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.graphics.Insets ins = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                l = ins.left;
+                r = ins.right;
+                b = ins.bottom;
+            } else {
+                l = insets.getSystemWindowInsetLeft();
+                r = insets.getSystemWindowInsetRight();
+                b = insets.getSystemWindowInsetBottom();
+            }
+            v.setPadding(l, 0, r, b);
+            return insets;
+        });
 
         translateBar = new KeyboardDrawers.TranslateBarView(
             this, prefs,
@@ -131,7 +192,8 @@ public class TypewriterInputMethodService extends InputMethodService {
                 ic.commitText(translated, 1);
                 resetBufferTo(translated);
                 clearAutoUndo();
-                prefs.addClip(translated, false);
+                lastWasSuggestionSpace = false;
+                if (!prefs.isIncognitoMode() && !isPasswordField) prefs.addClip(translated, false);
                 updateSuggestions();
             },
             phrase -> {
@@ -144,6 +206,7 @@ public class TypewriterInputMethodService extends InputMethodService {
                 ic.commitText(phrase, 1);
                 resetBufferTo(phrase);
                 clearAutoUndo();
+                lastWasSuggestionSpace = false;
                 updateSuggestions();
             },
             () -> {
@@ -175,42 +238,20 @@ public class TypewriterInputMethodService extends InputMethodService {
                 translateOpen = !translateOpen;
                 translateBar.setVisibility(translateOpen ? View.VISIBLE : View.GONE);
                 toolbar.setTranslateOpen(translateOpen);
-                if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
+                if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
             }
             @Override public void onClipboardClick() {
                 playFeedback("key");
                 toolbar.setShowClipDot(false);
                 showDrawer("clipboard".equals(activeDrawer) ? "keys" : "clipboard");
             }
-            @Override public void onGhostClick() { playFeedback("key"); showDrawer("ghost".equals(activeDrawer) ? "keys" : "ghost"); }
+            @Override public void onToolsClick() {
+                playFeedback("key");
+                showDrawer("tools".equals(activeDrawer) ? "keys" : "tools");
+            }
             @Override public void onSuggestionClick(String word) {
                 playFeedback("key");
-                InputConnection ic = getCurrentInputConnection();
-                if (ic == null) return;
-                String before = typedBuffer.toString();
-                if (before.isEmpty()) before = textBefore(60);
-                String activeClean = "";
-                if (!before.isEmpty() && !Character.isWhitespace(before.charAt(before.length() - 1))) {
-                    String[] pts = before.split("\\s+");
-                    activeClean = pts[pts.length - 1].replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
-                    int n = 0;
-                    for (int i = before.length() - 1; i >= 0 && !Character.isWhitespace(before.charAt(i)); i--) n++;
-                    markSelfEdit();
-                    ic.deleteSurroundingText(n, 0);
-                    trimBufferEnd(n);
-                }
-                // Explicitly keeping a verbatim word teaches it to the personal dictionary!
-                if (!activeClean.isEmpty() && word.equals(activeClean) && lastResult.suggestions.size() > 1
-                    && !word.equalsIgnoreCase(lastResult.suggestions.get(1))) {
-                    PredictionEngine.learnWordExplicit(prefs, prefs.getActiveLang(), activeClean);
-                }
-                markSelfEdit();
-                ic.commitText(word + " ", 1);
-                appendBuffer(word + " ");
-                clearAutoUndo();
-                if (keyView.shiftState == TypewriterKeyView.ShiftState.ONCE) keyView.setShiftState(TypewriterKeyView.ShiftState.OFF);
-                updateSuggestions();
-                if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
+                handleSuggestionTap(word);
             }
         };
 
@@ -219,6 +260,25 @@ public class TypewriterInputMethodService extends InputMethodService {
             @Override public void onKeyChar(String ch) {
                 InputConnection ic = getCurrentInputConnection();
                 if (ic == null) return;
+                // Smart punctuation pull-back after suggestion auto-space: "hello " + "," -> "hello, "
+                if (prefs.isSmartPunctuation() && !isEmailOrUri && !isPasswordField && !isNumericField
+                    && lastWasSuggestionSpace && ch.length() == 1 && PULLBACK_PUNCT.indexOf(ch.charAt(0)) >= 0
+                    && typedBuffer.length() > 0 && typedBuffer.charAt(typedBuffer.length() - 1) == ' ') {
+                    markSelfEdit();
+                    ic.deleteSurroundingText(1, 0);
+                    trimBufferEnd(1);
+                    markSelfEdit();
+                    ic.commitText(ch + " ", 1);
+                    appendBuffer(ch + " ");
+                    lastWasSuggestionSpace = false;
+                    clearAutoUndo();
+                    autoUpdateShift();
+                    updateSuggestions();
+                    if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
+                    return;
+                }
+                lastWasSuggestionSpace = false;
+                lastSpaceMs = 0L;
                 markSelfEdit();
                 ic.commitText(ch, 1);
                 appendBuffer(ch);
@@ -227,68 +287,12 @@ public class TypewriterInputMethodService extends InputMethodService {
                     keyView.setShiftState(TypewriterKeyView.ShiftState.OFF);
                 }
                 updateSuggestions();
-                if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
+                if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
             }
             @Override public void onBackspace() { doBackspace(); }
-            @Override public void onSpace() {
-                InputConnection ic = getCurrentInputConnection();
-                if (ic == null) return;
-                String target = prefs.isAutoCorrectEnabled() ? lastResult.autoCorrectTarget : null;
-                String buf = typedBuffer.toString();
-                String cleanTok = "";
-                String rawTok = "";
-                if (!buf.isEmpty() && !Character.isWhitespace(buf.charAt(buf.length() - 1))) {
-                    String[] parts = buf.split("\\s+");
-                    rawTok = parts[parts.length - 1];
-                    cleanTok = rawTok.replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
-                }
-                // Auto-correct misspelled word / contraction / accent on Space when enabled!
-                if (target != null && !cleanTok.isEmpty() && !cleanTok.equals(target) && rawTok.equals(cleanTok)) {
-                    markSelfEdit();
-                    ic.deleteSurroundingText(cleanTok.length(), 0);
-                    trimBufferEnd(cleanTok.length());
-                    markSelfEdit();
-                    ic.commitText(target + " ", 1);
-                    appendBuffer(target + " ");
-                    lastAutoOriginal = cleanTok;
-                    lastAutoReplaced = target + " ";
-                    autoUpdateShift();
-                    updateSuggestions();
-                    if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
-                    return;
-                }
-                if (!cleanTok.isEmpty()) {
-                    PredictionEngine.noteTypedWord(prefs, prefs.getActiveLang(), cleanTok);
-                }
-                clearAutoUndo();
-                markSelfEdit();
-                ic.commitText(" ", 1);
-                appendBuffer(" ");
-                autoUpdateShift();
-                updateSuggestions();
-                if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
-            }
-            @Override public void onEnter() {
-                InputConnection ic = getCurrentInputConnection();
-                if (ic == null) return;
-                clearAutoUndo();
-                switch (currentAction) {
-                    case EditorInfo.IME_ACTION_SEND:
-                    case EditorInfo.IME_ACTION_SEARCH:
-                    case EditorInfo.IME_ACTION_GO:
-                    case EditorInfo.IME_ACTION_DONE:
-                    case EditorInfo.IME_ACTION_NEXT:
-                        ic.performEditorAction(currentAction);
-                        typedBuffer.setLength(0);
-                        break;
-                    default:
-                        markSelfEdit();
-                        ic.commitText("\n", 1);
-                        appendBuffer("\n");
-                }
-                autoUpdateShift();
-                updateSuggestions();
-            }
+            @Override public void onDeleteWord() { doDeleteWord(); }
+            @Override public void onSpace() { doSpace(); }
+            @Override public void onEnter() { doEnter(); }
             @Override public void onShiftTap() {
                 long now = System.currentTimeMillis();
                 if (now - lastShiftTapMs < 330L && keyView.shiftState != TypewriterKeyView.ShiftState.LOCK) {
@@ -315,28 +319,70 @@ public class TypewriterInputMethodService extends InputMethodService {
                 keyView.reloadLanguage();
                 updateSuggestions();
             }
-            @Override public void onLanguagePickerTap() {
-                showDrawer("languages");
+            @Override public void onLanguagePickerTap() { showDrawer("languages"); }
+            @Override public void onCursorMove(int deltaChars) {
+                InputConnection ic = getCurrentInputConnection();
+                if (ic == null || deltaChars == 0) return;
+                int keyCode = deltaChars > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
+                int count = Math.min(8, Math.abs(deltaChars));
+                boolean shift = textEditDrawer != null && textEditDrawer.isSelectMode();
+                for (int i = 0; i < count; i++) {
+                    sendNavKey(ic, keyCode, shift);
+                }
+                clearAutoUndo();
+                lastWasSuggestionSpace = false;
+                uiHandler.postDelayed(() -> {
+                    syncBufferFromInput();
+                    updateSuggestions();
+                }, 40L);
+            }
+            @Override public void onGlideWord(String keySequence) {
+                if (isPasswordField || isNumericField || keySequence == null || keySequence.length() < 2) return;
+                InputConnection ic = getCurrentInputConnection();
+                if (ic == null) return;
+                List<String> cands = PredictionEngine.predictGlide(prefs.getActiveLang(), keySequence);
+                if (cands == null || cands.isEmpty()) return;
+                String word = cands.get(0);
+                if (keyView.shiftState == TypewriterKeyView.ShiftState.LOCK) {
+                    word = word.toUpperCase();
+                } else if (keyView.shiftState == TypewriterKeyView.ShiftState.ONCE && !word.isEmpty()) {
+                    word = Character.toUpperCase(word.charAt(0)) + word.substring(1);
+                }
+                String prev = currentTextForLookup(2);
+                boolean needLeadSpace = !prev.isEmpty() && !Character.isWhitespace(prev.charAt(prev.length() - 1));
+                String out = (needLeadSpace ? " " : "") + word + " ";
+                markSelfEdit();
+                ic.commitText(out, 1);
+                appendBuffer(out);
+                lastWasSuggestionSpace = true;
+                clearAutoUndo();
+                lastGlideReplaced = word + " ";
+                playFeedback("space");
+                if (keyView.shiftState == TypewriterKeyView.ShiftState.ONCE) {
+                    keyView.setShiftState(TypewriterKeyView.ShiftState.OFF);
+                }
+                // Show glide alternates in toolbar so user can swap instantly!
+                String left = cands.size() > 1 ? cands.get(1) : "";
+                String right = cands.size() > 2 ? cands.get(2) : "";
+                toolbar.setSuggestions(Arrays.asList(left, word, right), false, 1);
+                if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
+            }
+            @Override public void onOneHandedChange(String mode) {
+                prefs.setOneHandedMode(mode);
+                keyView.refreshTheme();
+                if (toolsDrawer != null && "tools".equals(activeDrawer)) toolsDrawer.refresh();
             }
             @Override public void onKeyFeedback(String kind) { playFeedback(kind); }
         };
 
         clipboardDrawer = new KeyboardDrawers.ClipboardDrawerView(
             this, prefs,
-            clip -> {
-                playFeedback("key");
-                InputConnection ic = getCurrentInputConnection();
-                if (ic == null) return;
-                String prev = currentTextForLookup(1);
-                boolean needSp = !prev.isEmpty() && !Character.isWhitespace(prev.charAt(prev.length() - 1));
-                String out = (needSp ? " " : "") + clip;
-                markSelfEdit();
-                ic.commitText(out, 1);
-                appendBuffer(out);
-                clearAutoUndo();
-                updateSuggestions();
-            },
+            clip -> insertRawText(clip, true),
             () -> {
+                if (prefs.isIncognitoMode() || isPasswordField) {
+                    Toast.makeText(this, "Paused in Incognito / Password field", Toast.LENGTH_SHORT).show();
+                    return;
+                }
                 InputConnection ic = getCurrentInputConnection();
                 if (ic == null) return;
                 CharSequence sel = ic.getSelectedText(0);
@@ -349,17 +395,7 @@ public class TypewriterInputMethodService extends InputMethodService {
 
         emojiDrawer = new KeyboardDrawers.EmojiDrawerView(
             this, prefs,
-            em -> {
-                playFeedback("key");
-                InputConnection ic = getCurrentInputConnection();
-                if (ic != null) {
-                    markSelfEdit();
-                    ic.commitText(em, 1);
-                    appendBuffer(em);
-                }
-                clearAutoUndo();
-                updateSuggestions();
-            },
+            em -> insertRawText(em, false),
             this::doBackspace,
             () -> showDrawer("keys")
         );
@@ -372,16 +408,7 @@ public class TypewriterInputMethodService extends InputMethodService {
 
         ghostDrawer = new KeyboardDrawers.GhostDrawerView(
             this, prefs,
-            txt -> {
-                playFeedback("key");
-                InputConnection ic = getCurrentInputConnection();
-                if (ic != null) {
-                    markSelfEdit();
-                    ic.commitText(txt, 1);
-                    appendBuffer(txt);
-                }
-                clearAutoUndo();
-            },
+            txt -> insertRawText(txt, false),
             () -> sound.playBellOnly(),
             () -> showDrawer("keys")
         );
@@ -407,7 +434,7 @@ public class TypewriterInputMethodService extends InputMethodService {
                 Toast.makeText(this, "Preparing " + entry.title + " GIF…", Toast.LENGTH_SHORT).show();
                 GifEngine.prepareGifFile(this, entry, (file, error) -> uiHandler.post(() -> commitGifOrFallback(entry, file, error)));
             },
-            () -> currentTextForLookup(24),
+            () -> isPasswordField ? "" : currentTextForLookup(24),
             () -> openCompanion(false),
             () -> showDrawer("keys")
         );
@@ -431,6 +458,121 @@ public class TypewriterInputMethodService extends InputMethodService {
         );
         voiceDrawer.setVisibility(View.GONE);
 
+        // v2.0.0 Pro Tools Drawers
+        toolsDrawer = new KeyboardToolsDrawers.ToolsHubDrawerView(
+            this, prefs,
+            toolId -> {
+                playFeedback("key");
+                switch (toolId) {
+                    case "onehanded": {
+                        String cur = prefs.getOneHandedMode();
+                        String next = "off".equals(cur) ? "right" : ("right".equals(cur) ? "left" : "off");
+                        prefs.setOneHandedMode(next);
+                        keyView.refreshTheme();
+                        toolsDrawer.refresh();
+                        Toast.makeText(this, "One-Handed: " + next.toUpperCase(), Toast.LENGTH_SHORT).show();
+                        break;
+                    }
+                    case "split": {
+                        boolean next = !prefs.isSplitLandscape();
+                        prefs.setSplitLandscape(next);
+                        keyView.refreshTheme();
+                        toolsDrawer.refresh();
+                        break;
+                    }
+                    case "numrow": {
+                        boolean next = !prefs.isNumberRowEnabled();
+                        prefs.setNumberRowEnabled(next);
+                        applyAllThemes();
+                        break;
+                    }
+                    case "incognito": {
+                        boolean next = !prefs.isIncognitoMode();
+                        prefs.setIncognitoMode(next);
+                        applyAllThemes();
+                        updateSuggestions();
+                        Toast.makeText(this, next ? "Incognito ON (private)" : "Incognito OFF", Toast.LENGTH_SHORT).show();
+                        break;
+                    }
+                    default:
+                        showDrawer(toolId);
+                }
+            },
+            () -> showDrawer("keys")
+        );
+        toolsDrawer.setVisibility(View.GONE);
+
+        textEditDrawer = new KeyboardToolsDrawers.TextEditDrawerView(
+            this, prefs,
+            this::handleTextEditAction,
+            () -> showDrawer("keys")
+        );
+        textEditDrawer.setVisibility(View.GONE);
+
+        calcDrawer = new KeyboardToolsDrawers.CalculatorDrawerView(
+            this, prefs,
+            txt -> insertRawText(txt, false),
+            () -> showDrawer("keys")
+        );
+        calcDrawer.setVisibility(View.GONE);
+
+        numPadDrawer = new KeyboardToolsDrawers.NumPadDrawerView(
+            this, prefs,
+            ch -> {
+                playFeedback("key");
+                InputConnection ic = getCurrentInputConnection();
+                if (ic == null) return;
+                markSelfEdit();
+                ic.commitText(ch, 1);
+                appendBuffer(ch);
+            },
+            this::doBackspace,
+            this::doSpace,
+            this::doEnter,
+            () -> showDrawer("keys")
+        );
+        numPadDrawer.setVisibility(View.GONE);
+
+        snippetsDrawer = new KeyboardToolsDrawers.SnippetsDrawerView(
+            this, prefs,
+            sn -> insertRawText(sn, true),
+            () -> {
+                if (prefs.isIncognitoMode() || isPasswordField) {
+                    Toast.makeText(this, "Paused in Incognito / Password field", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                InputConnection ic = getCurrentInputConnection();
+                if (ic == null) return;
+                CharSequence sel = ic.getSelectedText(0);
+                String txt = (sel != null && sel.length() > 0) ? sel.toString() : currentTextForLookup(200);
+                if (!txt.trim().isEmpty()) {
+                    prefs.addSnippet(txt);
+                    Toast.makeText(this, "Snippet saved!", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(this, "Type or select text first", Toast.LENGTH_SHORT).show();
+                }
+            },
+            () -> showDrawer("keys")
+        );
+        snippetsDrawer.setVisibility(View.GONE);
+
+        symbolsDrawer = new KeyboardToolsDrawers.SymbolsDrawerView(
+            this, prefs,
+            sym -> insertRawText(sym, false),
+            () -> showDrawer("keys")
+        );
+        symbolsDrawer.setVisibility(View.GONE);
+
+        fontStylesDrawer = new KeyboardToolsDrawers.FontStylesDrawerView(
+            this, prefs,
+            () -> {
+                playFeedback("key");
+                keyView.refreshTheme();
+            },
+            () -> showDrawer("keys")
+        );
+        fontStylesDrawer.setVisibility(View.GONE);
+
         FrameLayout frame = new FrameLayout(this);
         frame.addView(keyView);
         frame.addView(clipboardDrawer);
@@ -440,6 +582,13 @@ public class TypewriterInputMethodService extends InputMethodService {
         frame.addView(languageDrawer);
         frame.addView(gifDrawer);
         frame.addView(voiceDrawer);
+        frame.addView(toolsDrawer);
+        frame.addView(textEditDrawer);
+        frame.addView(calcDrawer);
+        frame.addView(numPadDrawer);
+        frame.addView(snippetsDrawer);
+        frame.addView(symbolsDrawer);
+        frame.addView(fontStylesDrawer);
 
         root.addView(translateBar);
         root.addView(toolbar);
@@ -447,10 +596,200 @@ public class TypewriterInputMethodService extends InputMethodService {
         return root;
     }
 
+    private void insertRawText(String text, boolean smartLeadSpace) {
+        playFeedback("key");
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        String out = text;
+        if (smartLeadSpace) {
+            String prev = currentTextForLookup(1);
+            boolean needSp = !prev.isEmpty() && !Character.isWhitespace(prev.charAt(prev.length() - 1));
+            if (needSp) out = " " + text;
+        }
+        markSelfEdit();
+        ic.commitText(out, 1);
+        appendBuffer(out);
+        lastWasSuggestionSpace = false;
+        clearAutoUndo();
+        updateSuggestions();
+        if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
+    }
+
+    private void handleSuggestionTap(String word) {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+
+        // Special quick chips (email/URL/emoji hints): insert cleanly without wiping current word!
+        if (isEmailOrUri && ("@".equals(word) || ".com".equals(word) || ".in".equals(word) || "/".equals(word) || ".org".equals(word))) {
+            markSelfEdit();
+            ic.commitText(word, 1);
+            appendBuffer(word);
+            lastWasSuggestionSpace = false;
+            clearAutoUndo();
+            updateSuggestions();
+            return;
+        }
+        if (isEmojiHintChip(word)) {
+            String prev = currentTextForLookup(1);
+            boolean needSp = !prev.isEmpty() && !Character.isWhitespace(prev.charAt(prev.length() - 1));
+            String out = (needSp ? " " : "") + word + " ";
+            markSelfEdit();
+            ic.commitText(out, 1);
+            appendBuffer(out);
+            lastWasSuggestionSpace = true;
+            clearAutoUndo();
+            updateSuggestions();
+            return;
+        }
+
+        // If user just glided a word and taps an alternate chip, replace that glided word cleanly!
+        if (lastGlideReplaced != null && typedBuffer.toString().endsWith(lastGlideReplaced)) {
+            int len = lastGlideReplaced.length();
+            markSelfEdit();
+            ic.deleteSurroundingText(len, 0);
+            trimBufferEnd(len);
+            clearAutoUndo();
+            markSelfEdit();
+            ic.commitText(word + " ", 1);
+            appendBuffer(word + " ");
+            lastWasSuggestionSpace = true;
+            updateSuggestions();
+            if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
+            return;
+        }
+
+        String before = typedBuffer.toString();
+        if (before.isEmpty()) before = textBefore(60);
+        String activeClean = "";
+        if (!before.isEmpty() && !Character.isWhitespace(before.charAt(before.length() - 1))) {
+            String[] pts = before.split("\\s+");
+            activeClean = pts[pts.length - 1].replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
+            int n = 0;
+            for (int i = before.length() - 1; i >= 0 && !Character.isWhitespace(before.charAt(i)); i--) n++;
+            markSelfEdit();
+            ic.deleteSurroundingText(n, 0);
+            trimBufferEnd(n);
+        }
+        // Explicitly keeping a verbatim word teaches it to the personal dictionary (unless incognito/password)
+        if (!prefs.isIncognitoMode() && !isPasswordField && !activeClean.isEmpty() && word.equals(activeClean)
+            && lastResult.suggestions.size() > 1 && !word.equalsIgnoreCase(lastResult.suggestions.get(1))) {
+            PredictionEngine.learnWordExplicit(prefs, prefs.getActiveLang(), activeClean);
+        }
+        markSelfEdit();
+        ic.commitText(word + " ", 1);
+        appendBuffer(word + " ");
+        lastWasSuggestionSpace = true;
+        clearAutoUndo();
+        if (keyView.shiftState == TypewriterKeyView.ShiftState.ONCE) keyView.setShiftState(TypewriterKeyView.ShiftState.OFF);
+        updateSuggestions();
+        if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
+    }
+
+    private boolean isEmojiHintChip(String w) {
+        if (w == null || w.isEmpty()) return false;
+        int cp = w.codePointAt(0);
+        int type = Character.getType(cp);
+        return type == Character.OTHER_SYMBOL || type == Character.MODIFIER_SYMBOL || cp >= 0x2600;
+    }
+
+    private void doSpace() {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        long now = System.currentTimeMillis();
+
+        // Double-Space Period: "hello " + Space (<480ms) -> "hello. "
+        if (prefs.isDoubleSpacePeriod() && !isPasswordField && !isNumericField && !isEmailOrUri
+            && (now - lastSpaceMs) < 480L) {
+            String prev = currentTextForLookup(3);
+            if (prev.length() >= 2 && prev.charAt(prev.length() - 1) == ' '
+                && Character.isLetterOrDigit(prev.charAt(prev.length() - 2))) {
+                markSelfEdit();
+                ic.deleteSurroundingText(1, 0);
+                trimBufferEnd(1);
+                markSelfEdit();
+                ic.commitText(". ", 1);
+                appendBuffer(". ");
+                lastSpaceMs = 0L;
+                lastWasSuggestionSpace = false;
+                clearAutoUndo();
+                autoUpdateShift();
+                updateSuggestions();
+                if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
+                return;
+            }
+        }
+
+        String target = (prefs.isAutoCorrectEnabled() && !isPasswordField && !isNumericField && !isEmailOrUri)
+            ? lastResult.autoCorrectTarget : null;
+        String buf = typedBuffer.toString();
+        String cleanTok = "";
+        String rawTok = "";
+        if (!buf.isEmpty() && !Character.isWhitespace(buf.charAt(buf.length() - 1))) {
+            String[] parts = buf.split("\\s+");
+            rawTok = parts[parts.length - 1];
+            cleanTok = rawTok.replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
+        }
+        // Auto-correct misspelled word / contraction / accent on Space when enabled!
+        if (target != null && !cleanTok.isEmpty() && !cleanTok.equals(target) && rawTok.equals(cleanTok)) {
+            markSelfEdit();
+            ic.deleteSurroundingText(cleanTok.length(), 0);
+            trimBufferEnd(cleanTok.length());
+            markSelfEdit();
+            ic.commitText(target + " ", 1);
+            appendBuffer(target + " ");
+            lastAutoOriginal = cleanTok;
+            lastAutoReplaced = target + " ";
+            lastSpaceMs = now;
+            lastWasSuggestionSpace = true;
+            autoUpdateShift();
+            updateSuggestions();
+            if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
+            return;
+        }
+        if (!cleanTok.isEmpty() && !prefs.isIncognitoMode() && !isPasswordField && !isEmailOrUri) {
+            PredictionEngine.noteTypedWord(prefs, prefs.getActiveLang(), cleanTok);
+        }
+        clearAutoUndo();
+        markSelfEdit();
+        ic.commitText(" ", 1);
+        appendBuffer(" ");
+        lastSpaceMs = now;
+        lastWasSuggestionSpace = false;
+        autoUpdateShift();
+        updateSuggestions();
+        if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
+    }
+
+    private void doEnter() {
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        clearAutoUndo();
+        lastSpaceMs = 0L;
+        lastWasSuggestionSpace = false;
+        switch (currentAction) {
+            case EditorInfo.IME_ACTION_SEND:
+            case EditorInfo.IME_ACTION_SEARCH:
+            case EditorInfo.IME_ACTION_GO:
+            case EditorInfo.IME_ACTION_DONE:
+            case EditorInfo.IME_ACTION_NEXT:
+                ic.performEditorAction(currentAction);
+                typedBuffer.setLength(0);
+                break;
+            default:
+                markSelfEdit();
+                ic.commitText("\n", 1);
+                appendBuffer("\n");
+        }
+        autoUpdateShift();
+        updateSuggestions();
+    }
+
     private void doBackspace() {
         playFeedback("back");
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+        lastSpaceMs = 0L;
+        lastWasSuggestionSpace = false;
 
         // Instant undo if user taps Backspace immediately after an auto-correction!
         if (lastAutoOriginal != null && lastAutoReplaced != null && typedBuffer.toString().endsWith(lastAutoReplaced)) {
@@ -465,7 +804,7 @@ public class TypewriterInputMethodService extends InputMethodService {
             appendBuffer(restore);
             autoUpdateShift();
             updateSuggestions();
-            if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
+            if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
             return;
         }
         clearAutoUndo();
@@ -491,12 +830,91 @@ public class TypewriterInputMethodService extends InputMethodService {
         }
         autoUpdateShift();
         updateSuggestions();
-        if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
+        if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
+    }
+
+    private void doDeleteWord() {
+        playFeedback("back");
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        clearAutoUndo();
+        lastSpaceMs = 0L;
+        lastWasSuggestionSpace = false;
+        CharSequence sel = ic.getSelectedText(0);
+        if (sel != null && sel.length() > 0) {
+            markSelfEdit();
+            ic.commitText("", 1);
+            syncBufferFromInput();
+        } else {
+            String before = currentTextForLookup(48);
+            if (before.isEmpty()) return;
+            int i = before.length();
+            while (i > 0 && Character.isWhitespace(before.charAt(i - 1))) i--;
+            while (i > 0 && !Character.isWhitespace(before.charAt(i - 1))) i--;
+            int del = before.length() - i;
+            if (del > 0) {
+                markSelfEdit();
+                ic.deleteSurroundingText(del, 0);
+                trimBufferEnd(del);
+            }
+        }
+        autoUpdateShift();
+        updateSuggestions();
+        if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
+    }
+
+    private void handleTextEditAction(String action, boolean selectMode) {
+        playFeedback("key");
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        switch (action) {
+            case "up": sendNavKey(ic, KeyEvent.KEYCODE_DPAD_UP, selectMode); break;
+            case "down": sendNavKey(ic, KeyEvent.KEYCODE_DPAD_DOWN, selectMode); break;
+            case "left": sendNavKey(ic, KeyEvent.KEYCODE_DPAD_LEFT, selectMode); break;
+            case "right": sendNavKey(ic, KeyEvent.KEYCODE_DPAD_RIGHT, selectMode); break;
+            case "home": sendNavKey(ic, KeyEvent.KEYCODE_MOVE_HOME, selectMode); break;
+            case "end": sendNavKey(ic, KeyEvent.KEYCODE_MOVE_END, selectMode); break;
+            case "selall": ic.performContextMenuAction(android.R.id.selectAll); break;
+            case "cut": ic.performContextMenuAction(android.R.id.cut); break;
+            case "copy": ic.performContextMenuAction(android.R.id.copy); break;
+            case "paste": ic.performContextMenuAction(android.R.id.paste); break;
+            case "undo": sendCtrlKey(ic, KeyEvent.KEYCODE_Z, false); break;
+            case "redo": sendCtrlKey(ic, KeyEvent.KEYCODE_Z, true); break;
+            case "delword": doDeleteWord(); return;
+            case "bs": doBackspace(); return;
+            case "enter": doEnter(); return;
+        }
+        uiHandler.postDelayed(() -> { syncBufferFromInput(); updateSuggestions(); }, 45L);
+    }
+
+    private void sendNavKey(InputConnection ic, int keyCode, boolean withShift) {
+        long t = System.currentTimeMillis();
+        int meta = withShift ? (KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON) : 0;
+        ic.sendKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_DOWN, keyCode, 0, meta));
+        ic.sendKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_UP, keyCode, 0, meta));
+    }
+
+    private void sendCtrlKey(InputConnection ic, int keyCode, boolean withShift) {
+        long t = System.currentTimeMillis();
+        int meta = KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON
+            | (withShift ? (KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON) : 0);
+        ic.sendKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_DOWN, keyCode, 0, meta));
+        ic.sendKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_UP, keyCode, 0, meta));
+    }
+
+    private void syncAutoDarkTheme() {
+        if (prefs == null || !prefs.isAutoDarkTheme()) return;
+        int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+        String target = (night == Configuration.UI_MODE_NIGHT_YES) ? prefs.getDarkThemeId() : prefs.getLightThemeId();
+        if (!target.equals(prefs.getThemeId())) {
+            prefs.setThemeId(target);
+        }
     }
 
     private void clearAutoUndo() {
         lastAutoOriginal = null;
         lastAutoReplaced = null;
+        lastGlideReplaced = null;
     }
 
     private void markSelfEdit() {
@@ -549,11 +967,11 @@ public class TypewriterInputMethodService extends InputMethodService {
     @Override public void onUpdateSelection(int oldSelStart, int oldSelEnd, int newSelStart, int newSelEnd, int candidatesStart, int candidatesEnd) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd);
         if (!expectingSelectionFromSelf) {
-            // User manually tapped elsewhere in the text field — resync buffer!
             clearAutoUndo();
+            lastWasSuggestionSpace = false;
             syncBufferFromInput();
             if (toolbar != null) updateSuggestions();
-            if (translateOpen && translateBar != null) translateBar.updateTranslation(currentTextForLookup(200));
+            if (translateOpen && translateBar != null && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
         }
     }
 
@@ -561,10 +979,31 @@ public class TypewriterInputMethodService extends InputMethodService {
         super.onStartInputView(info, restarting);
         currentEditorInfo = info;
         lastVoiceInsertedLen = 0;
+        lastSpaceMs = 0L;
+        lastWasSuggestionSpace = false;
         clearAutoUndo();
-        syncBufferFromInput();
-        applyAllThemes();
+        syncAutoDarkTheme();
+
+        // Smart EditorInfo field detection
+        isPasswordField = false;
+        isNumericField = false;
+        isEmailOrUri = false;
         if (info != null) {
+            int cls = info.inputType & InputType.TYPE_MASK_CLASS;
+            int var = info.inputType & InputType.TYPE_MASK_VARIATION;
+            isPasswordField = (cls == InputType.TYPE_CLASS_TEXT && (
+                var == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                || var == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                || var == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
+                || (cls == InputType.TYPE_CLASS_NUMBER && var == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+            isNumericField = (cls == InputType.TYPE_CLASS_NUMBER
+                || cls == InputType.TYPE_CLASS_PHONE
+                || cls == InputType.TYPE_CLASS_DATETIME);
+            isEmailOrUri = (cls == InputType.TYPE_CLASS_TEXT && (
+                var == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                || var == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+                || var == InputType.TYPE_TEXT_VARIATION_URI));
+
             currentAction = info.imeOptions & EditorInfo.IME_MASK_ACTION;
             switch (currentAction) {
                 case EditorInfo.IME_ACTION_SEND: keyView.setEnterLabel("Send"); break;
@@ -575,9 +1014,14 @@ public class TypewriterInputMethodService extends InputMethodService {
                 default: keyView.setEnterLabel(null);
             }
         }
+
+        syncBufferFromInput();
+        applyAllThemes();
+        if (isNumericField) showDrawer("numpad");
+        else if ("numpad".equals(activeDrawer)) showDrawer("keys");
         autoUpdateShift();
         updateSuggestions();
-        if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
+        if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
     }
 
     @Override public void onFinishInputView(boolean finishingInput) {
@@ -599,6 +1043,14 @@ public class TypewriterInputMethodService extends InputMethodService {
         languageDrawer.setVisibility("languages".equals(name) ? View.VISIBLE : View.GONE);
         gifDrawer.setVisibility("gif".equals(name) ? View.VISIBLE : View.GONE);
         voiceDrawer.setVisibility("voice".equals(name) ? View.VISIBLE : View.GONE);
+        toolsDrawer.setVisibility("tools".equals(name) ? View.VISIBLE : View.GONE);
+        textEditDrawer.setVisibility("textedit".equals(name) ? View.VISIBLE : View.GONE);
+        calcDrawer.setVisibility("calc".equals(name) ? View.VISIBLE : View.GONE);
+        numPadDrawer.setVisibility("numpad".equals(name) ? View.VISIBLE : View.GONE);
+        snippetsDrawer.setVisibility("snippets".equals(name) ? View.VISIBLE : View.GONE);
+        symbolsDrawer.setVisibility("symbols".equals(name) ? View.VISIBLE : View.GONE);
+        fontStylesDrawer.setVisibility("fonts".equals(name) ? View.VISIBLE : View.GONE);
+
         if ("clipboard".equals(name)) clipboardDrawer.refresh();
         else if ("emoji".equals(name)) emojiDrawer.refresh();
         else if ("themes".equals(name)) themesDrawer.refresh();
@@ -608,10 +1060,19 @@ public class TypewriterInputMethodService extends InputMethodService {
         else if ("voice".equals(name)) {
             voiceDrawer.setPermissionGranted(voiceEngine != null && voiceEngine.hasMicPermission());
             voiceDrawer.refresh();
-        } else keyView.refreshTheme();
+        } else if ("tools".equals(name)) toolsDrawer.refresh();
+        else if ("textedit".equals(name)) textEditDrawer.refresh();
+        else if ("calc".equals(name)) calcDrawer.refresh();
+        else if ("numpad".equals(name)) numPadDrawer.refresh();
+        else if ("snippets".equals(name)) snippetsDrawer.refresh();
+        else if ("symbols".equals(name)) symbolsDrawer.refresh();
+        else if ("fonts".equals(name)) fontStylesDrawer.refresh();
+        else keyView.refreshTheme();
     }
 
     private void applyAllThemes() {
+        if (root != null) root.setBackgroundColor(prefs.getTheme().deckBottom);
+        toolbar.setIncognito(prefs.isIncognitoMode());
         toolbar.applyTheme();
         translateBar.applyTheme();
         keyView.refreshTheme();
@@ -622,6 +1083,13 @@ public class TypewriterInputMethodService extends InputMethodService {
         languageDrawer.refresh();
         gifDrawer.applyThemeOnly();
         voiceDrawer.refresh();
+        toolsDrawer.refresh();
+        textEditDrawer.refresh();
+        calcDrawer.refresh();
+        numPadDrawer.refresh();
+        snippetsDrawer.refresh();
+        symbolsDrawer.refresh();
+        fontStylesDrawer.refresh();
     }
 
     private void commitVoiceText(String text, boolean replacePrevious) {
@@ -642,10 +1110,11 @@ public class TypewriterInputMethodService extends InputMethodService {
         ic.commitText(out, 1);
         appendBuffer(out);
         lastVoiceInsertedLen = out.length();
+        lastWasSuggestionSpace = false;
         clearAutoUndo();
         autoUpdateShift();
         updateSuggestions();
-        if (translateOpen) translateBar.updateTranslation(currentTextForLookup(200));
+        if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
     }
 
     private void commitGifOrFallback(GifEngine.GifEntry entry, File file, String error) {
@@ -697,6 +1166,7 @@ public class TypewriterInputMethodService extends InputMethodService {
     }
 
     private void autoUpdateShift() {
+        if (isPasswordField || isEmailOrUri || isNumericField) return;
         if (!keyView.getActiveLayout().isCased) {
             if (keyView.shiftState != TypewriterKeyView.ShiftState.OFF) keyView.setShiftState(TypewriterKeyView.ShiftState.OFF);
             return;
@@ -708,10 +1178,34 @@ public class TypewriterInputMethodService extends InputMethodService {
     }
 
     private void updateSuggestions() {
+        if (isPasswordField) {
+            lastResult = new PredictionEngine.Result(Arrays.asList("", "", ""), 1, null);
+            toolbar.setSuggestions(lastResult.suggestions, false, 1);
+            return;
+        }
+        if (isEmailOrUri) {
+            String before = currentTextForLookup(40);
+            List<String> chips = before.contains("@")
+                ? Arrays.asList(".com", ".in", ".org")
+                : Arrays.asList("@", ".com", "/");
+            lastResult = new PredictionEngine.Result(chips, 1, null);
+            toolbar.setSuggestions(chips, false, 1);
+            return;
+        }
         String before = currentTextForLookup(80);
         lastResult = PredictionEngine.analyze(before, prefs.getActiveLang());
+        List<String> show = new java.util.ArrayList<>(lastResult.suggestions);
+        if (prefs.isEmojiSuggestEnabled() && !before.isEmpty() && !Character.isWhitespace(before.charAt(before.length() - 1))) {
+            String[] pts = before.split("\\s+");
+            String raw = pts[pts.length - 1].replaceAll("^[^\\p{L}]+|[^\\p{L}]+$", "");
+            String em = FancyTextEngine.emojiFor(raw);
+            if (em != null && !show.contains(em)) {
+                if (show.size() > 2 && show.get(2).isEmpty()) show.set(2, em);
+                else if (show.size() > 0 && show.get(0).isEmpty()) show.set(0, em);
+            }
+        }
         boolean highlight = prefs.isAutoCorrectEnabled() && lastResult.autoCorrectTarget != null;
-        toolbar.setSuggestions(lastResult.suggestions, highlight, lastResult.primaryIndex);
+        toolbar.setSuggestions(show, highlight, lastResult.primaryIndex);
     }
 
     private void playFeedback(String kind) {

@@ -513,6 +513,90 @@ public class PredictionEngine {
         }
     }
 
+    public static void clearUserWords(Prefs prefs) {
+        USER_WORDS.clear();
+        PENDING_COUNTS.clear();
+        if (prefs != null) prefs.clearUserWords();
+    }
+
+    /**
+     * Fast Glide / Swipe-to-Type matcher.
+     * Scores dictionary words whose start/end keys match the traversed key sequence
+     * and whose letters appear in order (handling double letters automatically!).
+     */
+    public static List<String> predictGlide(String langCode, String rawSeq) {
+        String code = (langCode == null || langCode.isEmpty()) ? "en" : langCode;
+        if (rawSeq == null || rawSeq.length() < 2) return Collections.emptyList();
+        Locale loc = "en".equals(code) ? Locale.US : Locale.ROOT;
+        String seq = rawSeq.toLowerCase(loc);
+        // Deduplicate consecutive identical chars
+        StringBuilder sb = new StringBuilder(seq.length());
+        for (int i = 0; i < seq.length(); i++) {
+            char c = seq.charAt(i);
+            if (sb.length() == 0 || sb.charAt(sb.length() - 1) != c) sb.append(c);
+        }
+        String collapsed = sb.toString();
+        if (collapsed.length() < 2) return Collections.emptyList();
+
+        LangIndex index = CACHE.get(code);
+        if (index == null) {
+            index = "en".equals(code) ? FALLBACK_EN_INDEX : null;
+            if (index == null) return Collections.emptyList();
+        }
+
+        char startC = collapsed.charAt(0);
+        char endC = collapsed.charAt(collapsed.length() - 1);
+        int[] bucket = index.byFirst.get(startC);
+        if (bucket == null) return Collections.emptyList();
+
+        List<ScoredCand> matches = new ArrayList<>();
+        boolean isLatin = isLatinScript(code);
+        int maxRank = Math.min(bucket.length, 6000);
+        for (int bi = 0; bi < maxRank; bi++) {
+            int i = bucket[bi];
+            if (i > 12000) continue;
+            String wl = index.lowerWords[i];
+            int wLen = wl.length();
+            if (wLen < 2 || wLen > collapsed.length() + 3 || wLen < collapsed.length() - 4) continue;
+            char wEnd = wl.charAt(wLen - 1);
+            if (wEnd != endC) {
+                if (!isLatin || keySubCost(wEnd, endC) > 0.6f) continue;
+            }
+            // Match word characters in order against collapsed swipe path
+            int p = 0;
+            int missed = 0;
+            float penalty = 0f;
+            int maxMiss = wLen >= 7 ? 2 : 1;
+            for (int k = 0; k < wLen; k++) {
+                char wc = wl.charAt(k);
+                if (k > 0 && wc == wl.charAt(k - 1)) continue; // double letter allowed on 1 pass!
+                int found = collapsed.indexOf(wc, p);
+                if (found >= 0) {
+                    penalty += (found - p) * 0.36f;
+                    p = found + 1;
+                } else {
+                    missed++;
+                    if (missed > maxMiss) break;
+                    penalty += 0.95f;
+                }
+            }
+            if (missed > maxMiss) continue;
+            // Reward exact end letter + tighter path coverage + matching word length + frequency
+            if (wEnd != endC) penalty += 0.9f;
+            int extraTail = collapsed.length() - p;
+            penalty += Math.max(0, extraTail) * 0.45f;
+            penalty += Math.abs(wLen - collapsed.length()) * 0.22f;
+            double score = penalty * 400.0 + Math.log1p(i) * 85.0;
+            matches.add(new ScoredCand(index.words[i], wl, i, penalty, score));
+        }
+        matches.sort(Comparator.comparingDouble(a -> a.score));
+        List<String> out = new ArrayList<>();
+        for (int i = 0; i < Math.min(3, matches.size()); i++) {
+            out.add(matches.get(i).word);
+        }
+        return out;
+    }
+
     public static List<String> suggest(String before) {
         return analyze(before, "en").suggestions;
     }
