@@ -748,24 +748,30 @@ public class KeyboardDrawers {
 
             LinearLayout fxRow = new LinearLayout(ctx);
             fxRow.setOrientation(HORIZONTAL);
-            String[] labels = {"Sound", "Levers", "Pop-up", "Caps"};
-            boolean[] vals = {prefs.isSoundEnabled(), prefs.isLeversEnabled(), prefs.isPopupEnabled(), prefs.isAlwaysUppercase()};
+            String[] labels = {"Sound", "Haptics", "Levers", "Pop-up"};
+            boolean[] vals = {prefs.isSoundEnabled(), prefs.isHapticEnabled(), prefs.isLeversEnabled(), prefs.isPopupEnabled()};
             Runnable[] acts = {
                 () -> prefs.setSoundEnabled(!prefs.isSoundEnabled()),
+                () -> prefs.setHapticEnabled(!prefs.isHapticEnabled()),
                 () -> prefs.setLeversEnabled(!prefs.isLeversEnabled()),
-                () -> prefs.setPopupEnabled(!prefs.isPopupEnabled()),
-                () -> prefs.setAlwaysUppercase(!prefs.isAlwaysUppercase())
+                () -> prefs.setPopupEnabled(!prefs.isPopupEnabled())
             };
             for (int i = 0; i < 4; i++) {
                 final Runnable act = acts[i];
+                final String lbl = labels[i];
                 boolean on = vals[i];
                 TextView pill = new TextView(ctx);
-                pill.setText(labels[i] + ": " + (on ? "ON" : "OFF"));
-                pill.setTextSize(11f); pill.setTypeface(Typeface.DEFAULT_BOLD); pill.setGravity(Gravity.CENTER);
+                pill.setText(lbl + ": " + (on ? "ON" : "OFF"));
+                pill.setTextSize(10.5f); pill.setTypeface(Typeface.DEFAULT_BOLD); pill.setGravity(Gravity.CENTER);
                 pill.setTextColor(on ? Color.WHITE : t.muted);
                 pill.setBackground(roundBg(on ? t.accent : t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 14)));
-                pill.setPadding(dp(ctx, 4), dp(ctx, 6), dp(ctx, 4), dp(ctx, 6));
-                pill.setOnClickListener(v -> { act.run(); onChanged.run(); refresh(); });
+                pill.setPadding(dp(ctx, 3), dp(ctx, 6), dp(ctx, 3), dp(ctx, 6));
+                pill.setOnClickListener(v -> {
+                    act.run();
+                    if ("Haptics".equals(lbl) && prefs.isHapticEnabled()) Haptics.trigger(v, ctx, prefs, "key");
+                    onChanged.run();
+                    refresh();
+                });
                 LayoutParams lp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
                 if (i < 3) lp.setMarginEnd(dp(ctx, 4));
                 fxRow.addView(pill, lp);
@@ -774,29 +780,57 @@ public class KeyboardDrawers {
 
             LinearLayout typingRow = new LinearLayout(ctx);
             typingRow.setOrientation(HORIZONTAL);
-            String[] tLabels = {"Auto-Correct", "Hold Key Hints"};
-            boolean[] tVals = {prefs.isAutoCorrectEnabled(), prefs.isKeyHintsEnabled()};
+            String[] tLabels = {"Auto-Correct", "Key Hints", "Caps"};
+            boolean[] tVals = {prefs.isAutoCorrectEnabled(), prefs.isKeyHintsEnabled(), prefs.isAlwaysUppercase()};
             Runnable[] tActs = {
                 () -> prefs.setAutoCorrectEnabled(!prefs.isAutoCorrectEnabled()),
-                () -> prefs.setKeyHintsEnabled(!prefs.isKeyHintsEnabled())
+                () -> prefs.setKeyHintsEnabled(!prefs.isKeyHintsEnabled()),
+                () -> prefs.setAlwaysUppercase(!prefs.isAlwaysUppercase())
             };
-            for (int i = 0; i < 2; i++) {
+            for (int i = 0; i < 3; i++) {
                 final Runnable act = tActs[i];
                 boolean on = tVals[i];
                 TextView pill = new TextView(ctx);
                 pill.setText(tLabels[i] + ": " + (on ? "ON" : "OFF"));
-                pill.setTextSize(11f); pill.setTypeface(Typeface.DEFAULT_BOLD); pill.setGravity(Gravity.CENTER);
+                pill.setTextSize(10.5f); pill.setTypeface(Typeface.DEFAULT_BOLD); pill.setGravity(Gravity.CENTER);
                 pill.setTextColor(on ? Color.WHITE : t.muted);
                 pill.setBackground(roundBg(on ? t.accent : t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 14)));
-                pill.setPadding(dp(ctx, 6), dp(ctx, 6), dp(ctx, 6), dp(ctx, 6));
+                pill.setPadding(dp(ctx, 4), dp(ctx, 6), dp(ctx, 4), dp(ctx, 6));
                 pill.setOnClickListener(v -> { act.run(); onChanged.run(); refresh(); });
                 LayoutParams lp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
-                if (i == 0) lp.setMarginEnd(dp(ctx, 5));
+                if (i < 2) lp.setMarginEnd(dp(ctx, 4));
                 typingRow.addView(pill, lp);
             }
             LayoutParams trLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
             trLp.topMargin = dp(ctx, 6);
             body.addView(typingRow, trLp);
+
+            LinearLayout feelWrap = new LinearLayout(ctx);
+            feelWrap.setOrientation(HORIZONTAL);
+            String[] fIds = {"soft", "crisp", "heavy"};
+            String[] fLbls = {"Soft Feel", "Crisp Feel", "Heavy Feel"};
+            for (int i = 0; i < 3; i++) {
+                final String fid = fIds[i];
+                boolean sel = fid.equals(prefs.getKeyFeel());
+                TextView fp = new TextView(ctx);
+                fp.setText(fLbls[i]);
+                fp.setTextSize(10.5f); fp.setTypeface(Typeface.DEFAULT_BOLD); fp.setGravity(Gravity.CENTER);
+                fp.setTextColor(sel ? Color.WHITE : t.muted);
+                fp.setBackground(roundBg(sel ? t.accent : t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 14)));
+                fp.setPadding(dp(ctx, 4), dp(ctx, 6), dp(ctx, 4), dp(ctx, 6));
+                fp.setOnClickListener(v -> {
+                    prefs.setKeyFeel(fid);
+                    Haptics.trigger(v, ctx, prefs, "key");
+                    onChanged.run();
+                    refresh();
+                });
+                LayoutParams lp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+                if (i < 2) lp.setMarginEnd(dp(ctx, 4));
+                feelWrap.addView(fp, lp);
+            }
+            LayoutParams fwLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            fwLp.topMargin = dp(ctx, 6);
+            body.addView(feelWrap, fwLp);
         }
     }
 
@@ -1117,10 +1151,10 @@ public class KeyboardDrawers {
             backBtn.setTextColor(t.text);
             backBtn.setBackground(roundBg(t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 8)));
             titleTv.setTextColor(t.text);
-            boolean hasKey = !prefs.getGiphyApiKey().isEmpty();
-            keyBtn.setText(hasKey ? "✓ GIPHY" : "⚙ Add Key");
-            keyBtn.setTextColor(hasKey ? t.accentInk : t.text);
-            keyBtn.setBackground(roundBg(hasKey ? t.accentSoft : t.drawerCard, hasKey ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 9)));
+            keyBtn.setText("Powered by GIPHY");
+            keyBtn.setTextColor(t.accentInk);
+            keyBtn.setBackground(roundBg(t.accentSoft, t.accent, dp(ctx, 1), dpf(ctx, 9)));
+            keyBtn.setClickable(false);
             statusTv.setTextColor(t.muted);
         }
 
@@ -1166,15 +1200,14 @@ public class KeyboardDrawers {
 
         private void runSearch(String query) {
             final int gen = ++loadGen;
-            String apiKey = prefs.getGiphyApiKey();
-            if (apiKey.isEmpty()) {
-                currentItems = orderLocalForQuery(query);
-                statusTv.setText("Built-in animated GIFs · Tap ⚙ Add Key for live GIPHY search");
+            if ("Stickers".equalsIgnoreCase(query)) {
+                currentItems = new ArrayList<>(GifEngine.LOCAL_PACK);
+                statusTv.setText("12 built-in animated typewriter stickers (offline)");
                 renderGrid();
                 return;
             }
             statusTv.setText("Searching GIPHY for \"" + query + "\"…");
-            GifEngine.searchGiphy(apiKey, query, (items, status) -> uiHandler.post(() -> {
+            GifEngine.searchGiphy(GifEngine.DEFAULT_API_KEY, query, (items, status) -> uiHandler.post(() -> {
                 if (gen != loadGen) return;
                 currentItems = items;
                 statusTv.setText(status);

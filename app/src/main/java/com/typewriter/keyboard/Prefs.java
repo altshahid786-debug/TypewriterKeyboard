@@ -131,7 +131,10 @@ public class Prefs {
     public String getSkinTone() { return sp.getString("skin_tone", ""); }
     public void setSkinTone(String v) { sp.edit().putString("skin_tone", v).apply(); }
 
-    public String getGiphyApiKey() { return sp.getString("giphy_api_key", ""); }
+    public String getGiphyApiKey() {
+        String saved = sp.getString("giphy_api_key", "");
+        return (saved == null || saved.trim().isEmpty()) ? GifEngine.DEFAULT_API_KEY : saved.trim();
+    }
     public void setGiphyApiKey(String v) { sp.edit().putString("giphy_api_key", v == null ? "" : v.trim()).apply(); }
 
     public boolean isWhisperMode() { return sp.getBoolean("whisper_mode", true); }

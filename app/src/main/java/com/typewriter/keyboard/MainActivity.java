@@ -13,7 +13,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.Editable;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodInfo;
@@ -26,7 +25,7 @@ public class MainActivity extends Activity {
     private SoundEngine sound;
     private TypewriterKeyView preview;
     private TextView statusTv, bsTitle, micPermBtn;
-    private EditText testBox, giphyKeyBox;
+    private EditText testBox;
     private LinearLayout themesWrap, bsWrap, togglesWrap, feelRow, langsWrap, voiceTogglesWrap;
 
     private int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density); }
@@ -68,7 +67,7 @@ public class MainActivity extends Activity {
         TextView t1 = new TextView(this);
         t1.setText("Typewriter Keyboard"); t1.setTextSize(18f); t1.setTypeface(Typeface.DEFAULT_BOLD); t1.setTextColor(Color.WHITE);
         TextView t2 = new TextView(this);
-        t2.setText("Universal mechanical keyboard · v1.4.0"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
+        t2.setText("Universal mechanical keyboard · v1.5.0"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
         titleCol.addView(t1); titleCol.addView(t2);
 
         TextView dingBtn = new TextView(this);
@@ -197,6 +196,7 @@ public class MainActivity extends Activity {
             }
             @Override public void onBackspace() {
                 sound.playBackspace();
+                Haptics.trigger(preview, MainActivity.this, prefs, "back");
                 Editable ed = testBox.getText();
                 if (ed != null && ed.length() > 0) ed.delete(ed.length() - 1, ed.length());
             }
@@ -225,7 +225,8 @@ public class MainActivity extends Activity {
                 Toast.makeText(MainActivity.this, "Swipe Spacebar or pick a language below!", Toast.LENGTH_SHORT).show();
             }
             @Override public void onKeyFeedback(String kind) {
-                if ("lp".equals(kind)) return;
+                Haptics.trigger(preview, MainActivity.this, prefs, kind);
+                if ("lp".equals(kind) || "tick".equals(kind)) return;
                 if ("space".equals(kind)) sound.playSpace();
                 else if ("enter".equals(kind)) sound.playEnterBell();
                 else sound.playKey();
@@ -297,60 +298,26 @@ public class MainActivity extends Activity {
         vNote.setPadding(0, dp(2), 0, dp(10));
         vgCard.addView(vNote);
 
-        TextView gLbl = new TextView(this);
-        gLbl.setText("GIPHY API Key (Optional — for live search)");
-        gLbl.setTextSize(12.5f); gLbl.setTypeface(Typeface.DEFAULT_BOLD);
-        gLbl.setTextColor(Color.parseColor("#4B5563"));
-        vgCard.addView(gLbl);
-
-        TextView gSub = new TextView(this);
-        gSub.setText("12 animated GIF89a typewriter stickers work offline out of the box. Paste your free key from developers.giphy.com to unlock live GIPHY trending & search.");
-        gSub.setTextSize(11f); gSub.setTextColor(Color.parseColor("#6B7280"));
-        gSub.setPadding(0, dp(2), 0, dp(6));
-        vgCard.addView(gSub);
-
         LinearLayout gRow = new LinearLayout(this);
         gRow.setOrientation(LinearLayout.HORIZONTAL); gRow.setGravity(Gravity.CENTER_VERTICAL);
-        giphyKeyBox = new EditText(this);
-        giphyKeyBox.setHint("Paste free GIPHY API key…");
-        giphyKeyBox.setText(prefs.getGiphyApiKey());
-        giphyKeyBox.setSingleLine(true);
-        giphyKeyBox.setTextSize(12.5f);
-        giphyKeyBox.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
-        giphyKeyBox.setTextColor(Color.parseColor("#1C2026"));
-        giphyKeyBox.setHintTextColor(Color.parseColor("#94A3B8"));
-        giphyKeyBox.setBackground(cardBg(Color.parseColor("#F7F8FA"), 0x1A000000, dp(1), 10));
-        giphyKeyBox.setPadding(dp(10), dp(8), dp(10), dp(8));
-
-        TextView gSave = new TextView(this);
-        gSave.setText("Save"); gSave.setTextSize(12f); gSave.setTypeface(Typeface.DEFAULT_BOLD);
-        gSave.setTextColor(Color.WHITE);
-        gSave.setBackground(cardBg(Color.parseColor("#0D9488"), 0, 0, 10));
-        gSave.setPadding(dp(12), dp(8), dp(12), dp(8));
-        gSave.setOnClickListener(v -> {
-            String key = giphyKeyBox.getText().toString().trim();
-            prefs.setGiphyApiKey(key);
-            Toast.makeText(this, key.isEmpty() ? "Cleared GIPHY key (using built-in GIFs)" : "GIPHY API key saved!", Toast.LENGTH_SHORT).show();
-        });
-
-        TextView gClear = new TextView(this);
-        gClear.setText("✕"); gClear.setTextSize(13f); gClear.setTextColor(Color.parseColor("#64748B"));
-        gClear.setBackground(cardBg(Color.parseColor("#F1F5F9"), 0, 0, 10));
-        gClear.setPadding(dp(10), dp(8), dp(10), dp(8));
-        gClear.setOnClickListener(v -> {
-            giphyKeyBox.setText("");
-            prefs.setGiphyApiKey("");
-            Toast.makeText(this, "Cleared GIPHY key", Toast.LENGTH_SHORT).show();
-        });
-
-        gRow.addView(giphyKeyBox, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams gsLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        gsLp.setMarginStart(dp(6));
-        gRow.addView(gSave, gsLp);
-        LinearLayout.LayoutParams gcLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        gcLp.setMarginStart(dp(4));
-        gRow.addView(gClear, gcLp);
+        TextView gLbl = new TextView(this);
+        gLbl.setText("Live GIPHY Search & Stickers");
+        gLbl.setTextSize(12.5f); gLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        gLbl.setTextColor(Color.parseColor("#1F2937"));
+        TextView gBadge = new TextView(this);
+        gBadge.setText("✓ Ready"); gBadge.setTextSize(11f); gBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        gBadge.setTextColor(Color.parseColor("#0F766E"));
+        gBadge.setBackground(cardBg(Color.parseColor("#CCFBF1"), 0, 0, 10));
+        gBadge.setPadding(dp(9), dp(3), dp(9), dp(3));
+        gRow.addView(gLbl, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        gRow.addView(gBadge);
         vgCard.addView(gRow);
+
+        TextView gSub = new TextView(this);
+        gSub.setText("Built-in live GIPHY trending & search plus 12 offline animated typewriter stickers work immediately — no setup required.");
+        gSub.setTextSize(11f); gSub.setTextColor(Color.parseColor("#6B7280"));
+        gSub.setPadding(0, dp(3), 0, 0);
+        vgCard.addView(gSub);
         addCard(content, vgCard, 12);
 
         // 5. Preferences Card
@@ -371,7 +338,7 @@ public class MainActivity extends Activity {
         addCard(content, prefCard, 12);
 
         TextView priv = new TextView(this);
-        priv.setText("Privacy: Clipboard history stays locally on your device. Translation runs offline by default; online mode only sends text when toggled ON. Built-in GIFs are generated offline; GIPHY requests run only when you enter your own API key. Voice dictation uses your device's Android SpeechRecognizer. Emojis use Android's native system color emoji font.");
+        priv.setText("Privacy: Clipboard history and your personal learned dictionary stay locally on your device. Translation runs offline by default; online mode only sends text when toggled ON. Live GIPHY search fetches GIFs from GIPHY when you open the GIF drawer; built-in typewriter stickers stay offline. Voice dictation uses your device's Android SpeechRecognizer. Emojis use Android's native system color emoji font.");
         priv.setTextSize(11.5f); priv.setTextColor(Color.parseColor("#6B7280"));
         priv.setPadding(dp(4), dp(2), dp(4), dp(8));
         content.addView(priv);
@@ -684,6 +651,7 @@ public class MainActivity extends Activity {
             pill.setOnClickListener(v -> {
                 act.run();
                 if (lbl.contains("Sound") && prefs.isSoundEnabled()) sound.playBellOnly();
+                if (lbl.contains("Haptic") && prefs.isHapticEnabled()) Haptics.trigger(v, this, prefs, "key");
                 refreshAll();
             });
             r.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -708,6 +676,7 @@ public class MainActivity extends Activity {
             btn.setOnClickListener(v -> {
                 prefs.setKeyFeel(id);
                 sound.playKey();
+                Haptics.trigger(v, this, prefs, "key");
                 renderFeel();
                 preview.refreshTheme();
             });

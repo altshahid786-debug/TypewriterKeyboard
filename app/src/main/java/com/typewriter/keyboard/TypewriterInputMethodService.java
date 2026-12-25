@@ -10,8 +10,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.VibrationEffect;
-import android.os.Vibrator;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
@@ -717,9 +715,12 @@ public class TypewriterInputMethodService extends InputMethodService {
     }
 
     private void playFeedback(String kind) {
+        if ("tick".equals(kind)) {
+            Haptics.trigger(keyView, this, prefs, "tick");
+            return;
+        }
         if ("lp".equals(kind)) {
-            // Subtle tactile bump when long-press alternate strip opens
-            vibrateMs(12L);
+            Haptics.trigger(keyView, this, prefs, "lp");
             return;
         }
         if ("space".equals(kind)) sound.playSpace();
@@ -727,22 +728,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         else if ("enter".equals(kind)) sound.playEnterBell();
         else sound.playKey();
 
-        long ms = "soft".equals(prefs.getKeyFeel()) ? 10L : ("heavy".equals(prefs.getKeyFeel()) ? 24L : 16L);
-        vibrateMs(ms);
-    }
-
-    private void vibrateMs(long ms) {
-        if (!prefs.isHapticEnabled()) return;
-        try {
-            Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-            if (v != null && v.hasVibrator()) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
-                } else {
-                    v.vibrate(ms);
-                }
-            }
-        } catch (Exception ignored) {}
+        Haptics.trigger(keyView, this, prefs, kind);
     }
 
     @Override public void onDestroy() {

@@ -12,10 +12,12 @@ import java.util.*;
 
 /**
  * Dual-mode GIF engine:
- * 1) Built-in animated reaction GIF89a stickers (generated offline in pure Java — works immediately with zero API key!).
- * 2) Live GIPHY API Trending & Search (when user adds a free GIPHY API key in Settings or GIF drawer).
+ * 1) Live GIPHY API Trending & Search (built-in API key — works out of the box with zero setup!).
+ * 2) 12 built-in animated reaction GIF89a typewriter stickers (offline fallback & Stickers tab).
  */
 public class GifEngine {
+
+    public static final String DEFAULT_API_KEY = "2TQWQlMT2uFimhn7nNFg5kpvRWVGVOmH";
 
     public static class GifEntry {
         public final String id, title, webUrl, thumbUrl, gifUrl;
@@ -47,22 +49,24 @@ public class GifEngine {
         new GifEntry("tw_fire", "FIRE!", "https://giphy.com/search/fire-lit", "", "", Color.parseColor("#DC2626"), true)
     );
 
-    public static final String[] QUICK_TAGS = {"Trending", "Love", "LOL", "Party", "Thanks", "Wow", "Cat", "India"};
+    public static final String[] QUICK_TAGS = {"Trending", "Love", "LOL", "Party", "Thanks", "Wow", "Cat", "India", "Stickers"};
 
     public static void searchGiphy(String apiKey, String query, ListCallback cb) {
-        if (apiKey == null || apiKey.trim().isEmpty()) {
-            cb.onResult(LOCAL_PACK, "Built-in GIFs · Add free GIPHY key for live search");
+        String key = (apiKey == null || apiKey.trim().isEmpty()) ? DEFAULT_API_KEY : apiKey.trim();
+        String qRaw = query == null ? "" : query.trim();
+        if ("Stickers".equalsIgnoreCase(qRaw)) {
+            cb.onResult(LOCAL_PACK, "Built-in animated typewriter stickers (offline)");
             return;
         }
         new Thread(() -> {
             HttpURLConnection conn = null;
             try {
-                String q = query == null ? "" : query.trim();
+                String q = qRaw;
                 String endpoint;
                 if (q.isEmpty() || "Trending".equalsIgnoreCase(q)) {
-                    endpoint = "https://api.giphy.com/v1/gifs/trending?api_key=" + URLEncoder.encode(apiKey.trim(), "UTF-8") + "&limit=18&rating=pg-13";
+                    endpoint = "https://api.giphy.com/v1/gifs/trending?api_key=" + URLEncoder.encode(key, "UTF-8") + "&limit=18&rating=pg-13";
                 } else {
-                    endpoint = "https://api.giphy.com/v1/gifs/search?api_key=" + URLEncoder.encode(apiKey.trim(), "UTF-8")
+                    endpoint = "https://api.giphy.com/v1/gifs/search?api_key=" + URLEncoder.encode(key, "UTF-8")
                         + "&q=" + URLEncoder.encode(q, "UTF-8") + "&limit=18&rating=pg-13";
                 }
                 conn = (HttpURLConnection) new URL(endpoint).openConnection();

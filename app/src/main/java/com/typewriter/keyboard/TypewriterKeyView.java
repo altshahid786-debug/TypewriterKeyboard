@@ -154,6 +154,7 @@ public class TypewriterKeyView extends View {
         spaceLabelPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
         setClickable(true);
         setFocusable(true);
+        setHapticFeedbackEnabled(true);
         setLayerType(LAYER_TYPE_SOFTWARE, null);
     }
 
@@ -810,6 +811,7 @@ public class TypewriterKeyView extends View {
                         sel = Math.max(0, Math.min(lpOptions.length - 1, sel));
                         if (sel != lpSelectedIdx) {
                             lpSelectedIdx = sel;
+                            if (listener != null) listener.onKeyFeedback("tick");
                             invalidate();
                         }
                     }
@@ -826,6 +828,7 @@ public class TypewriterKeyView extends View {
                         pressedIds.remove(prev.id);
                         activePointers.put(p, now);
                         pressedIds.add(now.id);
+                        if (listener != null) listener.onKeyFeedback("tick");
                         if (p == lpPendingPid) {
                             clearLongPress();
                             if (now.isRound && !now.isEmoji && getLongPressOptions(now.id) != null) {
