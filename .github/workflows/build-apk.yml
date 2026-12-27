@@ -2,7 +2,7 @@ name: Build Android APK (LiteRT-LM AI)
 
 on:
   push:
-    branches: [ ai-litertlm ]
+    branches: [ main, ai-litertlm ]
   workflow_dispatch:
 
 jobs:

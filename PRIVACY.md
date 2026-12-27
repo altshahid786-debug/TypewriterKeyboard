@@ -18,6 +18,7 @@ Typewriter Keyboard does **not** run any developer-operated backend servers, ana
 | Explicit-word filter (855 terms) | On-device | No | Nothing |
 | Clipboard history (max 40 items), snippets & recent emojis (max 24) | On-device (`SharedPreferences`) | No | Nothing* |
 | Offline translation glossary | On-device | No | Nothing |
+| **Local AI Writing Assistant (`LiteRT-LM 0.20.0`, BYO `.litertlm`)** | On-device | No | Nothing |
 | Calculator, NumPad, Symbols, Unicode Fonts, Kaomoji & 12 built-in GIF stickers | On-device | No | Nothing |
 | **Voice Dictation (`SpeechRecognizer`)** | Device speech engine (may use cloud) | Usually yes** | Audio + up to 100 biasing words (Android 13+) sent to your device's configured speech provider |
 | **Flow Voice polishing (`HinglishFlowEngine`)** | On-device | No | Nothing (runs locally on transcripts) |
@@ -51,7 +52,9 @@ No contacts, location, camera, SMS, call log, or external storage permissions ar
   - Quick snippets (`snippets_json`).
   - Recent emojis (`recent_emojis`, capped at **24 items**).
   - Optional user-provided custom GIPHY key (`giphy_api_key`, empty by default).
-- **App Cache (`getCacheDir()`):**
+- **Local App Files & Cache (`getFilesDir()` / `getCacheDir()`):**
+  - Imported `.litertlm` AI model file (`files/models/<name>.litertlm`, copied via Android's document picker only when you choose one; never bundled in the APK and never uploaded).
+  - LiteRT-LM runtime cache (`cache/litertlm_<hash>`) for faster subsequent loads.
   - Synthesized WAV sound effects (`cache/tw_sfx_v2`).
   - Downloaded GIF files (`cache/gifs`), exposed on demand to target apps via `GifFileProvider` (`exported="false"`, `grantUriPermissions="true"`).
 
@@ -82,7 +85,7 @@ No contacts, location, camera, SMS, call log, or external storage permissions ar
 
 ## Sensitive Fields & Incognito Mode
 
-- **Password / PIN fields** (detected via `EditorInfo.inputType` password variations): automatically pause **suggestions, autocorrect, personal-word learning, double-space period, and live translation**.
+- **Password / PIN fields** (detected via `EditorInfo.inputType` password variations): automatically pause **suggestions, autocorrect, personal-word learning, double-space period, live translation, and the Local AI Writing Assistant**.
 - **Incognito Mode** (toggle in Tools Hub or Settings): pauses **clipboard auto-capture** and **personal-word learning**.
 
 ---
@@ -99,6 +102,7 @@ To be transparent about how the current codebase behaves:
 
 ## How to Control or Delete Your Data
 
+- **Delete imported AI model & cache:** Companion app → **AI tab → Remove** (deletes `files/models/` and its `cache/litertlm_*` folder).
 - **Delete learned words:** Companion app → **Settings → Reset Learned Dictionary** (or inside the IME Settings drawer).
 - **Delete clipboard history:** Open the **Clipboard drawer** on the keyboard and delete individual items or clear history.
 - **Stop voice audio access:** Revoke **Microphone** permission for Typewriter Keyboard in Android App Info.
