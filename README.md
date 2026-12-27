@@ -174,5 +174,8 @@ Network access is used only by three optional features:
 - Bundled offline frequency dictionaries sourced from [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords) (MIT / OpenSubtitles), [first20hours/google-10000-english](https://github.com/first20hours/google-10000-english), and [JackShannon/1000-most-common-words](https://github.com/JackShannon/1000-most-common-words).
 - Developed by **Md Shahid**.
 
+## Roadmap
+Planned features, experimental ideas, and upcoming milestones (`v2.3` stability through `v3.0`) are tracked in **[ROADMAP.md](ROADMAP.md)**. *(Items listed there are proposed future work, not currently available functionality.)*
+
 ## License
 Licensed under the **[MIT License](LICENSE)** — Copyright (c) 2026 Md Shahid.
