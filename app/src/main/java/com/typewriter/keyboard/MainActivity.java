@@ -10,31 +10,71 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.*;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
 
+/**
+ * Clean tabbed companion app for Typewriter Keyboard.
+ * Organizes Setup/Preview, Themes, Languages, and Settings into 4 focused tabs
+ * with crisp capsule switches, balanced whitespace, and zero clutter.
+ */
 public class MainActivity extends Activity {
     private static final int REQ_MIC = 101;
+
+    private static final int BG_PAGE = 0xFFF4F6F9;
+    private static final int BG_HEADER = 0xFF14181E;
+    private static final int BG_CARD = 0xFFFFFFFF;
+    private static final int BG_SUBTLE = 0xFFF1F5F9;
+    private static final int BORDER_CARD = 0xFFE5E9F0;
+    private static final int DIVIDER = 0xFFEEF2F6;
+    private static final int INK_DARK = 0xFF14181E;
+    private static final int INK_BODY = 0xFF334155;
+    private static final int INK_MUTED = 0xFF64748B;
+    private static final int INK_SOFT = 0xFF94A3B8;
+    private static final int ACCENT = 0xFF0D9488;
+    private static final int ACCENT_DARK = 0xFF0F766E;
+    private static final int ACCENT_SOFT = 0xFFCCFBF1;
+    private static final int ACCENT_TINT = 0xFFF0FDFA;
+
     private Prefs prefs;
     private SoundEngine sound;
     private TypewriterKeyView preview;
-    private TextView statusTv, bsTitle, micPermBtn;
-    private EditText testBox;
-    private LinearLayout themesWrap, bsWrap, togglesWrap, feelRow, langsWrap, voiceTogglesWrap;
-    private LinearLayout proTogglesWrap, heightRow, packRow, volRow, spaceRow, oneHandRow, shapeRow, spacingRow;
-    private View introOverlay;
     private FrameLayout hostFrame;
+    private View introOverlay;
+    private ScrollView scroll;
+
+    private int activeTab = 0; // 0=Home, 1=Themes, 2=Languages, 3=Settings
+    private final LinearLayout[] tabPages = new LinearLayout[4];
+    private final TextView[] tabBtns = new TextView[4];
+
+    private TextView statusTv, bsTitle, micPermBtn;
+    private TextView homeThemeVal, homeLangVal, homeMicVal, themeHeroName, themeHeroTag;
+    private View themeHeroDot, themeHeroBs;
+    private EditText testBox;
+
+    private LinearLayout themesWrap, bsWrap, langsWrap;
+    private LinearLayout styleShapeRow, styleSpacingRow, styleHeightRow, styleTogglesWrap;
+    private LinearLayout voiceModeRow, voiceStyleRow, voiceTogglesWrap;
+    private LinearLayout soundPackRow, soundVolRow, feelRow, soundTogglesWrap;
+    private LinearLayout spaceRow, oneHandRow, typingTogglesWrap;
 
     private int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density); }
     private float dpf(float v) { return v * getResources().getDisplayMetrics().density; }
 
-    private GradientDrawable cardBg(int fill, int stroke, int strokePx, float radiusDp) {
+    private GradientDrawable roundBg(int fill, int stroke, int strokePx, float radiusDp) {
         return KeyboardDrawers.roundBg(fill, stroke, strokePx, dpf(radiusDp));
     }
 
@@ -45,83 +85,276 @@ public class MainActivity extends Activity {
         PredictionEngine.init(this, prefs);
         sound = new SoundEngine(this, prefs);
 
+        // Blend status bar cleanly with dark header on API 24–34
+        try {
+            getWindow().setStatusBarColor(BG_HEADER);
+            if (Build.VERSION.SDK_INT >= 26) {
+                getWindow().setNavigationBarColor(BG_PAGE);
+                int flags = getWindow().getDecorView().getSystemUiVisibility();
+                getWindow().getDecorView().setSystemUiVisibility(flags | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            }
+        } catch (Exception ignored) {}
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#F1F3F6"));
+        root.setBackgroundColor(BG_PAGE);
 
-        // Header
+        // 1. Minimal dark header matching intro aesthetic
+        root.addView(buildHeader());
+
+        // 2. Clean 4-tab bar
+        root.addView(buildTabBar());
+
+        // 3. Scrollable content area holding the 4 crisp tab pages
+        scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        FrameLayout pageHost = new FrameLayout(this);
+        pageHost.setPadding(dp(16), dp(14), dp(16), dp(24));
+
+        tabPages[0] = buildHomePage();
+        tabPages[1] = buildThemesPage();
+        tabPages[2] = buildLanguagesPage();
+        tabPages[3] = buildSettingsPage();
+
+        for (int i = 0; i < 4; i++) {
+            pageHost.addView(tabPages[i], new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        }
+        scroll.addView(pageHost);
+        root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        hostFrame = new FrameLayout(this);
+        hostFrame.addView(root, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        boolean isMicLaunch = getIntent() != null && getIntent().getBooleanExtra("request_mic", false);
+        if (savedInstanceState != null) {
+            activeTab = savedInstanceState.getInt("active_tab", 0);
+        } else if (!isMicLaunch) {
+            showIntro();
+        }
+
+        setContentView(hostFrame);
+        selectTab(activeTab, false);
+        refreshAll();
+        handleMicIntent(getIntent());
+    }
+
+    @Override protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt("active_tab", activeTab);
+    }
+
+    private View buildHeader() {
         LinearLayout header = new LinearLayout(this);
-        header.setOrientation(HORIZONTAL_SAFE);
+        header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setBackgroundColor(Color.parseColor("#1C2026"));
-        header.setPadding(dp(18), dp(16), dp(18), dp(16));
+        header.setBackgroundColor(BG_HEADER);
+        header.setPadding(dp(18), dp(16), dp(16), dp(14));
 
         TextView logo = new TextView(this);
-        logo.setText("T"); logo.setTextSize(20f); logo.setGravity(Gravity.CENTER);
+        logo.setText("T");
+        logo.setTextSize(19f);
+        logo.setGravity(Gravity.CENTER);
         logo.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
-        logo.setTextColor(Color.parseColor("#1A1E24"));
+        logo.setTextColor(INK_DARK);
         GradientDrawable lbg = new GradientDrawable();
-        lbg.setShape(GradientDrawable.OVAL); lbg.setColor(Color.parseColor("#FBFBFD"));
-        lbg.setStroke(dp(2.5f), Color.parseColor("#AEB6C2"));
+        lbg.setShape(GradientDrawable.OVAL);
+        lbg.setColor(0xFFFAF8F3);
+        lbg.setStroke(dp(2.2f), 0xFFB8C2CE);
         logo.setBackground(lbg);
 
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        titleCol.setPadding(dp(12), 0, 0, 0);
+        titleCol.setPadding(dp(12), 0, dp(8), 0);
+
         TextView t1 = new TextView(this);
-        t1.setText("Typewriter Keyboard"); t1.setTextSize(18f); t1.setTypeface(Typeface.DEFAULT_BOLD); t1.setTextColor(Color.WHITE);
+        t1.setText("Typewriter Keyboard");
+        t1.setTextSize(18f);
+        t1.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+        t1.setTextColor(0xFFF8FAFC);
+
         TextView t2 = new TextView(this);
-        t2.setText("Developed by Md Shahid · v2.2.4"); t2.setTextSize(11.5f); t2.setTextColor(Color.parseColor("#9BA4B2"));
-        titleCol.addView(t1); titleCol.addView(t2);
+        t2.setText("Developed by Md Shahid");
+        t2.setTextSize(11.5f);
+        t2.setTextColor(0xFF94A3B8);
+        t2.setPadding(0, dp(1), 0, 0);
 
-        TextView dingBtn = new TextView(this);
-        dingBtn.setText("🔔 Ding"); dingBtn.setTextSize(12f); dingBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        dingBtn.setTextColor(Color.WHITE);
-        dingBtn.setBackground(cardBg(Color.parseColor("#0D9488"), 0, 0, 14));
-        dingBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
-        dingBtn.setOnClickListener(v -> sound.playBellOnly());
+        titleCol.addView(t1);
+        titleCol.addView(t2);
 
-        header.addView(logo, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        TextView bellBtn = new TextView(this);
+        bellBtn.setText("🔔");
+        bellBtn.setTextSize(14f);
+        bellBtn.setGravity(Gravity.CENTER);
+        bellBtn.setBackground(roundBg(0x26FFFFFF, 0x33FFFFFF, dp(1), 18));
+        bellBtn.setOnClickListener(v -> sound.playBellOnly());
+
+        header.addView(logo, new LinearLayout.LayoutParams(dp(40), dp(40)));
         header.addView(titleCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        header.addView(dingBtn);
-        root.addView(header);
+        header.addView(bellBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        return header;
+    }
 
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(14), dp(14), dp(14), dp(22));
+    private View buildTabBar() {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setBackgroundColor(BG_CARD);
+        wrap.setElevation(dpf(1f));
 
-        // 1. Setup card
-        LinearLayout setup = new LinearLayout(this);
-        setup.setOrientation(LinearLayout.VERTICAL);
-        setup.setBackground(cardBg(Color.WHITE, 0x18000000, 1, 16));
-        setup.setPadding(dp(14), dp(14), dp(14), dp(14));
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setPadding(dp(10), dp(8), dp(10), dp(8));
 
+        String[] names = {"Home", "Themes", "Languages", "Settings"};
+        for (int i = 0; i < 4; i++) {
+            final int idx = i;
+            TextView tv = new TextView(this);
+            tv.setText(names[i]);
+            tv.setTextSize(12.5f);
+            tv.setGravity(Gravity.CENTER);
+            tv.setSingleLine(true);
+            tv.setPadding(dp(4), dp(8), dp(4), dp(8));
+            tv.setOnClickListener(v -> selectTab(idx, true));
+            tabBtns[i] = tv;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < 3) lp.setMarginEnd(dp(4));
+            bar.addView(tv, lp);
+        }
+        wrap.addView(bar);
+
+        View line = new View(this);
+        line.setBackgroundColor(BORDER_CARD);
+        wrap.addView(line, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(0.8f)));
+        return wrap;
+    }
+
+    private void selectTab(int idx, boolean scrollTop) {
+        activeTab = idx;
+        for (int i = 0; i < 4; i++) {
+            boolean act = (i == idx);
+            tabPages[i].setVisibility(act ? View.VISIBLE : View.GONE);
+            tabBtns[i].setTypeface(act ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            tabBtns[i].setTextColor(act ? ACCENT_DARK : INK_MUTED);
+            tabBtns[i].setBackground(act ? roundBg(ACCENT_TINT, 0xFF99F6E4, dp(1), 10) : roundBg(Color.TRANSPARENT, 0, 0, 10));
+        }
+        if (scrollTop && scroll != null) {
+            scroll.post(() -> scroll.scrollTo(0, 0));
+        }
+    }
+
+    private LinearLayout makePage() {
+        LinearLayout p = new LinearLayout(this);
+        p.setOrientation(LinearLayout.VERTICAL);
+        return p;
+    }
+
+    private LinearLayout makeCard(float padH, float padV) {
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        c.setBackground(roundBg(BG_CARD, BORDER_CARD, dp(1), 18));
+        c.setPadding(dp(padH), dp(padV), dp(padH), dp(padV));
+        return c;
+    }
+
+    private void addCard(LinearLayout parent, View child, float botDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(botDp);
+        parent.addView(child, lp);
+    }
+
+    private TextView sectionLabel(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text.toUpperCase());
+        tv.setTextSize(11f);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextColor(INK_MUTED);
+        tv.setLetterSpacing(0.08f);
+        tv.setPadding(dp(4), dp(4), dp(4), dp(8));
+        return tv;
+    }
+
+    private View hairline() {
+        View v = new View(this);
+        v.setBackgroundColor(DIVIDER);
+        return v;
+    }
+
+    private View buildFooter() {
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        footer.setGravity(Gravity.CENTER_HORIZONTAL);
+        footer.setPadding(dp(8), dp(14), dp(8), dp(10));
+
+        View rule = new View(this);
+        rule.setBackgroundColor(0xFFCBD5E1);
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(dp(36), dp(1.5f));
+        rLp.bottomMargin = dp(10);
+        footer.addView(rule, rLp);
+
+        TextView ft = new TextView(this);
+        ft.setText("Typewriter Keyboard");
+        ft.setTextSize(13f);
+        ft.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+        ft.setTextColor(INK_DARK);
+        ft.setGravity(Gravity.CENTER);
+
+        TextView fs = new TextView(this);
+        fs.setText("Developed by Md Shahid · v2.2.5");
+        fs.setTextSize(11f);
+        fs.setTextColor(INK_SOFT);
+        fs.setGravity(Gravity.CENTER);
+        fs.setPadding(0, dp(2), 0, 0);
+
+        footer.addView(ft);
+        footer.addView(fs);
+        return footer;
+    }
+
+    // ─────────────────────────── TAB 0: HOME ───────────────────────────
+    private LinearLayout buildHomePage() {
+        LinearLayout page = makePage();
+
+        // Setup card
+        LinearLayout setup = makeCard(16, 14);
         LinearLayout sHead = new LinearLayout(this);
-        sHead.setOrientation(LinearLayout.HORIZONTAL); sHead.setGravity(Gravity.CENTER_VERTICAL);
+        sHead.setOrientation(LinearLayout.HORIZONTAL);
+        sHead.setGravity(Gravity.CENTER_VERTICAL);
         TextView sTitle = new TextView(this);
-        sTitle.setText("Quick Setup"); sTitle.setTextSize(15f); sTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        sTitle.setTextColor(Color.parseColor("#1C2026"));
+        sTitle.setText("Setup");
+        sTitle.setTextSize(15f);
+        sTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        sTitle.setTextColor(INK_DARK);
         statusTv = new TextView(this);
-        statusTv.setTextSize(11.5f); statusTv.setTypeface(Typeface.DEFAULT_BOLD);
-        statusTv.setPadding(dp(9), dp(3), dp(9), dp(3));
+        statusTv.setTextSize(11f);
+        statusTv.setTypeface(Typeface.DEFAULT_BOLD);
+        statusTv.setPadding(dp(9), dp(3.5f), dp(9), dp(3.5f));
         sHead.addView(sTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         sHead.addView(statusTv);
         setup.addView(sHead);
 
         LinearLayout bRow = new LinearLayout(this);
-        bRow.setOrientation(LinearLayout.HORIZONTAL); bRow.setPadding(0, dp(10), 0, 0);
+        bRow.setOrientation(LinearLayout.HORIZONTAL);
+        bRow.setPadding(0, dp(12), 0, 0);
+
         TextView b1 = new TextView(this);
-        b1.setText("1. Enable Keyboard"); b1.setTextSize(13f); b1.setTypeface(Typeface.DEFAULT_BOLD);
-        b1.setGravity(Gravity.CENTER); b1.setTextColor(Color.WHITE);
-        b1.setBackground(cardBg(Color.parseColor("#0D9488"), 0, 0, 12));
+        b1.setText("1. Enable");
+        b1.setTextSize(13.5f);
+        b1.setTypeface(Typeface.DEFAULT_BOLD);
+        b1.setGravity(Gravity.CENTER);
+        b1.setTextColor(Color.WHITE);
+        b1.setBackground(roundBg(ACCENT, 0, 0, 12));
         b1.setPadding(dp(10), dp(11), dp(10), dp(11));
         b1.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)));
 
         TextView b2 = new TextView(this);
-        b2.setText("2. Switch Keyboard"); b2.setTextSize(13f); b2.setTypeface(Typeface.DEFAULT_BOLD);
-        b2.setGravity(Gravity.CENTER); b2.setTextColor(Color.parseColor("#1C2026"));
-        b2.setBackground(cardBg(Color.parseColor("#E9EDF2"), 0x22000000, dp(1), 12));
+        b2.setText("2. Switch");
+        b2.setTextSize(13.5f);
+        b2.setTypeface(Typeface.DEFAULT_BOLD);
+        b2.setGravity(Gravity.CENTER);
+        b2.setTextColor(INK_DARK);
+        b2.setBackground(roundBg(BG_SUBTLE, BORDER_CARD, dp(1), 12));
         b2.setPadding(dp(10), dp(11), dp(10), dp(11));
         b2.setOnClickListener(v -> {
             InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -129,65 +362,79 @@ public class MainActivity extends Activity {
         });
 
         LinearLayout.LayoutParams b1Lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        b1Lp.setMarginEnd(dp(6));
+        b1Lp.setMarginEnd(dp(5));
         LinearLayout.LayoutParams b2Lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        b2Lp.setMarginStart(dp(6));
-        bRow.addView(b1, b1Lp); bRow.addView(b2, b2Lp);
+        b2Lp.setMarginStart(dp(5));
+        bRow.addView(b1, b1Lp);
+        bRow.addView(b2, b2Lp);
         setup.addView(bRow);
-        addCard(content, setup, 12);
+        addCard(page, setup, 14);
 
-        // 2. Test box
-        LinearLayout testCard = new LinearLayout(this);
-        testCard.setOrientation(LinearLayout.VERTICAL);
-        testCard.setBackground(cardBg(Color.WHITE, 0x18000000, 1, 16));
-        testCard.setPadding(dp(14), dp(12), dp(14), dp(12));
-
+        // Try It Live card
+        LinearLayout testCard = makeCard(16, 12);
         LinearLayout th = new LinearLayout(this);
-        th.setOrientation(LinearLayout.HORIZONTAL); th.setGravity(Gravity.CENTER_VERTICAL);
+        th.setOrientation(LinearLayout.HORIZONTAL);
+        th.setGravity(Gravity.CENTER_VERTICAL);
         TextView ttl = new TextView(this);
-        ttl.setText("Try It Live"); ttl.setTextSize(14f); ttl.setTypeface(Typeface.DEFAULT_BOLD);
-        ttl.setTextColor(Color.parseColor("#1C2026"));
+        ttl.setText("Test Area");
+        ttl.setTextSize(14f);
+        ttl.setTypeface(Typeface.DEFAULT_BOLD);
+        ttl.setTextColor(INK_DARK);
+
         TextView cp = new TextView(this);
-        cp.setText("Copy"); cp.setTextSize(12f); cp.setTypeface(Typeface.DEFAULT_BOLD);
-        cp.setTextColor(Color.parseColor("#0F766E")); cp.setPadding(dp(10), dp(4), dp(10), dp(4));
+        cp.setText("Copy");
+        cp.setTextSize(12f);
+        cp.setTypeface(Typeface.DEFAULT_BOLD);
+        cp.setTextColor(ACCENT_DARK);
+        cp.setPadding(dp(10), dp(4), dp(10), dp(4));
         cp.setOnClickListener(v -> {
             String s = testBox.getText().toString();
             if (!s.trim().isEmpty()) {
                 ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                 if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Typewriter", s));
                 prefs.addClip(s, false);
-                Toast.makeText(this, "Copied & saved to Clipboard", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Copied to Clipboard", Toast.LENGTH_SHORT).show();
             }
         });
         TextView cl = new TextView(this);
-        cl.setText("Clear"); cl.setTextSize(12f); cl.setTextColor(Color.parseColor("#5A6370"));
-        cl.setPadding(dp(8), dp(4), dp(4), dp(4));
+        cl.setText("Clear");
+        cl.setTextSize(12f);
+        cl.setTextColor(INK_MUTED);
+        cl.setPadding(dp(8), dp(4), dp(2), dp(4));
         cl.setOnClickListener(v -> testBox.setText(""));
         th.addView(ttl, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        th.addView(cp); th.addView(cl);
+        th.addView(cp);
+        th.addView(cl);
         testCard.addView(th);
 
         testBox = new EditText(this);
-        testBox.setHint("Tap here for Typewriter Keyboard, or press preview keys below…");
-        testBox.setMinLines(2); testBox.setTextSize(15f);
-        testBox.setTextColor(Color.parseColor("#1C2026"));
-        testBox.setHintTextColor(Color.parseColor("#8C95A3"));
-        testBox.setBackground(cardBg(Color.parseColor("#F7F8FA"), 0x1A000000, dp(1), 10));
-        testBox.setPadding(dp(10), dp(8), dp(10), dp(8));
-        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        testBox.setHint("Type here to test…");
+        testBox.setMinLines(2);
+        testBox.setTextSize(15f);
+        testBox.setTextColor(INK_DARK);
+        testBox.setHintTextColor(INK_SOFT);
+        testBox.setBackground(roundBg(BG_PAGE, 0, 0, 12));
+        testBox.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         tbLp.topMargin = dp(8);
         testCard.addView(testBox, tbLp);
-        addCard(content, testCard, 12);
+        addCard(page, testCard, 14);
 
-        // 3. Interactive Mini Keyboard Preview
+        // Live Keyboard Preview
         LinearLayout pCard = new LinearLayout(this);
         pCard.setOrientation(LinearLayout.VERTICAL);
-        pCard.setBackground(cardBg(Color.parseColor("#1C2026"), 0, 0, 18));
-        pCard.setPadding(dp(6), dp(8), dp(6), dp(6));
+        pCard.setBackground(roundBg(BG_HEADER, 0, 0, 18));
+        pCard.setPadding(dp(5), dp(8), dp(5), dp(5));
+
         TextView pLbl = new TextView(this);
-        pLbl.setText("Live Keyboard Preview (tap keys to hear clack!)");
-        pLbl.setTextSize(11.5f); pLbl.setTextColor(Color.parseColor("#C7CED8"));
-        pLbl.setGravity(Gravity.CENTER); pLbl.setPadding(0, 0, 0, dp(6));
+        pLbl.setText("LIVE PREVIEW");
+        pLbl.setTextSize(10f);
+        pLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        pLbl.setLetterSpacing(0.12f);
+        pLbl.setTextColor(0xFF94A3B8);
+        pLbl.setGravity(Gravity.CENTER);
+        pLbl.setPadding(0, 0, 0, dp(6));
         pCard.addView(pLbl);
 
         preview = new TypewriterKeyView(this, prefs);
@@ -234,20 +481,23 @@ public class MainActivity extends Activity {
             @Override public void onLanguageCycle(int delta) {
                 prefs.cycleLang(delta);
                 preview.reloadLanguage();
+                refreshHomeSummary();
                 renderLanguages();
             }
             @Override public void onLanguagePickerTap() {
-                Toast.makeText(MainActivity.this, "Swipe Spacebar or pick a language below!", Toast.LENGTH_SHORT).show();
+                selectTab(2, true);
             }
             @Override public void onCursorMove(int deltaChars) {
                 int pos = testBox.getSelectionStart();
                 int len = testBox.getText() != null ? testBox.getText().length() : 0;
                 if (pos < 0) pos = len;
-                int next = Math.max(0, Math.min(len, pos + deltaChars));
-                testBox.setSelection(next);
+                testBox.setSelection(Math.max(0, Math.min(len, pos + deltaChars)));
             }
-            @Override public void onGlidePath(float[] pathX, float[] pathY, int count, java.util.Map<Character, float[]> keyCoords, float keyUnit, String fallbackSeq) {
-                java.util.List<String> cands = PredictionEngine.predictGlidePath(prefs.getActiveLang(), pathX, pathY, count, keyCoords, keyUnit);
+            @Override public void onGlidePath(float[] pathX, float[] pathY, int count,
+                                              java.util.Map<Character, float[]> keyCoords,
+                                              float keyUnit, String fallbackSeq) {
+                java.util.List<String> cands = PredictionEngine.predictGlidePath(
+                    prefs.getActiveLang(), pathX, pathY, count, keyCoords, keyUnit);
                 if (cands == null || cands.isEmpty()) {
                     cands = PredictionEngine.predictGlide(prefs.getActiveLang(), fallbackSeq);
                 }
@@ -269,215 +519,266 @@ public class MainActivity extends Activity {
             }
         };
         pCard.addView(preview);
-        addCard(content, pCard, 12);
+        addCard(page, pCard, 14);
 
-        // 3b. Universal Languages Card (18 keyboard layouts + Spacebar swipe picker!)
-        LinearLayout lCard = new LinearLayout(this);
-        lCard.setOrientation(LinearLayout.VERTICAL);
-        lCard.setBackground(cardBg(Color.WHITE, 0x18000000, 1, 16));
-        lCard.setPadding(dp(14), dp(14), dp(14), dp(14));
-        TextView lTitle = new TextView(this);
-        lTitle.setText("Universal Languages (18 Layouts)"); lTitle.setTextSize(14.5f); lTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        lTitle.setTextColor(Color.parseColor("#1C2026"));
-        TextView lSub = new TextView(this);
-        lSub.setText("Tap a language to preview it, or tap ✓/+ to toggle it on your Spacebar swipe switcher. 36 languages + Auto-Detect are available in the Translate bar.");
-        lSub.setTextSize(11.5f); lSub.setTextColor(Color.parseColor("#6B7280")); lSub.setPadding(0, dp(3), 0, dp(8));
+        // Quick Overview Row (taps straight to the relevant tab!)
+        LinearLayout overview = new LinearLayout(this);
+        overview.setOrientation(LinearLayout.HORIZONTAL);
+        homeThemeVal = addQuickTile(overview, "Theme", "Ivory", () -> selectTab(1, true), true);
+        homeLangVal = addQuickTile(overview, "Language", "EN", () -> selectTab(2, true), true);
+        homeMicVal = addQuickTile(overview, "Voice Mic", "Tap", this::requestMicPermission, false);
+        addCard(page, overview, 6);
+
+        page.addView(buildFooter());
+        return page;
+    }
+
+    private TextView addQuickTile(LinearLayout row, String label, String initial, Runnable onClick, boolean gapAfter) {
+        LinearLayout card = makeCard(12, 11);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        card.setOnClickListener(v -> onClick.run());
+
+        TextView k = new TextView(this);
+        k.setText(label);
+        k.setTextSize(10.5f);
+        k.setTextColor(INK_MUTED);
+        k.setGravity(Gravity.CENTER);
+
+        TextView v = new TextView(this);
+        v.setText(initial);
+        v.setTextSize(12.5f);
+        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setTextColor(INK_DARK);
+        v.setSingleLine(true);
+        v.setEllipsize(TextUtils.TruncateAt.END);
+        v.setGravity(Gravity.CENTER);
+        v.setPadding(0, dp(2), 0, 0);
+
+        card.addView(k);
+        card.addView(v);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        if (gapAfter) lp.setMarginEnd(dp(8));
+        row.addView(card, lp);
+        return v;
+    }
+
+    // ─────────────────────────── TAB 1: THEMES ───────────────────────────
+    private LinearLayout buildThemesPage() {
+        LinearLayout page = makePage();
+
+        // Active theme summary banner
+        LinearLayout hero = makeCard(14, 12);
+        LinearLayout hRow = new LinearLayout(this);
+        hRow.setOrientation(LinearLayout.HORIZONTAL);
+        hRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout sw = new LinearLayout(this);
+        sw.setOrientation(LinearLayout.HORIZONTAL);
+        sw.setGravity(Gravity.CENTER);
+        sw.setBackground(roundBg(0xFF1E293B, 0, 0, 10));
+        sw.setPadding(dp(8), dp(8), dp(8), dp(8));
+        themeHeroDot = new View(this);
+        themeHeroBs = new View(this);
+        sw.addView(themeHeroDot, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        LinearLayout.LayoutParams bsLp = new LinearLayout.LayoutParams(dp(14), dp(10));
+        bsLp.setMarginStart(dp(4));
+        sw.addView(themeHeroBs, bsLp);
+
+        LinearLayout hText = new LinearLayout(this);
+        hText.setOrientation(LinearLayout.VERTICAL);
+        hText.setPadding(dp(12), 0, dp(8), 0);
+        themeHeroName = new TextView(this);
+        themeHeroName.setTextSize(14.5f);
+        themeHeroName.setTypeface(Typeface.DEFAULT_BOLD);
+        themeHeroName.setTextColor(INK_DARK);
+        themeHeroTag = new TextView(this);
+        themeHeroTag.setTextSize(11.5f);
+        themeHeroTag.setTextColor(INK_MUTED);
+        hText.addView(themeHeroName);
+        hText.addView(themeHeroTag);
+
+        TextView previewLink = new TextView(this);
+        previewLink.setText("Preview ›");
+        previewLink.setTextSize(12f);
+        previewLink.setTypeface(Typeface.DEFAULT_BOLD);
+        previewLink.setTextColor(ACCENT_DARK);
+        previewLink.setOnClickListener(v -> selectTab(0, true));
+
+        hRow.addView(sw);
+        hRow.addView(hText, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        hRow.addView(previewLink);
+        hero.addView(hRow);
+        addCard(page, hero, 14);
+
+        // Keycap & Appearance card
+        page.addView(sectionLabel("Keycap Style"));
+        LinearLayout styleCard = makeCard(16, 12);
+        styleShapeRow = addChoiceSection(styleCard, "Keycap Shape", false);
+        styleSpacingRow = addChoiceSection(styleCard, "Spacing", true);
+        styleHeightRow = addChoiceSection(styleCard, "Height", true);
+        styleTogglesWrap = new LinearLayout(this);
+        styleTogglesWrap.setOrientation(LinearLayout.VERTICAL);
+        styleTogglesWrap.setPadding(0, dp(6), 0, 0);
+        styleCard.addView(styleTogglesWrap);
+        addCard(page, styleCard, 16);
+
+        // Backspace accent color dots
+        bsTitle = sectionLabel("Backspace Color");
+        page.addView(bsTitle);
+        LinearLayout bsCard = makeCard(14, 14);
+        bsWrap = new LinearLayout(this);
+        bsWrap.setOrientation(LinearLayout.VERTICAL);
+        bsCard.addView(bsWrap);
+        addCard(page, bsCard, 16);
+
+        // 26 themes gallery
+        page.addView(sectionLabel("Color Themes (" + TypewriterTheme.ALL.size() + ")"));
+        themesWrap = new LinearLayout(this);
+        themesWrap.setOrientation(LinearLayout.VERTICAL);
+        addCard(page, themesWrap, 8);
+
+        page.addView(buildFooter());
+        return page;
+    }
+
+    // ─────────────────────────── TAB 2: LANGUAGES ───────────────────────────
+    private LinearLayout buildLanguagesPage() {
+        LinearLayout page = makePage();
+
+        page.addView(sectionLabel("Keyboard Layouts (18)"));
+        TextView hint = new TextView(this);
+        hint.setText("Tap a card to activate. Toggle ✓ to add or remove it from Spacebar swipe.");
+        hint.setTextSize(12f);
+        hint.setTextColor(INK_MUTED);
+        hint.setPadding(dp(4), 0, dp(4), dp(12));
+        page.addView(hint);
+
         langsWrap = new LinearLayout(this);
         langsWrap.setOrientation(LinearLayout.VERTICAL);
-        lCard.addView(lTitle); lCard.addView(lSub); lCard.addView(langsWrap);
-        addCard(content, lCard, 12);
+        addCard(page, langsWrap, 12);
 
-        // 4. Themes Card
-        LinearLayout tCard = new LinearLayout(this);
-        tCard.setOrientation(LinearLayout.VERTICAL);
-        tCard.setBackground(cardBg(Color.WHITE, 0x18000000, 1, 16));
-        tCard.setPadding(dp(14), dp(14), dp(14), dp(14));
-        TextView th1 = new TextView(this);
-        th1.setText("Keyboard Color Themes (" + TypewriterTheme.ALL.size() + ")"); th1.setTextSize(14.5f); th1.setTypeface(Typeface.DEFAULT_BOLD);
-        th1.setTextColor(Color.parseColor("#1C2026"));
-        themesWrap = new LinearLayout(this);
-        themesWrap.setOrientation(LinearLayout.VERTICAL); themesWrap.setPadding(0, dp(10), 0, dp(6));
-        bsTitle = new TextView(this);
-        bsTitle.setText("Backspace Key Color"); bsTitle.setTextSize(12.5f); bsTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        bsTitle.setTextColor(Color.parseColor("#4B5563")); bsTitle.setPadding(0, dp(6), 0, dp(8));
-        bsWrap = new LinearLayout(this); bsWrap.setOrientation(LinearLayout.VERTICAL);
-        tCard.addView(th1); tCard.addView(themesWrap); tCard.addView(bsTitle); tCard.addView(bsWrap);
-        addCard(content, tCard, 12);
+        LinearLayout trCard = makeCard(16, 12);
+        TextView trT = new TextView(this);
+        trT.setText("Live Translation");
+        trT.setTextSize(13.5f);
+        trT.setTypeface(Typeface.DEFAULT_BOLD);
+        trT.setTextColor(INK_DARK);
+        TextView trS = new TextView(this);
+        trS.setText("36 world languages + Auto-Detect right inside the keyboard's Translate bar.");
+        trS.setTextSize(12f);
+        trS.setTextColor(INK_MUTED);
+        trS.setPadding(0, dp(2), 0, 0);
+        trCard.addView(trT);
+        trCard.addView(trS);
+        addCard(page, trCard, 8);
 
-        // 4b. Voice Dictation & GIPHY Settings Card
-        LinearLayout vgCard = new LinearLayout(this);
-        vgCard.setOrientation(LinearLayout.VERTICAL);
-        vgCard.setBackground(cardBg(Color.WHITE, 0x18000000, 1, 16));
-        vgCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+        page.addView(buildFooter());
+        return page;
+    }
 
+    // ─────────────────────────── TAB 3: SETTINGS ───────────────────────────
+    private LinearLayout buildSettingsPage() {
+        LinearLayout page = makePage();
+
+        // Voice & GIFs
+        page.addView(sectionLabel("Voice & Media"));
+        LinearLayout vgCard = makeCard(16, 12);
         LinearLayout vgHead = new LinearLayout(this);
-        vgHead.setOrientation(LinearLayout.HORIZONTAL); vgHead.setGravity(Gravity.CENTER_VERTICAL);
+        vgHead.setOrientation(LinearLayout.HORIZONTAL);
+        vgHead.setGravity(Gravity.CENTER_VERTICAL);
         TextView vgTitle = new TextView(this);
-        vgTitle.setText("Voice Dictation & GIPHY"); vgTitle.setTextSize(14.5f); vgTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        vgTitle.setTextColor(Color.parseColor("#1C2026"));
+        vgTitle.setText("Flow Voice Dictation");
+        vgTitle.setTextSize(14f);
+        vgTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        vgTitle.setTextColor(INK_DARK);
         micPermBtn = new TextView(this);
-        micPermBtn.setTextSize(11.5f); micPermBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        micPermBtn.setPadding(dp(10), dp(4), dp(10), dp(4));
+        micPermBtn.setTextSize(11f);
+        micPermBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        micPermBtn.setPadding(dp(10), dp(4.5f), dp(10), dp(4.5f));
         micPermBtn.setOnClickListener(v -> requestMicPermission());
         vgHead.addView(vgTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         vgHead.addView(micPermBtn);
         vgCard.addView(vgHead);
 
+        voiceModeRow = addChoiceSection(vgCard, "Language Mode", true);
+        voiceStyleRow = addChoiceSection(vgCard, "Output Style", true);
         voiceTogglesWrap = new LinearLayout(this);
         voiceTogglesWrap.setOrientation(LinearLayout.VERTICAL);
-        voiceTogglesWrap.setPadding(0, dp(6), 0, dp(4));
+        voiceTogglesWrap.setPadding(0, dp(6), 0, dp(2));
         vgCard.addView(voiceTogglesWrap);
 
-        TextView vNote = new TextView(this);
-        vNote.setText("Flow Voice runs 100% offline with zero API keys — converting Devanagari to Roman Hinglish, cleaning fillers & backtracks, normalizing ₹/times, and adding smart punctuation. Raw speech acoustics use Android's SpeechRecognizer (Google app) with Android 13+ biasing hints.");
-        vNote.setTextSize(11f); vNote.setTextColor(Color.parseColor("#6B7280"));
-        vNote.setPadding(0, dp(2), 0, dp(10));
-        vgCard.addView(vNote);
-
+        vgCard.addView(hairline(), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
         LinearLayout gRow = new LinearLayout(this);
-        gRow.setOrientation(LinearLayout.HORIZONTAL); gRow.setGravity(Gravity.CENTER_VERTICAL);
+        gRow.setOrientation(LinearLayout.HORIZONTAL);
+        gRow.setGravity(Gravity.CENTER_VERTICAL);
+        gRow.setPadding(0, dp(11), 0, dp(2));
         TextView gLbl = new TextView(this);
-        gLbl.setText("Live GIPHY Search & Stickers");
-        gLbl.setTextSize(12.5f); gLbl.setTypeface(Typeface.DEFAULT_BOLD);
-        gLbl.setTextColor(Color.parseColor("#1F2937"));
+        gLbl.setText("GIPHY Search & Stickers");
+        gLbl.setTextSize(13.5f);
+        gLbl.setTextColor(INK_BODY);
         TextView gBadge = new TextView(this);
-        gBadge.setText("✓ Ready"); gBadge.setTextSize(11f); gBadge.setTypeface(Typeface.DEFAULT_BOLD);
-        gBadge.setTextColor(Color.parseColor("#0F766E"));
-        gBadge.setBackground(cardBg(Color.parseColor("#CCFBF1"), 0, 0, 10));
+        gBadge.setText("✓ Ready");
+        gBadge.setTextSize(11f);
+        gBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        gBadge.setTextColor(ACCENT_DARK);
+        gBadge.setBackground(roundBg(ACCENT_SOFT, 0, 0, 10));
         gBadge.setPadding(dp(9), dp(3), dp(9), dp(3));
         gRow.addView(gLbl, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         gRow.addView(gBadge);
         vgCard.addView(gRow);
+        addCard(page, vgCard, 16);
 
-        TextView gSub = new TextView(this);
-        gSub.setText("Built-in live GIPHY trending & search plus 12 offline animated typewriter stickers work immediately — no setup required.");
-        gSub.setTextSize(11f); gSub.setTextColor(Color.parseColor("#6B7280"));
-        gSub.setPadding(0, dp(3), 0, 0);
-        vgCard.addView(gSub);
-        addCard(content, vgCard, 12);
+        // Sound & Feel
+        page.addView(sectionLabel("Sound & Haptics"));
+        LinearLayout sCard = makeCard(16, 12);
+        soundPackRow = addChoiceSection(sCard, "Switch Sound", false);
+        soundVolRow = addChoiceSection(sCard, "Volume", true);
+        feelRow = addChoiceSection(sCard, "Key Feel", true);
+        soundTogglesWrap = new LinearLayout(this);
+        soundTogglesWrap.setOrientation(LinearLayout.VERTICAL);
+        soundTogglesWrap.setPadding(0, dp(6), 0, 0);
+        sCard.addView(soundTogglesWrap);
+        addCard(page, sCard, 16);
 
-        // 5. Preferences Card
-        LinearLayout prefCard = new LinearLayout(this);
-        prefCard.setOrientation(LinearLayout.VERTICAL);
-        prefCard.setBackground(cardBg(Color.WHITE, 0x18000000, 1, 16));
-        prefCard.setPadding(dp(14), dp(14), dp(14), dp(14));
-        TextView pfTitle = new TextView(this);
-        pfTitle.setText("Sound, Feel & Features"); pfTitle.setTextSize(14.5f); pfTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        pfTitle.setTextColor(Color.parseColor("#1C2026"));
-        togglesWrap = new LinearLayout(this);
-        togglesWrap.setOrientation(LinearLayout.VERTICAL); togglesWrap.setPadding(0, dp(8), 0, dp(8));
-        TextView flTitle = new TextView(this);
-        flTitle.setText("Key Feel Depth"); flTitle.setTextSize(12.5f); flTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        flTitle.setTextColor(Color.parseColor("#4B5563")); flTitle.setPadding(0, dp(4), 0, dp(6));
-        feelRow = new LinearLayout(this); feelRow.setOrientation(LinearLayout.HORIZONTAL);
-        prefCard.addView(pfTitle); prefCard.addView(togglesWrap); prefCard.addView(flTitle); prefCard.addView(feelRow);
-        addCard(content, prefCard, 12);
+        // Typing & Layout
+        page.addView(sectionLabel("Typing & Layout"));
+        LinearLayout tCard = makeCard(16, 12);
+        spaceRow = addChoiceSection(tCard, "Spacebar Swipe", false);
+        oneHandRow = addChoiceSection(tCard, "One-Handed Mode", true);
+        typingTogglesWrap = new LinearLayout(this);
+        typingTogglesWrap.setOrientation(LinearLayout.VERTICAL);
+        typingTogglesWrap.setPadding(0, dp(6), 0, 0);
+        tCard.addView(typingTogglesWrap);
+        addCard(page, tCard, 14);
 
-        // 5b. Layout, Landscape & Pro Tools Card (v2.1.0)
-        LinearLayout proCard = new LinearLayout(this);
-        proCard.setOrientation(LinearLayout.VERTICAL);
-        proCard.setBackground(cardBg(Color.WHITE, 0x18000000, 1, 16));
-        proCard.setPadding(dp(14), dp(14), dp(14), dp(14));
-        TextView prTitle = new TextView(this);
-        prTitle.setText("Layout, Spacing & Pro Tools"); prTitle.setTextSize(14.5f); prTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        prTitle.setTextColor(Color.parseColor("#1C2026"));
-        proCard.addView(prTitle);
-
-        shapeRow = addChoiceSection(proCard, "Keycap Shape");
-        spacingRow = addChoiceSection(proCard, "Key Spacing & Margin");
-        heightRow = addChoiceSection(proCard, "Keyboard Height");
-        packRow = addChoiceSection(proCard, "Mechanical Switch Sound Pack");
-        volRow = addChoiceSection(proCard, "Sound Volume");
-        spaceRow = addChoiceSection(proCard, "Spacebar Horizontal Swipe");
-        oneHandRow = addChoiceSection(proCard, "One-Handed Mode");
-
-        proTogglesWrap = new LinearLayout(this);
-        proTogglesWrap.setOrientation(LinearLayout.VERTICAL);
-        proTogglesWrap.setPadding(0, dp(8), 0, dp(6));
-        proCard.addView(proTogglesWrap);
-
+        // Reset dictionary button
         TextView resetWordsBtn = new TextView(this);
-        resetWordsBtn.setText("Reset Personal Learned Dictionary");
-        resetWordsBtn.setTextSize(12.5f); resetWordsBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        resetWordsBtn.setText("Reset Learned Dictionary");
+        resetWordsBtn.setTextSize(13f);
+        resetWordsBtn.setTypeface(Typeface.DEFAULT_BOLD);
         resetWordsBtn.setGravity(Gravity.CENTER);
-        resetWordsBtn.setTextColor(Color.parseColor("#475569"));
-        resetWordsBtn.setBackground(cardBg(Color.parseColor("#F1F5F9"), 0x22000000, dp(1), 11));
-        resetWordsBtn.setPadding(dp(12), dp(9), dp(12), dp(9));
+        resetWordsBtn.setTextColor(0xFF475569);
+        resetWordsBtn.setBackground(roundBg(BG_CARD, BORDER_CARD, dp(1), 14));
+        resetWordsBtn.setPadding(dp(12), dp(12), dp(12), dp(12));
         resetWordsBtn.setOnClickListener(v -> {
             PredictionEngine.clearUserWords(prefs);
-            Toast.makeText(this, "Personal learned dictionary cleared", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Learned dictionary cleared", Toast.LENGTH_SHORT).show();
         });
-        LinearLayout.LayoutParams rwLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        rwLp.topMargin = dp(4);
-        proCard.addView(resetWordsBtn, rwLp);
-        addCard(content, proCard, 12);
+        addCard(page, resetWordsBtn, 14);
 
         TextView priv = new TextView(this);
-        priv.setText("Privacy: Clipboard history, snippets, and your personal learned dictionary stay locally on your device. Password fields and Incognito Mode pause learning, suggestions, and clipboard capture. Translation runs offline by default; online mode only sends text when toggled ON. Live GIPHY search fetches GIFs from GIPHY when you open the GIF drawer; built-in typewriter stickers stay offline. Voice dictation uses your device's Android SpeechRecognizer. Emojis use Android's native system color emoji font.");
-        priv.setTextSize(11.5f); priv.setTextColor(Color.parseColor("#6B7280"));
-        priv.setPadding(dp(4), dp(2), dp(4), dp(8));
-        content.addView(priv);
+        priv.setText("Clipboard history, snippets, and learned words stay on your device. Password fields and Incognito Mode pause learning and capture.");
+        priv.setTextSize(11.5f);
+        priv.setTextColor(INK_MUTED);
+        priv.setGravity(Gravity.CENTER);
+        priv.setPadding(dp(10), 0, dp(10), dp(4));
+        page.addView(priv);
 
-        // Developer credit footer inside the app
-        LinearLayout footer = new LinearLayout(this);
-        footer.setOrientation(LinearLayout.VERTICAL);
-        footer.setGravity(Gravity.CENTER_HORIZONTAL);
-        footer.setPadding(dp(8), dp(10), dp(8), dp(14));
-        View footRule = new View(this);
-        footRule.setBackgroundColor(Color.parseColor("#CBD5E1"));
-        LinearLayout.LayoutParams frLp = new LinearLayout.LayoutParams(dp(44), dp(1.5f));
-        frLp.bottomMargin = dp(8);
-        footer.addView(footRule, frLp);
-        TextView footTitle = new TextView(this);
-        footTitle.setText("Typewriter Keyboard");
-        footTitle.setTextSize(13.5f);
-        footTitle.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
-        footTitle.setTextColor(Color.parseColor("#1C2026"));
-        footTitle.setGravity(Gravity.CENTER);
-        TextView footSub = new TextView(this);
-        footSub.setText("Developed by Md Shahid");
-        footSub.setTextSize(11.5f);
-        footSub.setTextColor(Color.parseColor("#6B7280"));
-        footSub.setGravity(Gravity.CENTER);
-        footSub.setPadding(0, dp(2), 0, 0);
-        TextView footVer = new TextView(this);
-        footVer.setText("v2.2.4");
-        footVer.setTextSize(10.5f);
-        footVer.setTextColor(Color.parseColor("#94A3B8"));
-        footVer.setGravity(Gravity.CENTER);
-        footVer.setPadding(0, dp(1), 0, dp(8));
-
-        TextView replayBtn = new TextView(this);
-        replayBtn.setText("↺ Replay Intro");
-        replayBtn.setTextSize(11.5f);
-        replayBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        replayBtn.setTextColor(Color.parseColor("#0F766E"));
-        replayBtn.setBackground(cardBg(Color.parseColor("#F0FDFA"), Color.parseColor("#99F6E4"), dp(1), 14));
-        replayBtn.setPadding(dp(14), dp(6), dp(14), dp(6));
-        replayBtn.setOnClickListener(v -> showIntro());
-
-        footer.addView(footTitle);
-        footer.addView(footSub);
-        footer.addView(footVer);
-        footer.addView(replayBtn);
-        content.addView(footer);
-
-        scroll.addView(content);
-        root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        hostFrame = new FrameLayout(this);
-        hostFrame.addView(root, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-        boolean isMicLaunch = getIntent() != null && getIntent().getBooleanExtra("request_mic", false);
-        if (savedInstanceState == null && !isMicLaunch) {
-            showIntro();
-        }
-
-        setContentView(hostFrame);
-        refreshAll();
-        handleMicIntent(getIntent());
+        page.addView(buildFooter());
+        return page;
     }
 
+    // ─────────────────────────── INTRO CONTROL ───────────────────────────
     private void showIntro() {
         if (hostFrame == null) return;
         dismissIntroNow();
@@ -495,6 +796,7 @@ public class MainActivity extends Activity {
         try { hostFrame.removeView(old); } catch (Exception ignored) {}
     }
 
+    // ─────────────────────────── INTENTS / LIFECYCLE ───────────────────────────
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
@@ -510,7 +812,7 @@ public class MainActivity extends Activity {
 
     private void requestMicPermission() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            Toast.makeText(this, "Mic permission already granted!", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Mic permission already granted", Toast.LENGTH_SHORT).show();
             updateMicStatus();
             return;
         }
@@ -521,17 +823,9 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         if (requestCode == REQ_MIC) {
             boolean ok = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-            Toast.makeText(this, ok ? "Mic enabled! Return to keyboard & tap Mic." : "Mic permission denied.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, ok ? "Mic enabled" : "Mic permission denied", Toast.LENGTH_SHORT).show();
             updateMicStatus();
         }
-    }
-
-    private static final int HORIZONTAL_SAFE = LinearLayout.HORIZONTAL;
-
-    private void addCard(LinearLayout parent, View child, float botDp) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = dp(botDp);
-        parent.addView(child, lp);
     }
 
     @Override protected void onResume() {
@@ -541,6 +835,13 @@ public class MainActivity extends Activity {
         refreshAll();
     }
 
+    @Override protected void onDestroy() {
+        dismissIntroNow();
+        sound.release();
+        super.onDestroy();
+    }
+
+    // ─────────────────────────── REFRESHERS ───────────────────────────
     private void updateStatus() {
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         boolean enabled = false;
@@ -549,30 +850,293 @@ public class MainActivity extends Activity {
                 if (getPackageName().equals(info.getPackageName())) { enabled = true; break; }
             }
         }
-        statusTv.setText(enabled ? "✓ Enabled" : "Not enabled");
+        statusTv.setText(enabled ? "● Enabled" : "● Not Enabled");
         statusTv.setTextColor(Color.parseColor(enabled ? "#0F766E" : "#B45309"));
-        statusTv.setBackground(cardBg(Color.parseColor(enabled ? "#CCFBF1" : "#FEF3C7"), 0, 0, 10));
+        statusTv.setBackground(roundBg(Color.parseColor(enabled ? "#CCFBF1" : "#FEF3C7"), 0, 0, 12));
     }
 
     private void updateMicStatus() {
-        if (micPermBtn == null) return;
         boolean ok = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
-        micPermBtn.setText(ok ? "✓ Mic OK" : "Grant Mic");
-        micPermBtn.setTextColor(Color.parseColor(ok ? "#0F766E" : "#FFFFFF"));
-        micPermBtn.setBackground(cardBg(Color.parseColor(ok ? "#CCFBF1" : "#0D9488"), 0, 0, 10));
+        if (micPermBtn != null) {
+            micPermBtn.setText(ok ? "✓ Ready" : "Grant Mic");
+            micPermBtn.setTextColor(ok ? ACCENT_DARK : Color.WHITE);
+            micPermBtn.setBackground(roundBg(ok ? ACCENT_SOFT : ACCENT, 0, 0, 12));
+        }
+        if (homeMicVal != null) {
+            homeMicVal.setText(ok ? "Ready" : "Grant");
+            homeMicVal.setTextColor(ok ? ACCENT_DARK : INK_DARK);
+        }
+    }
+
+    private void refreshHomeSummary() {
+        if (homeThemeVal != null) homeThemeVal.setText(prefs.getTheme().name);
+        if (homeLangVal != null) {
+            KeyboardLayouts.Layout l = KeyboardLayouts.byCode(prefs.getActiveLang());
+            homeLangVal.setText(l.shortCode + " · " + l.name);
+        }
+        if (themeHeroName != null) {
+            TypewriterTheme t = prefs.getTheme();
+            themeHeroName.setText(t.name);
+            themeHeroTag.setText(t.tag + " · " + prefs.getBsAccent().label + " backspace");
+            GradientDrawable cap = new GradientDrawable();
+            cap.setShape(GradientDrawable.OVAL);
+            cap.setColor(t.capCenter);
+            cap.setStroke(dp(1.8f), t.rimMid);
+            themeHeroDot.setBackground(cap);
+            themeHeroBs.setBackground(roundBg(prefs.getBsAccent().id.equals("classic") ? t.bsMid : prefs.getBsAccent().mid, 0, 0, 4));
+        }
     }
 
     private void refreshAll() {
         sound.refreshPrefs();
-        preview.refreshTheme();
-        renderLanguages();
+        if (preview != null) preview.refreshTheme();
+        refreshHomeSummary();
+        renderStyleControls();
         renderThemes();
         renderBsColors();
-        renderVoiceToggles();
-        renderToggles();
-        renderFeel();
-        renderProSettings();
+        renderLanguages();
+        renderVoiceControls();
+        renderSoundControls();
+        renderTypingControls();
         updateMicStatus();
+    }
+
+    // ─────────────────────────── CLEAN CONTROLS ───────────────────────────
+    private View makeSwitch(boolean on) {
+        FrameLayout track = new FrameLayout(this);
+        track.setBackground(roundBg(on ? ACCENT : 0xFFE2E8F0, 0, 0, 12));
+        View thumb = new View(this);
+        thumb.setBackground(roundBg(Color.WHITE, 0x18000000, dp(0.6f), 10));
+        thumb.setElevation(dpf(1.5f));
+        FrameLayout.LayoutParams tLp = new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER_VERTICAL);
+        if (on) {
+            tLp.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
+            tLp.setMarginEnd(dp(3));
+        } else {
+            tLp.gravity = Gravity.CENTER_VERTICAL | Gravity.START;
+            tLp.setMarginStart(dp(3));
+        }
+        track.addView(thumb, tLp);
+        track.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(24)));
+        return track;
+    }
+
+    private void addSwitchList(LinearLayout container, String[] labels, boolean[] vals, Runnable[] acts, Runnable after) {
+        container.removeAllViews();
+        for (int i = 0; i < labels.length; i++) {
+            final String lbl = labels[i];
+            final Runnable act = acts[i];
+            LinearLayout r = new LinearLayout(this);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(0, dp(10.5f), 0, dp(10.5f));
+            TextView tv = new TextView(this);
+            tv.setText(lbl);
+            tv.setTextSize(13.5f);
+            tv.setTextColor(INK_BODY);
+            r.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            r.addView(makeSwitch(vals[i]));
+            r.setOnClickListener(v -> {
+                act.run();
+                if ("Clack & Bell Sound".equals(lbl) && prefs.isSoundEnabled()) sound.playBellOnly();
+                if ("Haptic Feedback".equals(lbl) && prefs.isHapticEnabled()) Haptics.trigger(v, this, prefs, "key");
+                if (after != null) after.run();
+                else refreshAll();
+            });
+            container.addView(r);
+            if (i < labels.length - 1) {
+                container.addView(hairline(), new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
+            }
+        }
+    }
+
+    private LinearLayout addChoiceSection(LinearLayout parent, String title, boolean topSpace) {
+        TextView lbl = new TextView(this);
+        lbl.setText(title);
+        lbl.setTextSize(12f);
+        lbl.setTypeface(Typeface.DEFAULT_BOLD);
+        lbl.setTextColor(INK_MUTED);
+        lbl.setPadding(0, dp(topSpace ? 12 : 2), 0, dp(6));
+        parent.addView(lbl);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setBackground(roundBg(BG_SUBTLE, 0, 0, 11));
+        row.setPadding(dp(3), dp(3), dp(3), dp(3));
+        parent.addView(row);
+        return row;
+    }
+
+    private void renderChoiceRow(LinearLayout row, String[] ids, String[] lbls, String current,
+                                 KeyboardDrawers.StringCallback onPick, float textSp) {
+        row.removeAllViews();
+        for (int i = 0; i < ids.length; i++) {
+            final String id = ids[i];
+            boolean active = id.equals(current);
+            TextView btn = new TextView(this);
+            btn.setText(lbls[i]);
+            btn.setTextSize(textSp);
+            btn.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            btn.setGravity(Gravity.CENTER);
+            btn.setSingleLine(true);
+            btn.setEllipsize(TextUtils.TruncateAt.END);
+            btn.setTextColor(active ? INK_DARK : INK_MUTED);
+            btn.setBackground(active ? roundBg(Color.WHITE, BORDER_CARD, dp(0.8f), 8) : roundBg(Color.TRANSPARENT, 0, 0, 8));
+            if (active) btn.setElevation(dpf(1f));
+            btn.setPadding(dp(4), dp(7), dp(4), dp(7));
+            btn.setOnClickListener(v -> onPick.accept(id));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            row.addView(btn, lp);
+        }
+    }
+
+    // ─────────────────────────── RENDERERS ───────────────────────────
+    private void renderStyleControls() {
+        renderChoiceRow(styleShapeRow,
+            new String[]{"squircle", "round"},
+            new String[]{"Squircle", "Classic Round"},
+            prefs.getKeyShape(),
+            id -> { prefs.setKeyShape(id); refreshAll(); }, 12f);
+
+        renderChoiceRow(styleSpacingRow,
+            new String[]{"wide", "normal"},
+            new String[]{"Wide", "Normal"},
+            prefs.getKeySpacing(),
+            id -> { prefs.setKeySpacing(id); refreshAll(); }, 12f);
+
+        renderChoiceRow(styleHeightRow,
+            new String[]{"compact", "normal", "tall"},
+            new String[]{"Compact", "Normal", "Tall"},
+            prefs.getKbHeight(),
+            id -> { prefs.setKbHeight(id); refreshAll(); }, 12f);
+
+        addSwitchList(styleTogglesWrap,
+            new String[]{
+                "Steel Levers & Springs",
+                "Always Uppercase Keycaps",
+                "Auto-Dark Theme Match"
+            },
+            new boolean[]{
+                prefs.isLeversEnabled(),
+                prefs.isAlwaysUppercase(),
+                prefs.isAutoDarkTheme()
+            },
+            new Runnable[]{
+                () -> prefs.setLeversEnabled(!prefs.isLeversEnabled()),
+                () -> prefs.setAlwaysUppercase(!prefs.isAlwaysUppercase()),
+                () -> prefs.setAutoDarkTheme(!prefs.isAutoDarkTheme())
+            },
+            this::refreshAll);
+    }
+
+    private void renderThemes() {
+        themesWrap.removeAllViews();
+        for (int i = 0; i < TypewriterTheme.ALL.size(); i += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < 2 && i + c < TypewriterTheme.ALL.size(); c++) {
+                TypewriterTheme t = TypewriterTheme.ALL.get(i + c);
+                boolean sel = t.id.equals(prefs.getThemeId());
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.HORIZONTAL);
+                card.setGravity(Gravity.CENTER_VERTICAL);
+                card.setBackground(roundBg(
+                    sel ? ACCENT_TINT : BG_CARD,
+                    sel ? ACCENT : BORDER_CARD,
+                    dp(sel ? 1.8f : 1), 14));
+                card.setPadding(dp(10), dp(10), dp(10), dp(10));
+                card.setOnClickListener(v -> {
+                    sound.playKey();
+                    prefs.setThemeId(t.id);
+                    if (t.isDark) prefs.setDarkThemeId(t.id);
+                    else prefs.setLightThemeId(t.id);
+                    prefs.setBsAccentId("classic");
+                    refreshAll();
+                });
+
+                LinearLayout sw = new LinearLayout(this);
+                sw.setOrientation(LinearLayout.HORIZONTAL);
+                sw.setGravity(Gravity.CENTER);
+                sw.setBackground(roundBg(t.deckBottom, 0x22000000, dp(0.8f), 8));
+                sw.setPadding(dp(5), dp(5), dp(5), dp(5));
+                TextView mk = new TextView(this);
+                mk.setText("A");
+                mk.setTextSize(10f);
+                mk.setGravity(Gravity.CENTER);
+                mk.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+                mk.setTextColor(t.keyInk);
+                GradientDrawable md = new GradientDrawable();
+                md.setShape(GradientDrawable.OVAL);
+                md.setColor(t.capCenter);
+                md.setStroke(dp(1.4f), t.rimMid);
+                mk.setBackground(md);
+                View mb = new View(this);
+                mb.setBackground(roundBg(t.bsMid, 0, 0, 4));
+                sw.addView(mk, new LinearLayout.LayoutParams(dp(18), dp(18)));
+                LinearLayout.LayoutParams mbLp = new LinearLayout.LayoutParams(dp(11), dp(9));
+                mbLp.setMarginStart(dp(3));
+                sw.addView(mb, mbLp);
+
+                LinearLayout tc = new LinearLayout(this);
+                tc.setOrientation(LinearLayout.VERTICAL);
+                TextView nm = new TextView(this);
+                nm.setText(t.name);
+                nm.setTextSize(12.2f);
+                nm.setTypeface(Typeface.DEFAULT_BOLD);
+                nm.setMaxLines(1);
+                nm.setEllipsize(TextUtils.TruncateAt.END);
+                nm.setTextColor(sel ? ACCENT_DARK : INK_DARK);
+                TextView tg = new TextView(this);
+                tg.setText(t.tag);
+                tg.setTextSize(10.5f);
+                tg.setMaxLines(1);
+                tg.setTextColor(INK_MUTED);
+                tc.addView(nm);
+                tc.addView(tg);
+
+                card.addView(sw);
+                LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                tcLp.setMarginStart(dp(9));
+                card.addView(tc, tcLp);
+
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                if (c == 0) cLp.setMarginEnd(dp(4)); else cLp.setMarginStart(dp(4));
+                row.addView(card, cLp);
+            }
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rLp.bottomMargin = dp(8);
+            themesWrap.addView(row, rLp);
+        }
+    }
+
+    private void renderBsColors() {
+        bsTitle.setText("BACKSPACE COLOR · " + prefs.getBsAccent().label.toUpperCase());
+        bsWrap.removeAllViews();
+        for (int rStart = 0; rStart < TypewriterTheme.BS_ACCENTS.size(); rStart += 6) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            for (int c = 0; c < 6 && rStart + c < TypewriterTheme.BS_ACCENTS.size(); c++) {
+                TypewriterTheme.BackspaceAccent a = TypewriterTheme.BS_ACCENTS.get(rStart + c);
+                boolean active = a.id.equals(prefs.getBsAccentId());
+                FrameLayout slot = new FrameLayout(this);
+                View dot = new View(this);
+                GradientDrawable d = new GradientDrawable();
+                d.setShape(GradientDrawable.OVAL);
+                d.setColor(a.mid);
+                d.setStroke(dp(active ? 2.6f : 1f), active ? INK_DARK : 0xFFCBD5E1);
+                dot.setBackground(d);
+                dot.setOnClickListener(v -> { sound.playKey(); prefs.setBsAccentId(a.id); refreshAll(); });
+                int sz = dp(active ? 34 : 29);
+                slot.addView(dot, new FrameLayout.LayoutParams(sz, sz, Gravity.CENTER));
+                row.addView(slot, new LinearLayout.LayoutParams(0, dp(38), 1f));
+            }
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (rStart + 6 < TypewriterTheme.BS_ACCENTS.size()) rLp.bottomMargin = dp(8);
+            bsWrap.addView(row, rLp);
+        }
     }
 
     private void renderLanguages() {
@@ -587,431 +1151,206 @@ public class MainActivity extends Activity {
                 boolean isAct = l.code.equals(active);
                 boolean isEn = enabled.contains(l.code);
                 LinearLayout card = new LinearLayout(this);
-                card.setOrientation(LinearLayout.HORIZONTAL); card.setGravity(Gravity.CENTER_VERTICAL);
-                card.setBackground(cardBg(
-                    Color.parseColor(isAct ? "#F0FDFA" : "#F8FAFC"),
-                    Color.parseColor(isAct ? "#0D9488" : "#E2E8F0"),
-                    dp(isAct ? 2 : 1), 11));
-                card.setPadding(dp(9), dp(8), dp(7), dp(8));
+                card.setOrientation(LinearLayout.HORIZONTAL);
+                card.setGravity(Gravity.CENTER_VERTICAL);
+                card.setBackground(roundBg(
+                    isAct ? ACCENT_TINT : BG_CARD,
+                    isAct ? ACCENT : BORDER_CARD,
+                    dp(isAct ? 1.8f : 1), 14));
+                card.setPadding(dp(11), dp(10), dp(9), dp(10));
                 card.setOnClickListener(v -> {
                     sound.playKey();
                     prefs.setActiveLang(l.code);
-                    preview.reloadLanguage();
+                    if (preview != null) preview.reloadLanguage();
+                    refreshHomeSummary();
                     renderLanguages();
                 });
 
                 LinearLayout info = new LinearLayout(this);
                 info.setOrientation(LinearLayout.VERTICAL);
                 TextView n1 = new TextView(this);
-                n1.setText(l.nativeName); n1.setTextSize(12.5f); n1.setTypeface(Typeface.DEFAULT_BOLD);
-                n1.setTextColor(Color.parseColor(isAct ? "#0F766E" : "#1C2026")); n1.setMaxLines(1);
+                n1.setText(l.nativeName);
+                n1.setTextSize(13f);
+                n1.setTypeface(Typeface.DEFAULT_BOLD);
+                n1.setTextColor(isAct ? ACCENT_DARK : INK_DARK);
+                n1.setMaxLines(1);
                 TextView n2 = new TextView(this);
-                n2.setText(l.name + (l.isRtl ? " · RTL" : "")); n2.setTextSize(10.5f);
-                n2.setTextColor(Color.parseColor("#6B7280")); n2.setMaxLines(1);
-                info.addView(n1); info.addView(n2);
+                n2.setText(l.name + (l.isRtl ? " · RTL" : ""));
+                n2.setTextSize(10.5f);
+                n2.setTextColor(INK_MUTED);
+                n2.setMaxLines(1);
+                info.addView(n1);
+                info.addView(n2);
 
                 TextView chip = new TextView(this);
-                chip.setText(isEn ? "✓" : "+"); chip.setTextSize(12.5f); chip.setTypeface(Typeface.DEFAULT_BOLD);
+                chip.setText(isEn ? "✓" : "+");
+                chip.setTextSize(12.5f);
+                chip.setTypeface(Typeface.DEFAULT_BOLD);
                 chip.setGravity(Gravity.CENTER);
-                chip.setTextColor(isEn ? Color.WHITE : Color.parseColor("#64748B"));
-                chip.setBackground(cardBg(Color.parseColor(isEn ? "#0D9488" : "#E2E8F0"), 0, 0, 12));
+                chip.setTextColor(isEn ? Color.WHITE : INK_MUTED);
+                chip.setBackground(roundBg(isEn ? ACCENT : BG_SUBTLE, 0, 0, 13));
                 chip.setOnClickListener(v -> {
                     prefs.toggleEnabledLang(l.code);
-                    preview.refreshTheme();
+                    if (preview != null) preview.refreshTheme();
                     renderLanguages();
                 });
 
                 card.addView(info, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-                card.addView(chip, new LinearLayout.LayoutParams(dp(24), dp(24)));
+                card.addView(chip, new LinearLayout.LayoutParams(dp(26), dp(26)));
 
                 LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
                 if (c == 0) cLp.setMarginEnd(dp(4)); else cLp.setMarginStart(dp(4));
                 row.addView(card, cLp);
             }
-            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rLp.bottomMargin = dp(6);
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rLp.bottomMargin = dp(8);
             langsWrap.addView(row, rLp);
         }
     }
 
-    private void renderThemes() {
-        themesWrap.removeAllViews();
-        for (int i = 0; i < TypewriterTheme.ALL.size(); i += 2) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            for (int c = 0; c < 2 && i + c < TypewriterTheme.ALL.size(); c++) {
-                TypewriterTheme t = TypewriterTheme.ALL.get(i + c);
-                boolean sel = t.id.equals(prefs.getThemeId());
-                LinearLayout card = new LinearLayout(this);
-                card.setOrientation(LinearLayout.HORIZONTAL); card.setGravity(Gravity.CENTER_VERTICAL);
-                card.setBackground(cardBg(Color.parseColor(sel ? "#F0FDFA" : "#F8FAFC"),
-                    Color.parseColor(sel ? "#0D9488" : "#E2E8F0"), dp(sel ? 2 : 1), 12));
-                card.setPadding(dp(8), dp(9), dp(8), dp(9));
-                card.setOnClickListener(v -> {
-                    sound.playKey();
-                    prefs.setThemeId(t.id);
-                    if (t.isDark) prefs.setDarkThemeId(t.id);
-                    else prefs.setLightThemeId(t.id);
-                    prefs.setBsAccentId("classic");
-                    refreshAll();
-                });
-
-                LinearLayout sw = new LinearLayout(this);
-                sw.setOrientation(LinearLayout.HORIZONTAL); sw.setGravity(Gravity.CENTER);
-                sw.setBackground(cardBg(t.deckBottom, 0x33000000, dp(1), 8));
-                sw.setPadding(dp(5), dp(5), dp(5), dp(5));
-                TextView mk = new TextView(this);
-                mk.setText("A"); mk.setTextSize(10f); mk.setGravity(Gravity.CENTER);
-                mk.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD)); mk.setTextColor(t.keyInk);
-                GradientDrawable md = new GradientDrawable();
-                md.setShape(GradientDrawable.OVAL); md.setColor(t.capCenter); md.setStroke(dp(1.5f), t.rimMid);
-                mk.setBackground(md);
-                View mb = new View(this);
-                mb.setBackground(cardBg(t.bsMid, 0, 0, 4));
-                sw.addView(mk, new LinearLayout.LayoutParams(dp(18), dp(18)));
-                LinearLayout.LayoutParams mbLp = new LinearLayout.LayoutParams(dp(12), dp(9));
-                mbLp.setMarginStart(dp(3));
-                sw.addView(mb, mbLp);
-
-                LinearLayout tc = new LinearLayout(this); tc.setOrientation(LinearLayout.VERTICAL);
-                TextView nm = new TextView(this);
-                nm.setText(t.name); nm.setTextSize(12f); nm.setTypeface(Typeface.DEFAULT_BOLD);
-                nm.setMaxLines(1); nm.setTextColor(Color.parseColor("#1C2026"));
-                TextView tg = new TextView(this);
-                tg.setText(t.tag); tg.setTextSize(10.5f); tg.setMaxLines(1); tg.setTextColor(Color.parseColor("#6B7280"));
-                tc.addView(nm); tc.addView(tg);
-
-                card.addView(sw);
-                LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                tcLp.setMarginStart(dp(8));
-                card.addView(tc, tcLp);
-
-                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-                if (c == 0) cLp.setMarginEnd(dp(4)); else cLp.setMarginStart(dp(4));
-                row.addView(card, cLp);
-            }
-            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rLp.bottomMargin = dp(7);
-            themesWrap.addView(row, rLp);
-        }
-    }
-
-    private void renderBsColors() {
-        bsTitle.setText("Backspace Key Color · " + prefs.getBsAccent().label);
-        bsWrap.removeAllViews();
-        for (int rStart = 0; rStart < TypewriterTheme.BS_ACCENTS.size(); rStart += 6) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            for (int c = 0; c < 6 && rStart + c < TypewriterTheme.BS_ACCENTS.size(); c++) {
-                TypewriterTheme.BackspaceAccent a = TypewriterTheme.BS_ACCENTS.get(rStart + c);
-                boolean active = a.id.equals(prefs.getBsAccentId());
-                View dot = new View(this);
-                GradientDrawable d = new GradientDrawable();
-                d.setShape(GradientDrawable.OVAL); d.setColor(a.mid);
-                d.setStroke(dp(active ? 3 : 1), Color.parseColor(active ? "#1C2026" : "#CBD5E1"));
-                dot.setBackground(d);
-                dot.setOnClickListener(v -> { sound.playKey(); prefs.setBsAccentId(a.id); refreshAll(); });
-                int s = dp(active ? 34 : 30);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, s);
-                lp.setMarginEnd(dp(12));
-                row.addView(dot, lp);
-            }
-            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rLp.bottomMargin = dp(8);
-            bsWrap.addView(row, rLp);
-        }
-    }
-
-    private void renderVoiceToggles() {
-        voiceTogglesWrap.removeAllViews();
-
-        TextView mLbl = new TextView(this);
-        mLbl.setText("Voice Language Mode"); mLbl.setTextSize(12f); mLbl.setTypeface(Typeface.DEFAULT_BOLD);
-        mLbl.setTextColor(Color.parseColor("#4B5563")); mLbl.setPadding(0, dp(2), 0, dp(5));
-        voiceTogglesWrap.addView(mLbl);
-        LinearLayout mRow = new LinearLayout(this); mRow.setOrientation(LinearLayout.HORIZONTAL);
-        renderChoiceRow(mRow,
+    private void renderVoiceControls() {
+        renderChoiceRow(voiceModeRow,
             new String[]{"hinglish", "hi", "en", "auto"},
             new String[]{"Hinglish", "हिन्दी", "English", "Auto"},
             prefs.getVoiceLangMode(),
-            id -> { prefs.setVoiceLangMode(id); renderVoiceToggles(); }, 11f);
-        voiceTogglesWrap.addView(mRow);
+            id -> { prefs.setVoiceLangMode(id); renderVoiceControls(); }, 11f);
 
-        TextView sLbl = new TextView(this);
-        sLbl.setText("Flow Output Style"); sLbl.setTextSize(12f); sLbl.setTypeface(Typeface.DEFAULT_BOLD);
-        sLbl.setTextColor(Color.parseColor("#4B5563")); sLbl.setPadding(0, dp(8), 0, dp(5));
-        voiceTogglesWrap.addView(sLbl);
-        LinearLayout sRow = new LinearLayout(this); sRow.setOrientation(LinearLayout.HORIZONTAL);
-        renderChoiceRow(sRow,
+        renderChoiceRow(voiceStyleRow,
             new String[]{"polish", "chat", "formal", "bullets"},
             new String[]{"Polish", "Chat", "Formal", "Bullets"},
             prefs.getVoiceStyle(),
-            id -> { prefs.setVoiceStyle(id); renderVoiceToggles(); }, 11f);
-        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        sLp.bottomMargin = dp(6);
-        voiceTogglesWrap.addView(sRow, sLp);
+            id -> { prefs.setVoiceStyle(id); renderVoiceControls(); }, 11f);
 
-        String[] labels = {
-            "Whisper Boost (extended hush windows)",
-            "Continuous Auto-Listen (auto-restart)",
-            "Remove Fillers & Stutters (um, uh, matlab)",
-            "Smart Auto-Punctuation & Questions"
-        };
-        boolean[] vals = {
-            prefs.isWhisperMode(), prefs.isContinuousVoice(),
-            prefs.isVoiceCleanFillers(), prefs.isVoiceAutoPunct()
-        };
-        Runnable[] acts = {
-            () -> prefs.setWhisperMode(!prefs.isWhisperMode()),
-            () -> prefs.setContinuousVoice(!prefs.isContinuousVoice()),
-            () -> prefs.setVoiceCleanFillers(!prefs.isVoiceCleanFillers()),
-            () -> prefs.setVoiceAutoPunct(!prefs.isVoiceAutoPunct())
-        };
-        for (int i = 0; i < labels.length; i++) {
-            final Runnable act = acts[i];
-            boolean on = vals[i];
-            LinearLayout r = new LinearLayout(this);
-            r.setOrientation(LinearLayout.HORIZONTAL); r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(0, dp(4), 0, dp(4));
-            TextView tv = new TextView(this);
-            tv.setText(labels[i]); tv.setTextSize(13f); tv.setTextColor(Color.parseColor("#1F2937"));
-            TextView pill = new TextView(this);
-            pill.setText(on ? "ON" : "OFF"); pill.setTextSize(11.5f); pill.setTypeface(Typeface.DEFAULT_BOLD);
-            pill.setGravity(Gravity.CENTER);
-            pill.setTextColor(on ? Color.WHITE : Color.parseColor("#6B7280"));
-            pill.setBackground(cardBg(Color.parseColor(on ? "#0D9488" : "#E5E7EB"), 0, 0, 14));
-            pill.setPadding(dp(14), dp(5), dp(14), dp(5));
-            pill.setOnClickListener(v -> { act.run(); renderVoiceToggles(); });
-            r.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            r.addView(pill);
-            voiceTogglesWrap.addView(r);
-        }
+        addSwitchList(voiceTogglesWrap,
+            new String[]{
+                "Whisper Boost",
+                "Auto-Listen",
+                "Remove Fillers & Stutters",
+                "Smart Auto-Punctuation"
+            },
+            new boolean[]{
+                prefs.isWhisperMode(),
+                prefs.isContinuousVoice(),
+                prefs.isVoiceCleanFillers(),
+                prefs.isVoiceAutoPunct()
+            },
+            new Runnable[]{
+                () -> prefs.setWhisperMode(!prefs.isWhisperMode()),
+                () -> prefs.setContinuousVoice(!prefs.isContinuousVoice()),
+                () -> prefs.setVoiceCleanFillers(!prefs.isVoiceCleanFillers()),
+                () -> prefs.setVoiceAutoPunct(!prefs.isVoiceAutoPunct())
+            },
+            this::renderVoiceControls);
     }
 
-    private void renderToggles() {
-        togglesWrap.removeAllViews();
-        String[] labels = {
-            "Auto-Correct, Contractions & Punctuation",
-            "Long-Press Number & Symbol Hints",
-            "Typewriter Clack & Bell Sound",
-            "Haptic Vibration Feedback",
-            "Steel Levers & Coiled Springs",
-            "Key Pop-up Preview Bubble",
-            "Always Uppercase Keycaps",
-            "Online Translation (opt-in)"
-        };
-        boolean[] vals = {
-            prefs.isAutoCorrectEnabled(), prefs.isKeyHintsEnabled(),
-            prefs.isSoundEnabled(), prefs.isHapticEnabled(), prefs.isLeversEnabled(),
-            prefs.isPopupEnabled(), prefs.isAlwaysUppercase(), prefs.isOnlineTranslate()
-        };
-        Runnable[] acts = {
-            () -> prefs.setAutoCorrectEnabled(!prefs.isAutoCorrectEnabled()),
-            () -> prefs.setKeyHintsEnabled(!prefs.isKeyHintsEnabled()),
-            () -> prefs.setSoundEnabled(!prefs.isSoundEnabled()),
-            () -> prefs.setHapticEnabled(!prefs.isHapticEnabled()),
-            () -> prefs.setLeversEnabled(!prefs.isLeversEnabled()),
-            () -> prefs.setPopupEnabled(!prefs.isPopupEnabled()),
-            () -> prefs.setAlwaysUppercase(!prefs.isAlwaysUppercase()),
-            () -> prefs.setOnlineTranslate(!prefs.isOnlineTranslate())
-        };
-        for (int i = 0; i < labels.length; i++) {
-            final String lbl = labels[i];
-            final Runnable act = acts[i];
-            boolean on = vals[i];
-            LinearLayout r = new LinearLayout(this);
-            r.setOrientation(LinearLayout.HORIZONTAL); r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(0, dp(5), 0, dp(5));
-            TextView tv = new TextView(this);
-            tv.setText(lbl); tv.setTextSize(13.5f); tv.setTextColor(Color.parseColor("#1F2937"));
-            TextView pill = new TextView(this);
-            pill.setText(on ? "ON" : "OFF"); pill.setTextSize(11.5f); pill.setTypeface(Typeface.DEFAULT_BOLD);
-            pill.setGravity(Gravity.CENTER);
-            pill.setTextColor(on ? Color.WHITE : Color.parseColor("#6B7280"));
-            pill.setBackground(cardBg(Color.parseColor(on ? "#0D9488" : "#E5E7EB"), 0, 0, 14));
-            pill.setPadding(dp(14), dp(5), dp(14), dp(5));
-            pill.setOnClickListener(v -> {
-                act.run();
-                if (lbl.contains("Sound") && prefs.isSoundEnabled()) sound.playBellOnly();
-                if (lbl.contains("Haptic") && prefs.isHapticEnabled()) Haptics.trigger(v, this, prefs, "key");
-                refreshAll();
-            });
-            r.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            r.addView(pill);
-            togglesWrap.addView(r);
-        }
-    }
-
-    private void renderFeel() {
-        feelRow.removeAllViews();
-        String[] ids = {"soft", "crisp", "heavy"};
-        String[] lbls = {"Soft", "Crisp", "Heavy"};
-        for (int i = 0; i < 3; i++) {
-            final String id = ids[i];
-            boolean active = id.equals(prefs.getKeyFeel());
-            TextView btn = new TextView(this);
-            btn.setText(lbls[i]); btn.setTextSize(12.5f); btn.setTypeface(Typeface.DEFAULT_BOLD);
-            btn.setGravity(Gravity.CENTER);
-            btn.setTextColor(active ? Color.WHITE : Color.parseColor("#4B5563"));
-            btn.setBackground(cardBg(Color.parseColor(active ? "#0D9488" : "#F1F5F9"), 0, 0, 10));
-            btn.setPadding(dp(12), dp(8), dp(12), dp(8));
-            btn.setOnClickListener(v -> {
-                prefs.setKeyFeel(id);
-                sound.playKey();
-                Haptics.trigger(v, this, prefs, "key");
-                renderFeel();
-                preview.refreshTheme();
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 2) lp.setMarginEnd(dp(6));
-            feelRow.addView(btn, lp);
-        }
-    }
-
-    private LinearLayout addChoiceSection(LinearLayout parent, String title) {
-        TextView lbl = new TextView(this);
-        lbl.setText(title); lbl.setTextSize(12.5f); lbl.setTypeface(Typeface.DEFAULT_BOLD);
-        lbl.setTextColor(Color.parseColor("#4B5563"));
-        lbl.setPadding(0, dp(10), 0, dp(5));
-        parent.addView(lbl);
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        parent.addView(row);
-        return row;
-    }
-
-    private void renderChoiceRow(LinearLayout row, String[] ids, String[] lbls, String current,
-                                 KeyboardDrawers.StringCallback onPick, float textSp) {
-        row.removeAllViews();
-        for (int i = 0; i < ids.length; i++) {
-            final String id = ids[i];
-            boolean active = id.equals(current);
-            TextView btn = new TextView(this);
-            btn.setText(lbls[i]); btn.setTextSize(textSp); btn.setTypeface(Typeface.DEFAULT_BOLD);
-            btn.setGravity(Gravity.CENTER); btn.setSingleLine(true);
-            btn.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            btn.setTextColor(active ? Color.WHITE : Color.parseColor("#4B5563"));
-            btn.setBackground(cardBg(Color.parseColor(active ? "#0D9488" : "#F1F5F9"), 0, 0, 10));
-            btn.setPadding(dp(4), dp(7), dp(4), dp(7));
-            btn.setOnClickListener(v -> onPick.accept(id));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < ids.length - 1) lp.setMarginEnd(dp(4));
-            row.addView(btn, lp);
-        }
-    }
-
-    private void renderProSettings() {
-        if (heightRow == null) return;
-        renderChoiceRow(shapeRow,
-            new String[]{"squircle", "round"},
-            new String[]{"Squircle (Wider Tap)", "Classic Round"},
-            prefs.getKeyShape(),
-            id -> { prefs.setKeyShape(id); refreshAll(); }, 11.5f);
-
-        renderChoiceRow(spacingRow,
-            new String[]{"wide", "normal"},
-            new String[]{"Wide (Roomier Keys)", "Normal"},
-            prefs.getKeySpacing(),
-            id -> { prefs.setKeySpacing(id); refreshAll(); }, 11.5f);
-
-        renderChoiceRow(heightRow,
-            new String[]{"compact", "normal", "tall"},
-            new String[]{"Compact", "Normal", "Tall"},
-            prefs.getKbHeight(),
-            id -> { prefs.setKbHeight(id); refreshAll(); }, 12f);
-
-        renderChoiceRow(packRow,
+    private void renderSoundControls() {
+        renderChoiceRow(soundPackRow,
             SoundEngine.PACK_IDS,
-            SoundEngine.PACK_NAMES,
+            new String[]{"Typewr.", "Blue", "Thock", "Soft", "Bell+"},
             prefs.getSoundPack(),
             id -> {
                 prefs.setSoundPack(id);
                 sound.refreshPrefs();
                 if ("bell".equals(id)) sound.playEnterBell();
                 else sound.playKey();
-                renderProSettings();
-            }, 9.5f);
+                renderSoundControls();
+            }, 10.5f);
 
-        renderChoiceRow(volRow,
+        renderChoiceRow(soundVolRow,
             new String[]{"low", "med", "high"},
             new String[]{"Low", "Medium", "High"},
             prefs.getSoundVolume(),
-            id -> { prefs.setSoundVolume(id); sound.refreshPrefs(); sound.playKey(); renderProSettings(); }, 12f);
+            id -> { prefs.setSoundVolume(id); sound.refreshPrefs(); sound.playKey(); renderSoundControls(); }, 12f);
 
+        renderChoiceRow(feelRow,
+            new String[]{"soft", "crisp", "heavy"},
+            new String[]{"Soft", "Crisp", "Heavy"},
+            prefs.getKeyFeel(),
+            id -> {
+                prefs.setKeyFeel(id);
+                sound.playKey();
+                Haptics.trigger(feelRow, this, prefs, "key");
+                renderSoundControls();
+                if (preview != null) preview.refreshTheme();
+            }, 12f);
+
+        addSwitchList(soundTogglesWrap,
+            new String[]{"Clack & Bell Sound", "Haptic Feedback"},
+            new boolean[]{prefs.isSoundEnabled(), prefs.isHapticEnabled()},
+            new Runnable[]{
+                () -> prefs.setSoundEnabled(!prefs.isSoundEnabled()),
+                () -> prefs.setHapticEnabled(!prefs.isHapticEnabled())
+            },
+            this::refreshAll);
+    }
+
+    private void renderTypingControls() {
         renderChoiceRow(spaceRow,
             new String[]{"cursor", "lang"},
             new String[]{"Cursor Trackpad", "Language Swipe"},
             prefs.getSpacebarMode(),
-            id -> { prefs.setSpacebarMode(id); renderProSettings(); }, 11.5f);
+            id -> { prefs.setSpacebarMode(id); renderTypingControls(); }, 11.5f);
 
         renderChoiceRow(oneHandRow,
             new String[]{"off", "left", "right"},
-            new String[]{"Off", "Left Side", "Right Side"},
+            new String[]{"Off", "Left", "Right"},
             prefs.getOneHandedMode(),
             id -> { prefs.setOneHandedMode(id); refreshAll(); }, 11.5f);
 
-        proTogglesWrap.removeAllViews();
-        String[] labels = {
-            "Smart Tap Border Correction (fewer mis-taps)",
-            "Block Explicit Words in Suggestions",
-            "Dedicated Top Number Row (1–0)",
-            "Split Keyboard in Landscape",
-            "Fullscreen Text Box in Landscape",
-            "Glide / Swipe-to-Type Ribbon",
-            "Double-Space Period (. )",
-            "Smart Punctuation Pull-Back",
-            "Emoji Suggestion Hints",
-            "Auto-Dark Theme Match (system night)",
-            "Incognito Mode (pause learning & clips)"
-        };
-        boolean[] vals = {
-            prefs.isSmartTapEnabled(), prefs.isBlockExplicitEnabled(),
-            prefs.isNumberRowEnabled(), prefs.isSplitLandscape(), prefs.isLandscapeFullscreen(),
-            prefs.isGlideTypeEnabled(), prefs.isDoubleSpacePeriod(), prefs.isSmartPunctuation(),
-            prefs.isEmojiSuggestEnabled(), prefs.isAutoDarkTheme(), prefs.isIncognitoMode()
-        };
-        Runnable[] acts = {
-            () -> prefs.setSmartTapEnabled(!prefs.isSmartTapEnabled()),
-            () -> {
-                boolean next = !prefs.isBlockExplicitEnabled();
-                prefs.setBlockExplicitEnabled(next);
-                PredictionEngine.blockExplicit = next;
+        addSwitchList(typingTogglesWrap,
+            new String[]{
+                "Auto-Correct & Contractions",
+                "Smart Tap Border Correction",
+                "Block Explicit Words",
+                "Long-Press Symbol Hints",
+                "Key Pop-up Preview",
+                "Glide / Swipe-to-Type",
+                "Double-Space Period (. )",
+                "Smart Punctuation Pull-Back",
+                "Emoji Suggestion Hints",
+                "Top Number Row (1–0)",
+                "Split Landscape Keyboard",
+                "Fullscreen Landscape Box",
+                "Online Translation",
+                "Incognito Mode"
             },
-            () -> prefs.setNumberRowEnabled(!prefs.isNumberRowEnabled()),
-            () -> prefs.setSplitLandscape(!prefs.isSplitLandscape()),
-            () -> prefs.setLandscapeFullscreen(!prefs.isLandscapeFullscreen()),
-            () -> prefs.setGlideTypeEnabled(!prefs.isGlideTypeEnabled()),
-            () -> prefs.setDoubleSpacePeriod(!prefs.isDoubleSpacePeriod()),
-            () -> prefs.setSmartPunctuation(!prefs.isSmartPunctuation()),
-            () -> prefs.setEmojiSuggestEnabled(!prefs.isEmojiSuggestEnabled()),
-            () -> prefs.setAutoDarkTheme(!prefs.isAutoDarkTheme()),
-            () -> prefs.setIncognitoMode(!prefs.isIncognitoMode())
-        };
-        for (int i = 0; i < labels.length; i++) {
-            final Runnable act = acts[i];
-            boolean on = vals[i];
-            LinearLayout r = new LinearLayout(this);
-            r.setOrientation(LinearLayout.HORIZONTAL); r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(0, dp(4.5f), 0, dp(4.5f));
-            TextView tv = new TextView(this);
-            tv.setText(labels[i]); tv.setTextSize(13f); tv.setTextColor(Color.parseColor("#1F2937"));
-            TextView pill = new TextView(this);
-            pill.setText(on ? "ON" : "OFF"); pill.setTextSize(11.5f); pill.setTypeface(Typeface.DEFAULT_BOLD);
-            pill.setGravity(Gravity.CENTER);
-            pill.setTextColor(on ? Color.WHITE : Color.parseColor("#6B7280"));
-            pill.setBackground(cardBg(Color.parseColor(on ? "#0D9488" : "#E5E7EB"), 0, 0, 14));
-            pill.setPadding(dp(14), dp(5), dp(14), dp(5));
-            pill.setOnClickListener(v -> { act.run(); refreshAll(); });
-            r.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            r.addView(pill);
-            proTogglesWrap.addView(r);
-        }
-    }
-
-    @Override protected void onDestroy() {
-        dismissIntroNow();
-        sound.release();
-        super.onDestroy();
+            new boolean[]{
+                prefs.isAutoCorrectEnabled(),
+                prefs.isSmartTapEnabled(),
+                prefs.isBlockExplicitEnabled(),
+                prefs.isKeyHintsEnabled(),
+                prefs.isPopupEnabled(),
+                prefs.isGlideTypeEnabled(),
+                prefs.isDoubleSpacePeriod(),
+                prefs.isSmartPunctuation(),
+                prefs.isEmojiSuggestEnabled(),
+                prefs.isNumberRowEnabled(),
+                prefs.isSplitLandscape(),
+                prefs.isLandscapeFullscreen(),
+                prefs.isOnlineTranslate(),
+                prefs.isIncognitoMode()
+            },
+            new Runnable[]{
+                () -> prefs.setAutoCorrectEnabled(!prefs.isAutoCorrectEnabled()),
+                () -> prefs.setSmartTapEnabled(!prefs.isSmartTapEnabled()),
+                () -> {
+                    boolean next = !prefs.isBlockExplicitEnabled();
+                    prefs.setBlockExplicitEnabled(next);
+                    PredictionEngine.blockExplicit = next;
+                },
+                () -> prefs.setKeyHintsEnabled(!prefs.isKeyHintsEnabled()),
+                () -> prefs.setPopupEnabled(!prefs.isPopupEnabled()),
+                () -> prefs.setGlideTypeEnabled(!prefs.isGlideTypeEnabled()),
+                () -> prefs.setDoubleSpacePeriod(!prefs.isDoubleSpacePeriod()),
+                () -> prefs.setSmartPunctuation(!prefs.isSmartPunctuation()),
+                () -> prefs.setEmojiSuggestEnabled(!prefs.isEmojiSuggestEnabled()),
+                () -> prefs.setNumberRowEnabled(!prefs.isNumberRowEnabled()),
+                () -> prefs.setSplitLandscape(!prefs.isSplitLandscape()),
+                () -> prefs.setLandscapeFullscreen(!prefs.isLandscapeFullscreen()),
+                () -> prefs.setOnlineTranslate(!prefs.isOnlineTranslate()),
+                () -> prefs.setIncognitoMode(!prefs.isIncognitoMode())
+            },
+            this::refreshAll);
     }
 }
