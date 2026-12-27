@@ -3,7 +3,23 @@
 A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **5 synthesized mechanical switch sound packs**, **SHARK² Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **Squircle / Wide Ergonomic Spacing + Smart Tap Border Correction**, **18 universal layouts & scripts**, **393,855-word clean explicit-filtered offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **Wispr Flow–style Hinglish Voice Dictation**, **36-language live translation + Auto-Detect**, and **26 color themes + 12 backspace accents**.
 
 ## Download APK
-Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v2.2.1.apk`), or download the latest build from **Actions → Build Android APK**.
+Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v2.2.2.apk`), or download the latest build from **Actions → Build Android APK**.
+
+## What's New in v2.2.2 (Smart Auto-Punctuation & Context-Aware Contractions)
+- **Automatic Contractions & Apostrophes**:
+  - Instant auto-punctuation for **all common missing-apostrophe and lowercase `i'` contractions**: `ill`→`I'll`, `i'll`→`I'll`, `i'm`→`I'm`, `i've`→`I've`, `i'd`→`I'd`, `youd`→`you'd`, `theyd`→`they'd`, `itd`→`it'd`, `hed`→`he'd`, `mustnt`→`mustn't`, `aint`→`ain't`, `shant`→`shan't`, `wholl`→`who'll`, `whove`→`who've`, `whatll`→`what'll`, `whatre`→`what're`, `therell`→`there'll`, `therere`→`there're`, `mustve`→`must've`, `mightve`→`might've`, `cmon`→`c'mon`, `someones`→`someone's`, `everyones`→`everyone's`, plus typo variants (`didint`, `dosent`, `shoudnt`, `woudnt`, `coudnt`, `yuore`, `iim`, etc.).
+- **Context-Aware Two-Word Auto-Punctuation**:
+  - Handles ambiguous English words cleanly so real sentences stay accurate:
+    - `ill be there` → `I'll be there` (while `I feel ill` stays `ill`, and `I'll effects` reverts to `ill effects`)
+    - `were going` / `Were debugging` → `we're going` / `We're debugging` (while `they were happy` and `were you` stay `were`)
+    - `well see` / `Well call` → `we'll see` / `We'll call` (while `well done` and `going well` stay `well`)
+    - `id love` → `I'd love` (while `my id card` and uppercase `ID` stay untouched)
+    - `its a` / `its time` → `it's a` / `it's time` (while `its own` and `in its time` stay `its`)
+    - `hell be`→`he'll be`, `shell go`→`she'll go`, `shed love`→`she'd love`, `wed like`→`we'd like` (with noun/preposition guards).
+  - Ambiguous words always surface their contraction (`I'll`, `we're`, `we'll`, `I'd`, `it's`, etc.) in the suggestion bar for 1-tap selection too.
+- **Expanded Dotted Abbreviations & Live-Text Triggers**:
+  - Added `vs.`, `Jr.`, `Sr.`, `approx.`, `dept.`, `govt.`, `Pvt.`, `Ltd.`, `Inc.`, `esp.`, `Blvd.`, and digit-safe `Ms.` (skips `50 ms`) alongside `Mr.`, `Mrs.`, `Dr.`, `Prof.`, `etc.`, `e.g.`, `i.e.`.
+  - Auto-punctuation now runs directly against **live editor text** (inside an atomic `beginBatchEdit()`) before **Space**, **Enter / Send**, and **punctuation keys (`.`, `,`, `!`, `?`, `;`, `:`)** — preventing double periods (`etc` + `.` → `etc.`).
 
 ## What's Fixed in v2.2.1 (Fix First-Letter Cutoff & Suggestion Spacing, Restore Classic Style, Remove Animations)
 - **Fixed First-Letter Cutoff Bug**: Removed `InputConnection.setComposingRegion()` active-word underlining — in v2.2.0 it caused the next `commitText()` to overwrite the first letter of the word and desync the internal typing buffer.
@@ -110,7 +126,7 @@ Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid
 - **Companion Setup & Test App**: 2-step **Enable → Switch** setup, live interactive preview keyboard, 18-language manager, 26-theme gallery, 12 backspace colors, Flow Voice / Mic permission controls, Key Shape/Spacing/Smart Tap/Explicit Filter toggles, and full Layout/Landscape/Pro Tools settings.
 
 ## Install on Android
-1. Download `TypewriterKeyboard-v2.2.1.apk` from Releases.
+1. Download `TypewriterKeyboard-v2.2.2.apk` from Releases.
 2. Open the APK on your Android phone (allow *Install unknown apps* if prompted). Updates install cleanly over prior builds (same signing key).
 3. Launch **Typewriter Keyboard**, tap **1. Enable Keyboard**, then **2. Switch Keyboard**.
 4. *(Optional)* Tap **Grant Mic** in the app for Voice Dictation.
@@ -121,7 +137,7 @@ Requires JDK 17+ and Android SDK (API 35).
 ```bash
 # Fast zero-dependency SDK build (no Maven download needed):
 ./build-apk.sh
-# Output: TypewriterKeyboard-v2.2.1.apk
+# Output: TypewriterKeyboard-v2.2.2.apk
 ```
 
 You can also open the folder directly in **Android Studio** using the included `build.gradle.kts` files.

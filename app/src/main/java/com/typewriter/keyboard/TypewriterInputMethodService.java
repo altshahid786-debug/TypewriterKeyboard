@@ -320,6 +320,17 @@ public class TypewriterInputMethodService extends InputMethodService {
                     if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
                     return;
                 }
+                if (ch.length() == 1 && PULLBACK_PUNCT.indexOf(ch.charAt(0)) >= 0
+                    && applyAutoPunctuationBefore(ic, ch)) {
+                    lastWasSuggestionSpace = false;
+                    lastSpaceMs = 0L;
+                    if (keyView.layer == TypewriterKeyView.KeyboardLayer.ABC && keyView.shiftState == TypewriterKeyView.ShiftState.ONCE) {
+                        keyView.setShiftState(TypewriterKeyView.ShiftState.OFF);
+                    }
+                    updateSuggestions();
+                    if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
+                    return;
+                }
                 lastWasSuggestionSpace = false;
                 lastSpaceMs = 0L;
                 markSelfEdit();
@@ -797,45 +808,24 @@ public class TypewriterInputMethodService extends InputMethodService {
             }
         }
 
-        String buf = typedBuffer.toString();
-        String cleanTok = "";
-        String rawTok = "";
-        if (!buf.isEmpty() && !Character.isWhitespace(buf.charAt(buf.length() - 1))) {
-            String[] parts = buf.split("\\s+");
-            rawTok = parts[parts.length - 1];
-            cleanTok = rawTok.replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
-        }
-
-        // Prevent stale background autocorrect AND still apply instant O(1) contraction/typo fixes!
-        String target = null;
-        if (prefs.isAutoCorrectEnabled() && !isPasswordField && !isNumericField && !isEmailOrUri
-            && !cleanTok.isEmpty() && rawTok.equals(cleanTok)) {
-            target = PredictionEngine.quickAutoCorrect(prefs.getActiveLang(), cleanTok);
-            if (target == null && cleanTok.equalsIgnoreCase(lastResultToken)) {
-                target = lastResult.autoCorrectTarget;
-            }
-        }
-        // Auto-correct misspelled word / contraction / accent on Space when enabled!
-        if (target != null && !cleanTok.isEmpty() && !cleanTok.equals(target) && rawTok.equals(cleanTok)) {
-            markSelfEdit();
-            ic.deleteSurroundingText(cleanTok.length(), 0);
-            trimBufferEnd(cleanTok.length());
-            markSelfEdit();
-            ic.commitText(target + " ", 1);
-            appendBuffer(target + " ");
-            lastAutoOriginal = cleanTok;
-            lastAutoReplaced = target + " ";
+        ic.finishComposingText();
+        if (applyAutoPunctuationBefore(ic, " ")) {
             lastSpaceMs = now;
-            lastWasSuggestionSpace = true;
             autoUpdateShift();
             updateSuggestions();
             if (translateOpen && !isPasswordField) translateBar.updateTranslation(currentTextForLookup(200));
             return;
         }
+        String liveBuf = textBefore(60);
+        String buf = (liveBuf != null && !liveBuf.isEmpty()) ? liveBuf : typedBuffer.toString();
+        String cleanTok = "";
+        if (!buf.isEmpty() && !Character.isWhitespace(buf.charAt(buf.length() - 1))) {
+            String[] parts = buf.split("\\s+");
+            cleanTok = parts[parts.length - 1].replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
+        }
         if (!cleanTok.isEmpty() && !prefs.isIncognitoMode() && !isPasswordField && !isEmailOrUri) {
             PredictionEngine.noteTypedWord(prefs, prefs.getActiveLang(), cleanTok);
         }
-        ic.finishComposingText();
         clearAutoUndo();
         markSelfEdit();
         ic.commitText(" ", 1);
@@ -856,7 +846,6 @@ public class TypewriterInputMethodService extends InputMethodService {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         ic.finishComposingText();
-        clearAutoUndo();
         lastSpaceMs = 0L;
         lastWasSuggestionSpace = false;
         switch (currentAction) {
@@ -865,16 +854,144 @@ public class TypewriterInputMethodService extends InputMethodService {
             case EditorInfo.IME_ACTION_GO:
             case EditorInfo.IME_ACTION_DONE:
             case EditorInfo.IME_ACTION_NEXT:
+                applyAutoPunctuationBefore(ic, "");
+                clearAutoUndo();
                 ic.performEditorAction(currentAction);
                 typedBuffer.setLength(0);
                 break;
             default:
-                markSelfEdit();
-                ic.commitText("\n", 1);
-                appendBuffer("\n");
+                if (!applyAutoPunctuationBefore(ic, "\n")) {
+                    clearAutoUndo();
+                    markSelfEdit();
+                    ic.commitText("\n", 1);
+                    appendBuffer("\n");
+                }
         }
         autoUpdateShift();
         updateSuggestions();
+    }
+
+    /**
+     * Runs instant contraction, abbreviation, and two-word contextual auto-punctuation
+     * directly against live editor text before Space, Enter, Send, or trailing punctuation (.,!?:;).
+     * Returns true when this helper committed the replacement and trigger.
+     */
+    private boolean applyAutoPunctuationBefore(InputConnection ic, String trigger) {
+        if (!prefs.isAutoCorrectEnabled() || isPasswordField || isNumericField || isEmailOrUri || hasSelection) {
+            return false;
+        }
+        String liveBefore = textBefore(60);
+        String before = (liveBefore != null && !liveBefore.isEmpty()) ? liveBefore : typedBuffer.toString();
+        if (before.isEmpty() || Character.isWhitespace(before.charAt(before.length() - 1))) {
+            return false;
+        }
+
+        int end = before.length();
+        int curStart = end;
+        while (curStart > 0 && !Character.isWhitespace(before.charAt(curStart - 1))) curStart--;
+        String rawTok = before.substring(curStart, end);
+        String cleanTok = rawTok.replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
+        if (cleanTok.isEmpty()) return false;
+
+        int prevEnd = curStart;
+        while (prevEnd > 0 && Character.isWhitespace(before.charAt(prevEnd - 1))) prevEnd--;
+        int prevStart = prevEnd;
+        while (prevStart > 0 && !Character.isWhitespace(before.charAt(prevStart - 1))) prevStart--;
+        String prevRaw = prevStart < prevEnd ? before.substring(prevStart, prevEnd) : "";
+        String prevClean = prevRaw.replaceAll("^[^\\p{L}\\p{M}'0-9]+|[^\\p{L}\\p{M}'0-9]+$", "");
+
+        boolean isSentenceStart = prevEnd == 0;
+        boolean noNewlineBetween = true;
+        for (int k = prevEnd; k < curStart; k++) {
+            if (before.charAt(k) == '\n') {
+                isSentenceStart = true;
+                noNewlineBetween = false;
+                break;
+            }
+        }
+        if (!isSentenceStart && !prevRaw.isEmpty()) {
+            char lastP = prevRaw.charAt(prevRaw.length() - 1);
+            isSentenceStart = (lastP == '.' || lastP == '!' || lastP == '?');
+        }
+
+        int ppEnd = prevStart;
+        while (ppEnd > 0 && Character.isWhitespace(before.charAt(ppEnd - 1))) ppEnd--;
+        int ppStart = ppEnd;
+        while (ppStart > 0 && !Character.isWhitespace(before.charAt(ppStart - 1))) ppStart--;
+        String ppRaw = ppStart < ppEnd ? before.substring(ppStart, ppEnd) : "";
+
+        String lang = prefs.getActiveLang();
+        String curTarget = null;
+        if (rawTok.equals(cleanTok)) {
+            curTarget = PredictionEngine.quickAutoCorrect(lang, prevClean, cleanTok, isSentenceStart);
+            if (curTarget == null && " ".equals(trigger) && cleanTok.equalsIgnoreCase(lastResultToken)) {
+                curTarget = lastResult.autoCorrectTarget;
+            }
+            if (curTarget != null && curTarget.equals(cleanTok)) curTarget = null;
+        }
+
+        String effectiveCur = curTarget != null ? curTarget : cleanTok;
+        String prevFix = null;
+        boolean prevCleanOnly = !prevRaw.isEmpty()
+            && prevRaw.equals(prevRaw.replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", ""));
+        if (prevCleanOnly && noNewlineBetween) {
+            prevFix = PredictionEngine.contextualPrevWordFix(lang, ppRaw, prevRaw, effectiveCur);
+            if (prevFix != null && prevFix.equals(prevRaw)) prevFix = null;
+        }
+
+        if (curTarget == null && prevFix == null) return false;
+
+        // Avoid double period when user types "." right after an abbreviation like "etc" / "mr" / "eg"
+        String trail = (".".equals(trigger) && curTarget != null && curTarget.endsWith(".")) ? "" : trigger;
+
+        markSelfEdit();
+        if (prevFix != null) {
+            int delLen = end - prevStart;
+            String between = before.substring(prevEnd, curStart);
+            String newCur = (curTarget != null) ? curTarget : rawTok;
+            String repl = prevFix + between + newCur + trail;
+            try {
+                ic.beginBatchEdit();
+                ic.deleteSurroundingText(delLen, 0);
+                ic.commitText(repl, 1);
+            } finally {
+                try { ic.endBatchEdit(); } catch (Exception ignored) {}
+            }
+            replaceBufferEnd(before, delLen, repl);
+            clearAutoUndo();
+            lastWasSuggestionSpace = false;
+            return true;
+        }
+
+        int delLen = cleanTok.length();
+        String repl = curTarget + trail;
+        try {
+            ic.beginBatchEdit();
+            ic.deleteSurroundingText(delLen, 0);
+            ic.commitText(repl, 1);
+        } finally {
+            try { ic.endBatchEdit(); } catch (Exception ignored) {}
+        }
+        replaceBufferEnd(before, delLen, repl);
+        if (" ".equals(trigger)) {
+            lastAutoOriginal = cleanTok;
+            lastAutoReplaced = repl;
+            lastWasSuggestionSpace = true;
+        } else {
+            clearAutoUndo();
+            lastWasSuggestionSpace = false;
+        }
+        return true;
+    }
+
+    private void replaceBufferEnd(String liveBefore, int delLen, String repl) {
+        if (typedBuffer.length() >= delLen && liveBefore.length() >= delLen
+            && liveBefore.endsWith(typedBuffer.substring(typedBuffer.length() - delLen))) {
+            trimBufferEnd(delLen);
+            appendBuffer(repl);
+        } else {
+            resetBufferTo(liveBefore.substring(0, Math.max(0, liveBefore.length() - delLen)) + repl);
+        }
     }
 
     private void doBackspace() {

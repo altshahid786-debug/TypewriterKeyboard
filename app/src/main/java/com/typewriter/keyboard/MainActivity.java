@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         TextView t1 = new TextView(this);
         t1.setText("Typewriter Keyboard"); t1.setTextSize(18f); t1.setTypeface(Typeface.DEFAULT_BOLD); t1.setTextColor(Color.WHITE);
         TextView t2 = new TextView(this);
-        t2.setText("Universal mechanical keyboard · v2.2.1"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
+        t2.setText("Universal mechanical keyboard · v2.2.2"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
         titleCol.addView(t1); titleCol.addView(t2);
 
         TextView dingBtn = new TextView(this);
@@ -720,7 +720,7 @@ public class MainActivity extends Activity {
     private void renderToggles() {
         togglesWrap.removeAllViews();
         String[] labels = {
-            "Auto-Correct & Full-Word Suggestions",
+            "Auto-Correct, Contractions & Punctuation",
             "Long-Press Number & Symbol Hints",
             "Typewriter Clack & Bell Sound",
             "Haptic Vibration Feedback",

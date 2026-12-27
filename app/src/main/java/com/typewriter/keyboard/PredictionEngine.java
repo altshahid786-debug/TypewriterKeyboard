@@ -134,9 +134,13 @@ public class PredictionEngine {
     // Direct autocorrect map for contractions, high-confidence misspellings & chat shorthand
     private static final Map<String, String> AUTOCORRECT = new HashMap<>();
     static {
-        // Contractions
+        // Contractions (missing apostrophe + lowercase i' forms)
         AUTOCORRECT.put("im", "I'm");
+        AUTOCORRECT.put("i'm", "I'm");
+        AUTOCORRECT.put("i'll", "I'll");
         AUTOCORRECT.put("ive", "I've");
+        AUTOCORRECT.put("i've", "I've");
+        AUTOCORRECT.put("i'd", "I'd");
         AUTOCORRECT.put("dont", "don't");
         AUTOCORRECT.put("cant", "can't");
         AUTOCORRECT.put("wont", "won't");
@@ -152,20 +156,49 @@ public class PredictionEngine {
         AUTOCORRECT.put("shouldnt", "shouldn't");
         AUTOCORRECT.put("wouldnt", "wouldn't");
         AUTOCORRECT.put("couldnt", "couldn't");
+        AUTOCORRECT.put("mustnt", "mustn't");
+        AUTOCORRECT.put("mightnt", "mightn't");
+        AUTOCORRECT.put("neednt", "needn't");
+        AUTOCORRECT.put("oughtnt", "oughtn't");
+        AUTOCORRECT.put("darent", "daren't");
+        AUTOCORRECT.put("aint", "ain't");
+        AUTOCORRECT.put("shant", "shan't");
         AUTOCORRECT.put("youre", "you're");
         AUTOCORRECT.put("youve", "you've");
         AUTOCORRECT.put("youll", "you'll");
+        AUTOCORRECT.put("youd", "you'd");
         AUTOCORRECT.put("theyre", "they're");
         AUTOCORRECT.put("theyve", "they've");
         AUTOCORRECT.put("theyll", "they'll");
+        AUTOCORRECT.put("theyd", "they'd");
+        AUTOCORRECT.put("itd", "it'd");
+        AUTOCORRECT.put("hed", "he'd");
         AUTOCORRECT.put("thats", "that's");
+        AUTOCORRECT.put("thatd", "that'd");
+        AUTOCORRECT.put("thatve", "that've");
         AUTOCORRECT.put("whats", "what's");
+        AUTOCORRECT.put("whatll", "what'll");
+        AUTOCORRECT.put("whatre", "what're");
+        AUTOCORRECT.put("whatve", "what've");
+        AUTOCORRECT.put("whatd", "what'd");
         AUTOCORRECT.put("whos", "who's");
+        AUTOCORRECT.put("wholl", "who'll");
+        AUTOCORRECT.put("whove", "who've");
         AUTOCORRECT.put("theres", "there's");
+        AUTOCORRECT.put("therell", "there'll");
+        AUTOCORRECT.put("thered", "there'd");
+        AUTOCORRECT.put("therere", "there're");
         AUTOCORRECT.put("heres", "here's");
         AUTOCORRECT.put("lets", "let's");
         AUTOCORRECT.put("wheres", "where's");
+        AUTOCORRECT.put("wherell", "where'll");
+        AUTOCORRECT.put("whered", "where'd");
+        AUTOCORRECT.put("whens", "when's");
+        AUTOCORRECT.put("whys", "why's");
+        AUTOCORRECT.put("whyd", "why'd");
         AUTOCORRECT.put("hows", "how's");
+        AUTOCORRECT.put("howd", "how'd");
+        AUTOCORRECT.put("thisll", "this'll");
         AUTOCORRECT.put("shes", "she's");
         AUTOCORRECT.put("hes", "he's");
         AUTOCORRECT.put("i", "I");
@@ -473,7 +506,7 @@ public class PredictionEngine {
         AUTOCORRECT.put("gujarati", "Gujarati");
         AUTOCORRECT.put("punjabi", "Punjabi");
         AUTOCORRECT.put("arabic", "Arabic");
-        // Additional contractions & punctuated abbreviations
+        // Additional contractions, missing-apostrophe typos & punctuated abbreviations
         AUTOCORRECT.put("weve", "we've");
         AUTOCORRECT.put("itll", "it'll");
         AUTOCORRECT.put("thatll", "that'll");
@@ -481,16 +514,201 @@ public class PredictionEngine {
         AUTOCORRECT.put("couldve", "could've");
         AUTOCORRECT.put("shouldve", "should've");
         AUTOCORRECT.put("wouldve", "would've");
+        AUTOCORRECT.put("mustve", "must've");
+        AUTOCORRECT.put("mightve", "might've");
+        AUTOCORRECT.put("idve", "I'd've");
+        AUTOCORRECT.put("youdve", "you'd've");
+        AUTOCORRECT.put("wouldntve", "wouldn't've");
+        AUTOCORRECT.put("couldntve", "couldn't've");
+        AUTOCORRECT.put("shouldntve", "shouldn't've");
         AUTOCORRECT.put("yall", "y'all");
+        AUTOCORRECT.put("yallve", "y'all've");
         AUTOCORRECT.put("maam", "ma'am");
         AUTOCORRECT.put("oclock", "o'clock");
+        AUTOCORRECT.put("cmon", "c'mon");
+        AUTOCORRECT.put("donts", "don'ts");
+        AUTOCORRECT.put("someones", "someone's");
+        AUTOCORRECT.put("everyones", "everyone's");
+        AUTOCORRECT.put("anyones", "anyone's");
+        AUTOCORRECT.put("nobodys", "nobody's");
+        AUTOCORRECT.put("everybodys", "everybody's");
+        AUTOCORRECT.put("somebodys", "somebody's");
+        AUTOCORRECT.put("anybodys", "anybody's");
+        AUTOCORRECT.put("everythings", "everything's");
+        AUTOCORRECT.put("somethings", "something's");
+        AUTOCORRECT.put("anythings", "anything's");
+        AUTOCORRECT.put("nothings", "nothing's");
+        AUTOCORRECT.put("iim", "I'm");
+        AUTOCORRECT.put("dontt", "don't");
+        AUTOCORRECT.put("cantt", "can't");
+        AUTOCORRECT.put("wontt", "won't");
+        AUTOCORRECT.put("didint", "didn't");
+        AUTOCORRECT.put("doesint", "doesn't");
+        AUTOCORRECT.put("dosent", "doesn't");
+        AUTOCORRECT.put("wasint", "wasn't");
+        AUTOCORRECT.put("isint", "isn't");
+        AUTOCORRECT.put("arnt", "aren't");
+        AUTOCORRECT.put("havnt", "haven't");
+        AUTOCORRECT.put("shouldint", "shouldn't");
+        AUTOCORRECT.put("wouldint", "wouldn't");
+        AUTOCORRECT.put("couldint", "couldn't");
+        AUTOCORRECT.put("shoudnt", "shouldn't");
+        AUTOCORRECT.put("woudnt", "wouldn't");
+        AUTOCORRECT.put("coudnt", "couldn't");
+        AUTOCORRECT.put("shudnt", "shouldn't");
+        AUTOCORRECT.put("wudnt", "wouldn't");
+        AUTOCORRECT.put("cudnt", "couldn't");
+        AUTOCORRECT.put("yuore", "you're");
+        AUTOCORRECT.put("youer", "you're");
+        AUTOCORRECT.put("tehyre", "they're");
         AUTOCORRECT.put("mr", "Mr.");
         AUTOCORRECT.put("mrs", "Mrs.");
         AUTOCORRECT.put("dr", "Dr.");
         AUTOCORRECT.put("prof", "Prof.");
+        AUTOCORRECT.put("jr", "Jr.");
+        AUTOCORRECT.put("sr", "Sr.");
         AUTOCORRECT.put("etc", "etc.");
         AUTOCORRECT.put("eg", "e.g.");
         AUTOCORRECT.put("ie", "i.e.");
+        AUTOCORRECT.put("vs", "vs.");
+        AUTOCORRECT.put("approx", "approx.");
+        AUTOCORRECT.put("dept", "dept.");
+        AUTOCORRECT.put("govt", "govt.");
+        AUTOCORRECT.put("pvt", "Pvt.");
+        AUTOCORRECT.put("ltd", "Ltd.");
+        AUTOCORRECT.put("inc", "Inc.");
+        AUTOCORRECT.put("esp", "esp.");
+        AUTOCORRECT.put("blvd", "Blvd.");
+    }
+
+    // Ambiguous English words that gain apostrophes depending on context (always offered as chips + smart auto-fix)
+    private static final Map<String, String> AMBIGUOUS_CONTRACTIONS = new HashMap<>();
+    private static final Set<String> ILL_ADJ_PREV = new HashSet<>(Arrays.asList(
+        "am","is","are","was","were","be","been","being","feel","feels","feeling","felt","look","looks","looking",
+        "looked","seem","seems","seemed","get","getting","got","fall","fell","become","became","very","so","too",
+        "quite","really","pretty","extremely","severely","gravely","terminally","mentally","physically","chronically",
+        "critically","seriously","dangerously","suddenly","slightly","mildly","remain","remained","stay","stayed",
+        "grow","grew","sound","sounds","sounded","an","the","my","your","his","her","their","our","this","that",
+        "not","never","less","more","somewhat","rather","taken","struck","treated","speak","spoke","still"
+    ));
+    private static final Set<String> ILL_NOUN_NEXT = new HashSet<>(Arrays.asList(
+        "effects","effect","health","will","fated","advised","mannered","tempered","gotten","equipped","prepared",
+        "suited","timed","defined","treated","conceived","informed","considered"
+    ));
+    private static final Set<String> WERE_PLURAL_PREV = new HashSet<>(Arrays.asList(
+        "they","you","we","there","who","people","friends","kids","boys","girls","men","women","things","cars",
+        "days","others","some","many","most","few","both","all","those","these","what","where","when","how","why",
+        "which","none","guys","folks","parents","brothers","sisters","teachers","students","workers","users",
+        "customers","clients","members","players","teams","dogs","cats","houses","rooms","eyes","hands","words",
+        "numbers","prices","times","years","months","weeks","hours","minutes","seconds","results","issues",
+        "problems","questions","answers","messages","photos","videos","files","apps","phones"
+    ));
+    private static final Set<String> WERE_CONTRACTION_NEXT = new HashSet<>(Arrays.asList(
+        "going","gonna","not","here","ready","sorry","happy","excited","glad","waiting","leaving","trying",
+        "working","looking","talking","getting","doing","having","coming","making","meeting","starting","finishing",
+        "planning","hoping","thinking","taking","moving","eating","staying","running","playing","watching","checking",
+        "sending","calling","building","fixing","figuring","just","still","also","all","both","so","very","really",
+        "too","pretty","quite","late","early","back","home","done","good","fine","ok","okay","sure","almost","about",
+        "literally","actually","currently","finally","already","totally","definitely","probably","completely","open",
+        "closed","free","busy","stuck","lost","right","wrong","safe","proud","grateful","blessed","lucky","awake",
+        "asleep","out","off","on","in","at","up","down","over","under","together","alone","married","engaged","tired",
+        "hungry","thirsty","sick","scared","worried","nervous","confused","amazed","shocked","surprised","annoyed",
+        "bored","cool","set","sorted","supposed","using","buying","selling","reading","writing","driving","walking",
+        "flying","headed","heading","reaching","arriving","bringing","ordering","booking","paying","asking","telling",
+        "seeing","hearing","feeling","keeping","giving","helping","showing","winning","losing","saving","spending",
+        "sharing","learning","teaching","studying","missing","loving","hating","needing","wanting","expecting",
+        "celebrating","enjoying","living","sitting","standing","sleeping","waking","cooking","cleaning"
+    ));
+    private static final Set<String> NON_VERB_ING = new HashSet<>(Arrays.asList(
+        "thing","ring","king","wing","sing","bring","spring","string","morning","evening","building","wedding",
+        "nothing","something","anything","everything","ceiling","feeling","meaning","rating","setting","listing"
+    ));
+    private static final Set<String> WELL_ADVERB_PREV = new HashSet<>(Arrays.asList(
+        "very","as","pretty","so","too","doing","going","went","work","works","worked","feel","feeling","felt",
+        "know","knew","sleep","slept","eat","ate","play","played","get","done","oh","not","quite","really","fairly",
+        "rather","this","that","it","is","was","are","were","be","looks","look","sounds","sound","reads","read",
+        "writes","write","fits","fit","lives","lived","treated","handled","said","put","written","made","built",
+        "designed","organized","paid","fed","known","received","deserved","earned","kept","dressed","behaved",
+        "prepared","rested","ran","spoke","sung","thought","planned","balanced","connected","educated","formatted",
+        "informed","lit","placed","respected","suited","timed","trained","understood","used"
+    ));
+    private static final Set<String> WELL_VERB_NEXT = new HashSet<>(Arrays.asList(
+        "be","see","go","do","get","have","make","take","send","call","meet","try","check","come","start","stop",
+        "finish","leave","talk","figure","find","keep","let","need","plan","bring","buy","pay","fix","help","give",
+        "ask","tell","text","email","message","handle","manage","wait","stay","work","play","watch","show","put",
+        "use","move","run","walk","drive","fly","eat","drink","sleep","catch","hit","know","learn","win","lose",
+        "build","create","share","join","visit","cook","clean","order","book","grab","pick","sort","update","ship",
+        "deliver","reply","respond","confirm","decide","discuss","review","write","read","reach","arrive","land",
+        "return","head","pass","fail","save","spend","sell","add","remove","delete","change","open","close","lock",
+        "unlock","set","test","verify","post","upload","download","install","restart","probably","definitely","also",
+        "just","still","soon","never","always","gladly","happily","easily","quickly","totally","eventually",
+        "certainly","surely","likely"
+    ));
+    private static final Set<String> ID_NOUN_PREV = new HashSet<>(Arrays.asList(
+        "user","email","voter","photo","valid","my","your","his","her","their","our","the","an","a","apple",
+        "google","face","touch","order","transaction","account","login","student","employee","tax","caller","track",
+        "tracking","device","app","client","patient","member","ticket","case","booking","payment","session","job",
+        "group","chat","room","team","channel","video","national","government","govt","aadhaar","aadhar","pan","no",
+        "number","card","copy","proof","new","old","fake","real","wrong","same","unique","numeric","this","that",
+        "what","with","without","by","on","from","for","of","in","give","send","show","need","enter","share","type",
+        "paste","check","verify","upload","scan","forgot","reset","get","find","have","its","school","college",
+        "office","work","bank","upi","gst","insta","instagram","twitter","discord","steam","game","player","wifi",
+        "sim","passport","license","id"
+    ));
+    private static final Set<String> MODAL_D_NEXT = new HashSet<>(Arrays.asList(
+        "love","like","prefer","rather","better","be","have","do","go","say","make","take","give","tell","ask",
+        "get","want","need","hate","never","always","probably","definitely","totally","gladly","happily","really",
+        "just","appreciate","suggest","recommend","buy","pay","try","call","send","check","wait","stay","leave",
+        "come","meet","see","help","keep","pick","choose","assume","guess","think","expect","imagine","forget",
+        "remember","miss","swap","skip","pass","agree","disagree","swear","bet"
+    ));
+    private static final Set<String> ITS_CONTRACTION_NEXT = new HashSet<>(Arrays.asList(
+        "a","an","not","so","very","too","really","pretty","quite","just","okay","ok","fine","good","great","nice",
+        "cool","bad","hard","easy","fun","sad","weird","crazy","amazing","awesome","beautiful","true","false","clear",
+        "simple","possible","impossible","important","normal","ready","done","over","late","early","here","there",
+        "up","down","out","off","back","gone","been","going","gonna","getting","working","happening","raining",
+        "snowing","sunny","cold","hot","warm","dark","bright","worth","almost","already","always","never","still",
+        "also","only","probably","definitely","actually","literally","completely","totally","better","worse","easier",
+        "harder","cheaper","safer","faster","slower","bigger","smaller","closer","more","less","such","because",
+        "called","named","meant","supposed","trying","me","you","us","him","her","them","alright","funny","scary",
+        "boring","exciting","frustrating","annoying","stressful","helpful","useful","confusing","interesting",
+        "surprising","obvious","safe","fair","time","about","no","all","my","your","our","his","their","like"
+    ));
+    private static final Set<String> ITS_TIME_BAD_PREV = new HashSet<>(Arrays.asList("in","during","of","from","at","before","after"));
+    private static final Set<String> HELL_BAD_PREV = new HashSet<>(Arrays.asList(
+        "the","in","to","of","from","what","like","go","living","literal","through","oh","bloody","damn",
+        "freaking","pure","total","utter","absolute","sheer","freezing","cold","hot","raising","give","raised","all","no","for"
+    ));
+    private static final Set<String> SHELL_BAD_PREV = new HashSet<>(Arrays.asList(
+        "a","an","the","sea","egg","turtle","hard","soft","outer","inner","snail","clam","crab","bomb","taco",
+        "pasta","bash","linux","command","unix","power","reverse","secure","ssh","interactive","login","empty",
+        "broken","cracked","protective","thin","thick","my","your","its","their","this","that"
+    ));
+    private static final Set<String> SHED_BAD_PREV = new HashSet<>(Arrays.asList(
+        "a","an","the","to","wood","wooden","garden","tool","storage","bike","old","new","tiny","small","big",
+        "backyard","tear","tears","blood","light","weight","skin","fur","hair","leaves","water","my","your","his",
+        "her","our","their","this","that","have","has","had","did","not","never","just","also","already","would",
+        "will","could","should","can","may","might","must"
+    ));
+    private static final Set<String> WED_BAD_PREV = new HashSet<>(Arrays.asList(
+        "to","get","got","getting","newly","just","recently","happily","soon","secretly","will","would","they",
+        "she","he","be","are","were","been","being","never","always","ever"
+    ));
+    private static final Set<String> THIRD_PERSON_VERB_NEXT = new HashSet<>(Arrays.asList(
+        "be","go","do","get","have","make","take","see","say","come","call","send","tell","ask","give","help","try",
+        "find","keep","leave","meet","need","want","know","love","hate","never","always","probably","definitely",
+        "also","just","still","soon","not"
+    ));
+    static {
+        AMBIGUOUS_CONTRACTIONS.put("ill", "I'll");
+        AMBIGUOUS_CONTRACTIONS.put("were", "we're");
+        AMBIGUOUS_CONTRACTIONS.put("well", "we'll");
+        AMBIGUOUS_CONTRACTIONS.put("id", "I'd");
+        AMBIGUOUS_CONTRACTIONS.put("its", "it's");
+        AMBIGUOUS_CONTRACTIONS.put("hell", "he'll");
+        AMBIGUOUS_CONTRACTIONS.put("shell", "she'll");
+        AMBIGUOUS_CONTRACTIONS.put("shed", "she'd");
+        AMBIGUOUS_CONTRACTIONS.put("wed", "we'd");
     }
 
     // Expanded natural English bigram next-word predictions (used ONLY after whitespace!)
@@ -766,19 +984,109 @@ public class PredictionEngine {
      * so rapid Space taps never miss fixes or apply a stale background suggestion.
      */
     public static String quickAutoCorrect(String langCode, String cleanToken) {
+        return quickAutoCorrect(langCode, "", cleanToken, false);
+    }
+
+    /**
+     * Context-aware O(1) synchronous check for Space/Enter/punctuation auto-correct
+     * (contractions, lowercase i' forms, dotted abbreviations, and "ill" -> "I'll").
+     */
+    public static String quickAutoCorrect(String langCode, String prevWord, String cleanToken, boolean isSentenceStart) {
         if (cleanToken == null || cleanToken.isEmpty()) return null;
         String code = (langCode == null || langCode.isEmpty()) ? "en" : langCode;
         Locale loc = "en".equals(code) ? Locale.US : Locale.ROOT;
         String low = cleanToken.toLowerCase(loc);
+        String prevLow = prevWord == null ? "" : prevWord.toLowerCase(loc).replaceAll("^[^a-z0-9']+|[^a-z0-9']+$", "");
+        boolean firstCap = Character.isUpperCase(cleanToken.charAt(0));
+        boolean allCaps = cleanToken.length() > 1 && cleanToken.equals(cleanToken.toUpperCase(loc));
+
         Set<String> uw = USER_WORDS.get(code);
         if (uw != null && uw.contains(low) && !"i".equals(low)) return null;
+
+        if ("en".equals(code)) {
+            if ("ill".equals(low) && !allCaps) {
+                if (isSentenceStart || prevLow.isEmpty() || !ILL_ADJ_PREV.contains(prevLow)) {
+                    return "I'll";
+                }
+                return null;
+            }
+            if ("ms".equals(low) && !allCaps) {
+                if (!prevLow.isEmpty() && Character.isDigit(prevLow.charAt(prevLow.length() - 1))) {
+                    return null;
+                }
+                return "Ms.";
+            }
+        }
+
         String fix = "en".equals(code) ? AUTOCORRECT.get(low)
             : (MultiLangPredictions.FIXES.get(code) != null ? MultiLangPredictions.FIXES.get(code).get(low) : null);
         if (fix == null || isExplicit(fix)) return null;
-        boolean firstCap = Character.isUpperCase(cleanToken.charAt(0));
-        boolean allCaps = cleanToken.length() > 1 && cleanToken.equals(cleanToken.toUpperCase(loc));
         String out = matchCase(fix, firstCap, allCaps, cleanToken, code);
         return out.equals(cleanToken) ? null : out;
+    }
+
+    /**
+     * Two-word retroactive auto-punctuation for ambiguous English contractions
+     * ("were going" -> "we're going", "well see" -> "we'll see", "its a" -> "it's a", "id love" -> "I'd love", etc.)
+     * plus safety revert ("I'll effects" -> "ill effects"). Returns replacement for prevWord or null.
+     */
+    public static String contextualPrevWordFix(String langCode, String prevPrevWord, String prevWord, String currWord) {
+        if (!"en".equals(langCode) || prevWord == null || prevWord.isEmpty() || currWord == null || currWord.isEmpty()) {
+            return null;
+        }
+        String prevLow = prevWord.toLowerCase(Locale.US);
+        String ppLow = prevPrevWord == null ? "" : prevPrevWord.toLowerCase(Locale.US).replaceAll("^[^a-z0-9']+|[^a-z0-9']+$", "");
+        String curLow = currWord.toLowerCase(Locale.US).replaceAll("^[^a-z']+|[^a-z']+$", "");
+        if (curLow.isEmpty()) return null;
+
+        boolean prevAllCaps = prevWord.length() > 1 && prevWord.equals(prevWord.toUpperCase(Locale.US));
+        boolean prevFirstCap = Character.isUpperCase(prevWord.charAt(0));
+
+        // Safety revert when "ill" was converted to "I'll" before a noun/hyphen-style modifier
+        if ("i'll".equals(prevLow) && ILL_NOUN_NEXT.contains(curLow)) {
+            return prevFirstCap && prevWord.equals("I'll") && ppLow.isEmpty() ? "Ill" : "ill";
+        }
+        if (prevAllCaps) return null; // Never rewrite "ID", "ITS", "HELL", "WELL", etc.
+
+        Set<String> uw = USER_WORDS.get("en");
+        if (uw != null && uw.contains(prevLow)) return null;
+
+        if ("were".equals(prevLow)) {
+            boolean isVerbIng = curLow.length() >= 5 && curLow.endsWith("ing") && !NON_VERB_ING.contains(curLow);
+            if (!WERE_PLURAL_PREV.contains(ppLow) && (WERE_CONTRACTION_NEXT.contains(curLow) || isVerbIng)) {
+                return prevFirstCap ? "We're" : "we're";
+            }
+        } else if ("well".equals(prevLow)) {
+            if (!WELL_ADVERB_PREV.contains(ppLow) && WELL_VERB_NEXT.contains(curLow)) {
+                return prevFirstCap ? "We'll" : "we'll";
+            }
+        } else if ("id".equals(prevLow)) {
+            if (!ID_NOUN_PREV.contains(ppLow) && MODAL_D_NEXT.contains(curLow)) {
+                return "I'd";
+            }
+        } else if ("its".equals(prevLow)) {
+            if ("time".equals(curLow) && ITS_TIME_BAD_PREV.contains(ppLow)) return null;
+            if (ITS_CONTRACTION_NEXT.contains(curLow)) {
+                return prevFirstCap ? "It's" : "it's";
+            }
+        } else if ("hell".equals(prevLow)) {
+            if (!HELL_BAD_PREV.contains(ppLow) && THIRD_PERSON_VERB_NEXT.contains(curLow)) {
+                return prevFirstCap ? "He'll" : "he'll";
+            }
+        } else if ("shell".equals(prevLow)) {
+            if (!SHELL_BAD_PREV.contains(ppLow) && THIRD_PERSON_VERB_NEXT.contains(curLow)) {
+                return prevFirstCap ? "She'll" : "she'll";
+            }
+        } else if ("shed".equals(prevLow)) {
+            if (!SHED_BAD_PREV.contains(ppLow) && MODAL_D_NEXT.contains(curLow)) {
+                return prevFirstCap ? "She'd" : "she'd";
+            }
+        } else if ("wed".equals(prevLow)) {
+            if (!WED_BAD_PREV.contains(ppLow) && MODAL_D_NEXT.contains(curLow)) {
+                return prevFirstCap ? "We'd" : "we'd";
+            }
+        }
+        return null;
     }
 
     /**
@@ -1099,11 +1407,12 @@ public class PredictionEngine {
             return new Result(Arrays.asList("I'm", "I", "The"), 1, null);
         }
 
+        String prevWord = parts.length >= 2 ? parts[parts.length - 2] : "";
         String low = cleanToken.toLowerCase(Locale.US);
         boolean firstCap = Character.isUpperCase(cleanToken.charAt(0));
         boolean allCaps = cleanToken.length() > 1 && cleanToken.equals(cleanToken.toUpperCase(Locale.US));
 
-        return analyzeWithIndex(code, index, cleanToken, low, firstCap, allCaps, true, null);
+        return analyzeWithIndex(code, index, cleanToken, low, prevWord, firstCap, allCaps, true, null);
     }
 
     private static Result analyzeNonEnglish(String before, String langCode) {
@@ -1133,7 +1442,7 @@ public class PredictionEngine {
         boolean firstCap = Character.isUpperCase(cleanToken.charAt(0));
         boolean allCaps = cleanToken.length() > 1 && cleanToken.equals(cleanToken.toUpperCase(Locale.ROOT)) && !cleanToken.equals(low);
         Map<String, String> fixes = MultiLangPredictions.FIXES.get(langCode);
-        return analyzeWithIndex(langCode, index, cleanToken, low, firstCap, allCaps, isLatinScript(langCode), fixes);
+        return analyzeWithIndex(langCode, index, cleanToken, low, "", firstCap, allCaps, isLatinScript(langCode), fixes);
     }
 
     private static boolean isLatinScript(String code) {
@@ -1154,7 +1463,7 @@ public class PredictionEngine {
 
     private static Result analyzeWithIndex(
             String langCode, LangIndex index,
-            String cleanToken, String low,
+            String cleanToken, String low, String prevWord,
             boolean firstCap, boolean allCaps,
             boolean latinQwerty, Map<String, String> customFixes
     ) {
@@ -1167,12 +1476,23 @@ public class PredictionEngine {
         String directFix = "en".equals(langCode)
             ? AUTOCORRECT.get(low)
             : (customFixes != null ? customFixes.get(low) : null);
+        boolean isContextFix = false;
+        if ("en".equals(langCode) && directFix == null && !inUserDict && !allCaps) {
+            String prevLow = prevWord == null ? "" : prevWord.toLowerCase(Locale.US).replaceAll("^[^a-z0-9']+|[^a-z0-9']+$", "");
+            if ("ill".equals(low) && (prevLow.isEmpty() || !ILL_ADJ_PREV.contains(prevLow))) {
+                directFix = "I'll";
+                isContextFix = true;
+            } else if ("ms".equals(low) && (prevLow.isEmpty() || !Character.isDigit(prevLow.charAt(prevLow.length() - 1)))) {
+                directFix = "Ms.";
+                isContextFix = true;
+            }
+        }
         if (directFix != null && isExplicit(directFix)) directFix = null;
         if (directFix != null) {
             String casedFix = matchCase(directFix, firstCap, allCaps, cleanToken, langCode);
             if (casedFix.equals(cleanToken)) directFix = null;
         }
-        if (exactRank != null && exactRank <= 55000 && directFix != null && !"i".equals(low) && !AUTOCORRECT.containsKey(low)) {
+        if (exactRank != null && exactRank <= 55000 && directFix != null && !"i".equals(low) && !isContextFix && !AUTOCORRECT.containsKey(low)) {
             directFix = null;
         }
         // Also don't auto-overwrite a word user explicitly taught!
@@ -1299,11 +1619,17 @@ public class PredictionEngine {
             }
         } else if (exactValid && !(exactRank != null && exactRank > 55000 && !inUserDict && !fuzzyCands.isEmpty() && fuzzyCands.get(0).rank < 2000 && fuzzyCands.get(0).editCost <= 0.75f)) {
             // User typed a valid complete word! Keep it in CENTER (do NOT overwrite on Space!)
-            // Show only genuine LONGER extensions if available; leave unused slots EMPTY ("")!
+            // Show only genuine LONGER extensions (or an ambiguous apostrophe contraction chip like we're/we'll/I'd/it's)!
             center = (exactRank != null && !firstCap && !allCaps && index.words[exactRank].equals("I"))
                 ? "I" : cleanToken;
-            if (!prefixCands.isEmpty()) left = matchCase(prefixCands.get(0).word, firstCap, allCaps, cleanToken, langCode);
-            if (prefixCands.size() > 1) right = matchCase(prefixCands.get(1).word, firstCap, allCaps, cleanToken, langCode);
+            String ambig = "en".equals(langCode) && !allCaps ? AMBIGUOUS_CONTRACTIONS.get(low) : null;
+            if (ambig != null) {
+                left = matchCase(ambig, firstCap, false, cleanToken, langCode);
+                if (!prefixCands.isEmpty()) right = matchCase(prefixCands.get(0).word, firstCap, allCaps, cleanToken, langCode);
+            } else {
+                if (!prefixCands.isEmpty()) left = matchCase(prefixCands.get(0).word, firstCap, allCaps, cleanToken, langCode);
+                if (prefixCands.size() > 1) right = matchCase(prefixCands.get(1).word, firstCap, allCaps, cleanToken, langCode);
+            }
         } else if (!prefixCands.isEmpty() || !fuzzyCands.isEmpty()) {
             ScoredCand bestPrefix = prefixCands.isEmpty() ? null : prefixCands.get(0);
             ScoredCand bestFuzzy = fuzzyCands.isEmpty() ? null : fuzzyCands.get(0);
@@ -1417,9 +1743,11 @@ public class PredictionEngine {
 
     private static String matchCase(String suggestion, boolean firstCap, boolean allCaps, String raw, String lang) {
         if ("en".equals(lang) && (suggestion.equals("I") || suggestion.startsWith("I'"))) return suggestion;
-        // Preserve intentional mixed-case brands ("WhatsApp", "YouTube", "iPhone") and dotted abbreviations ("e.g.", "i.e.")
+        // Preserve intentional mixed-case brands ("WhatsApp", "YouTube", "iPhone") and dotted abbreviations
         if ("en".equals(lang) && (suggestion.equals("WhatsApp") || suggestion.equals("YouTube")
-                || suggestion.equals("iPhone") || suggestion.equals("e.g.") || suggestion.equals("i.e."))) {
+                || suggestion.equals("iPhone") || suggestion.equals("e.g.") || suggestion.equals("i.e.")
+                || suggestion.equals("vs.") || suggestion.equals("etc.") || suggestion.equals("approx.")
+                || suggestion.equals("dept.") || suggestion.equals("govt.") || suggestion.equals("esp."))) {
             return allCaps && raw.length() > 1 ? suggestion.toUpperCase(Locale.US) : suggestion;
         }
         Locale loc = "en".equals(lang) ? Locale.US : Locale.ROOT;
