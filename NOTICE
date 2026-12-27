@@ -4,11 +4,12 @@ Repository: https://github.com/altshahid786-debug/TypewriterKeyboard
 
 OWNERSHIP & COPYRIGHT NOTICE
 ----------------------------
-Typewriter Keyboard is released as open-source software under the MIT License
-(see the LICENSE file in this repository).
+Historical and current releases up through v2.4.0 are distributed under the
+MIT License (see the LICENSE file in this repository). Future releases may
+follow the dual-licensing structure described in LICENSING.md.
 
-Publishing this project as open source grants users the permissions listed in
-the MIT License, subject to its conditions. It does NOT transfer, waive, or
+Publishing this project publicly grants only the permissions stated in the
+applicable LICENSE file for each release. It does NOT transfer, waive, or
 surrender copyright or ownership. All copyright, original authorship, and
 project ownership remain with Md Shahid.
 
@@ -18,7 +19,7 @@ If you use, fork, modify, or redistribute any substantial portion of this
 software:
 
 1. You must retain the original copyright notice ("Copyright (c) 2026 Md
-   Shahid") and the full MIT License text, as required by the LICENSE file.
+   Shahid") and the applicable license text for that release (see LICENSE).
 2. Please credit the original project and repository where practical.
 3. The name "Typewriter Keyboard" (as used for this official project), its
    project identity, and the developer name "Md Shahid" may not be used to
@@ -27,7 +28,7 @@ software:
 
 This NOTICE file clarifies ownership, attribution, and brand expectations. It
 does not add restrictions that conflict with the permissions granted by the
-MIT License in LICENSE.
+applicable LICENSE file (and see LICENSING.md for the full licensing policy).
 
 THIRD-PARTY COMPONENTS & PALETTES
 ---------------------------------

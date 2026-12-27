@@ -216,6 +216,8 @@ Network access is used only by four optional features:
 Planned features, experimental ideas, and upcoming milestones (`v2.3` stability through `v3.0`) are tracked in **[ROADMAP.md](ROADMAP.md)**. *(Items listed there are proposed future work, not currently available functionality.)*
 
 ## License & Ownership
-Licensed under the **[MIT License](LICENSE)** — **Copyright (c) 2026 Md Shahid**.
+Copyright © 2026 **Md Shahid**. All rights reserved, except where expressly stated otherwise.
 
-Making this project open source grants license permissions under MIT — it does **not** transfer or surrender ownership. Original authorship, copyright, and project ownership remain with **Md Shahid**. See **[NOTICE](NOTICE)** for full ownership, attribution, name-usage, and third-party notices. *(Forks and redistributions must keep the copyright and license notice and must not imply official endorsement by Md Shahid.)*
+- **Current & historical releases (up to `v2.4.0`):** Licensed under the **[MIT License](LICENSE)** (previously granted MIT permissions remain valid for those releases).
+- **Licensing Policy & Future Editions:** See **[LICENSING.md](LICENSING.md)** for full details on ownership, potential future **Community Edition (`GPL-3.0-or-later`)** releases, separate **Commercial Edition** licensing, branding restrictions, third-party components, and contributions.
+- **Attribution & Notices:** See **[NOTICE](NOTICE)** for copyright, name-usage, and third-party notices.
