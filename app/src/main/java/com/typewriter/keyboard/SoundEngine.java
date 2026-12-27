@@ -143,6 +143,20 @@ public class SoundEngine {
         if (pool != null && bellId != 0) pool.play(bellId, 0.78f, 0.78f, 1, 0, 1.0f);
     }
 
+    public void playIntroClack(float gain) {
+        if (!cachedEnabled || pool == null) return;
+        int[] ids = packIds.get("typewriter");
+        if (ids == null || ids[0] == 0) return;
+        float v = Math.min(0.45f, cachedVol * gain);
+        pool.play(ids[0], v, v, 0, 0, 0.90f + rng.nextFloat() * 0.22f);
+    }
+
+    public void playIntroBell() {
+        if (!cachedEnabled || pool == null || bellId == 0) return;
+        float v = Math.min(0.48f, cachedVol * 0.62f);
+        pool.play(bellId, v, v, 0, 0, 1.02f);
+    }
+
     public void release() {
         if (pool != null) {
             try { pool.release(); } catch (Exception ignored) {}

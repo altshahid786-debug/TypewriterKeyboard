@@ -3,7 +3,14 @@
 A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **5 synthesized mechanical switch sound packs**, **SHARK² Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **Squircle / Wide Ergonomic Spacing + Smart Tap Border Correction**, **18 universal layouts & scripts**, **393,855-word clean explicit-filtered offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **Wispr Flow–style Hinglish Voice Dictation**, **36-language live translation + Auto-Detect**, and **26 color themes + 12 backspace accents**.
 
 ## Download APK
-Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v2.2.3.apk`), or download the latest build from **Actions → Build Android APK**.
+Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v2.2.4.apk`), or download the latest build from **Actions → Build Android APK**.
+
+## What's New in v2.2.4 (Cinematic Animated Typewriter Intro)
+- **Full-Screen Mechanical Typewriter Intro (`TypewriterIntroView`)**:
+  - Replaced the broken `WRAP_CONTENT` intro splash (which wrapped `"Typewriter"` on narrow layout passes) with a custom full-screen `Canvas`-rendered vintage mechanical typewriter animation.
+  - **Live Typing**: Warm archival cream paper rises from a ribbed rubber platen roller with chrome knobs & carriage return lever, typing **`Typewriter`** / **`Keyboard`** character-by-character with a blinking ink cursor, letterpress ink shadow, subtle paper bounce, brass/teal sweeping divider rule, and **`Developed by Md Shahid`** cleanly fitted underneath on one crisp line.
+  - **Interactive Mini Mechanics**: Curved 13-bar steel type-basket with flicking striker hammers + teal ink-ring pulse, miniature 3-row chrome-rimmed round keys & Spacebar that depress and glow as each matching letter types, diagonal paper sheen sweep, and soft vintage typewriter clack + brass bell (automatically silenced in Vibrate/Silent mode or when sound is OFF).
+  - **Responsive & Safe**: `fitTextSize()` guarantees zero wrapping or clipping on any screen size, respects system bar/cutout insets, supports instant **tap anywhere to skip**, and includes a **`↺ Replay Intro`** button in the app footer.
 
 ## What's New in v2.2.3 (App Intro & Developer Credits)
 - **App Intro Screen**: Added a smooth dark mechanical intro splash screen on app launch displaying **`Typewriter Keyboard`** with **`Developed by Md Shahid`** underneath in small monospace lettering (with embossed `T` badge, teal divider, gentle fade/scale animation, and tap-to-skip). Skipped on screen rotation and direct mic-permission launches.
@@ -130,7 +137,7 @@ Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid
 - **Companion Setup & Test App**: 2-step **Enable → Switch** setup, live interactive preview keyboard, 18-language manager, 26-theme gallery, 12 backspace colors, Flow Voice / Mic permission controls, Key Shape/Spacing/Smart Tap/Explicit Filter toggles, and full Layout/Landscape/Pro Tools settings.
 
 ## Install on Android
-1. Download `TypewriterKeyboard-v2.2.3.apk` from Releases.
+1. Download `TypewriterKeyboard-v2.2.4.apk` from Releases.
 2. Open the APK on your Android phone (allow *Install unknown apps* if prompted). Updates install cleanly over prior builds (same signing key).
 3. Launch **Typewriter Keyboard**, tap **1. Enable Keyboard**, then **2. Switch Keyboard**.
 4. *(Optional)* Tap **Grant Mic** in the app for Voice Dictation.
@@ -141,7 +148,7 @@ Requires JDK 17+ and Android SDK (API 35).
 ```bash
 # Fast zero-dependency SDK build (no Maven download needed):
 ./build-apk.sh
-# Output: TypewriterKeyboard-v2.2.3.apk
+# Output: TypewriterKeyboard-v2.2.4.apk
 ```
 
 You can also open the folder directly in **Android Studio** using the included `build.gradle.kts` files.

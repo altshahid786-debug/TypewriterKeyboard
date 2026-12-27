@@ -29,8 +29,7 @@ public class MainActivity extends Activity {
     private LinearLayout themesWrap, bsWrap, togglesWrap, feelRow, langsWrap, voiceTogglesWrap;
     private LinearLayout proTogglesWrap, heightRow, packRow, volRow, spaceRow, oneHandRow, shapeRow, spacingRow;
     private View introOverlay;
-    private final android.os.Handler introHandler = new android.os.Handler(android.os.Looper.getMainLooper());
-    private Runnable introDismissRunnable;
+    private FrameLayout hostFrame;
 
     private int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density); }
     private float dpf(float v) { return v * getResources().getDisplayMetrics().density; }
@@ -72,7 +71,7 @@ public class MainActivity extends Activity {
         TextView t1 = new TextView(this);
         t1.setText("Typewriter Keyboard"); t1.setTextSize(18f); t1.setTypeface(Typeface.DEFAULT_BOLD); t1.setTextColor(Color.WHITE);
         TextView t2 = new TextView(this);
-        t2.setText("Developed by Md Shahid · v2.2.3"); t2.setTextSize(11.5f); t2.setTextColor(Color.parseColor("#9BA4B2"));
+        t2.setText("Developed by Md Shahid · v2.2.4"); t2.setTextSize(11.5f); t2.setTextColor(Color.parseColor("#9BA4B2"));
         titleCol.addView(t1); titleCol.addView(t2);
 
         TextView dingBtn = new TextView(this);
@@ -442,119 +441,58 @@ public class MainActivity extends Activity {
         footSub.setGravity(Gravity.CENTER);
         footSub.setPadding(0, dp(2), 0, 0);
         TextView footVer = new TextView(this);
-        footVer.setText("v2.2.3");
+        footVer.setText("v2.2.4");
         footVer.setTextSize(10.5f);
         footVer.setTextColor(Color.parseColor("#94A3B8"));
         footVer.setGravity(Gravity.CENTER);
-        footVer.setPadding(0, dp(1), 0, 0);
+        footVer.setPadding(0, dp(1), 0, dp(8));
+
+        TextView replayBtn = new TextView(this);
+        replayBtn.setText("↺ Replay Intro");
+        replayBtn.setTextSize(11.5f);
+        replayBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        replayBtn.setTextColor(Color.parseColor("#0F766E"));
+        replayBtn.setBackground(cardBg(Color.parseColor("#F0FDFA"), Color.parseColor("#99F6E4"), dp(1), 14));
+        replayBtn.setPadding(dp(14), dp(6), dp(14), dp(6));
+        replayBtn.setOnClickListener(v -> showIntro());
+
         footer.addView(footTitle);
         footer.addView(footSub);
         footer.addView(footVer);
+        footer.addView(replayBtn);
         content.addView(footer);
 
         scroll.addView(content);
         root.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        FrameLayout host = new FrameLayout(this);
-        host.addView(root, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        hostFrame = new FrameLayout(this);
+        hostFrame.addView(root, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         boolean isMicLaunch = getIntent() != null && getIntent().getBooleanExtra("request_mic", false);
         if (savedInstanceState == null && !isMicLaunch) {
-            introOverlay = buildIntroOverlay(host);
-            host.addView(introOverlay, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            showIntro();
         }
 
-        setContentView(host);
+        setContentView(hostFrame);
         refreshAll();
         handleMicIntent(getIntent());
     }
 
-    private View buildIntroOverlay(FrameLayout host) {
-        FrameLayout overlay = new FrameLayout(this);
-        overlay.setBackgroundColor(Color.parseColor("#14181E"));
-        overlay.setClickable(true);
-        overlay.setFocusable(true);
-        overlay.setElevation(dpf(24f));
-
-        LinearLayout center = new LinearLayout(this);
-        center.setOrientation(LinearLayout.VERTICAL);
-        center.setGravity(Gravity.CENTER_HORIZONTAL);
-        center.setPadding(dp(28), dp(24), dp(28), dp(24));
-
-        TextView badge = new TextView(this);
-        badge.setText("T");
-        badge.setTextSize(34f);
-        badge.setGravity(Gravity.CENTER);
-        badge.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
-        badge.setTextColor(Color.parseColor("#1A1E24"));
-        GradientDrawable badgeBg = new GradientDrawable();
-        badgeBg.setShape(GradientDrawable.OVAL);
-        badgeBg.setColor(Color.parseColor("#FBFBFD"));
-        badgeBg.setStroke(dp(3.5f), Color.parseColor("#AEB6C2"));
-        badge.setBackground(badgeBg);
-        badge.setAlpha(0f);
-        badge.setScaleX(0.86f);
-        badge.setScaleY(0.86f);
-        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(76), dp(76));
-        bLp.bottomMargin = dp(20);
-        center.addView(badge, bLp);
-
-        LinearLayout textGroup = new LinearLayout(this);
-        textGroup.setOrientation(LinearLayout.VERTICAL);
-        textGroup.setGravity(Gravity.CENTER_HORIZONTAL);
-        textGroup.setAlpha(0f);
-        textGroup.setTranslationY(dpf(12f));
-
-        TextView title = new TextView(this);
-        title.setText("Typewriter Keyboard");
-        title.setTextSize(26f);
-        title.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
-        title.setTextColor(Color.parseColor("#F9FAFB"));
-        title.setLetterSpacing(0.03f);
-        title.setGravity(Gravity.CENTER);
-        textGroup.addView(title);
-
-        View accentRule = new View(this);
-        accentRule.setBackgroundColor(Color.parseColor("#14B8A6"));
-        LinearLayout.LayoutParams arLp = new LinearLayout.LayoutParams(dp(52), dp(2));
-        arLp.topMargin = dp(10);
-        arLp.bottomMargin = dp(10);
-        textGroup.addView(accentRule, arLp);
-
-        TextView credit = new TextView(this);
-        credit.setText("Developed by Md Shahid");
-        credit.setTextSize(12.5f);
-        credit.setTypeface(Typeface.MONOSPACE);
-        credit.setTextColor(Color.parseColor("#9BA4B2"));
-        credit.setLetterSpacing(0.05f);
-        credit.setGravity(Gravity.CENTER);
-        textGroup.addView(credit);
-
-        center.addView(textGroup);
-        FrameLayout.LayoutParams cLp = new FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        overlay.addView(center, cLp);
-
-        badge.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(420L).start();
-        textGroup.animate().alpha(1f).translationY(0f).setStartDelay(120L).setDuration(480L).start();
-
-        final Runnable dismiss = () -> dismissIntro(host, overlay);
-        introDismissRunnable = dismiss;
-        overlay.setOnClickListener(v -> dismissIntro(host, overlay));
-        introHandler.postDelayed(dismiss, 1750L);
-        return overlay;
+    private void showIntro() {
+        if (hostFrame == null) return;
+        dismissIntroNow();
+        final TypewriterIntroView view = new TypewriterIntroView(this, sound, this::dismissIntroNow);
+        introOverlay = view;
+        hostFrame.addView(view, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
     }
 
-    private void dismissIntro(FrameLayout host, View overlay) {
-        if (overlay == null || introOverlay == null) return;
+    private void dismissIntroNow() {
+        if (introOverlay == null || hostFrame == null) return;
+        View old = introOverlay;
         introOverlay = null;
-        if (introDismissRunnable != null) {
-            introHandler.removeCallbacks(introDismissRunnable);
-            introDismissRunnable = null;
-        }
-        overlay.animate().alpha(0f).setDuration(320L).withEndAction(() -> {
-            try { host.removeView(overlay); } catch (Exception ignored) {}
-        }).start();
+        if (old instanceof TypewriterIntroView) ((TypewriterIntroView) old).cancel();
+        try { hostFrame.removeView(old); } catch (Exception ignored) {}
     }
 
     @Override protected void onNewIntent(Intent intent) {
@@ -1072,7 +1010,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
-        introHandler.removeCallbacksAndMessages(null);
+        dismissIntroNow();
         sound.release();
         super.onDestroy();
     }
