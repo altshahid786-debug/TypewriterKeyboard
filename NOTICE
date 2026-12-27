@@ -4,9 +4,11 @@ Repository: https://github.com/altshahid786-debug/TypewriterKeyboard
 
 OWNERSHIP & COPYRIGHT NOTICE
 ----------------------------
-Historical and current releases up through v2.4.0 are distributed under the
-MIT License (see the LICENSE file in this repository). Future releases may
-follow the dual-licensing structure described in LICENSING.md.
+Typewriter Keyboard (current repository and future Community Edition releases)
+is licensed under the GNU General Public License v3.0 or later
+(GPL-3.0-or-later; see the LICENSE file in this repository). Earlier
+historical releases up through v2.4.0 were previously distributed under the MIT
+License and remain governed by those original terms (see LICENSING.md).
 
 Publishing this project publicly grants only the permissions stated in the
 applicable LICENSE file for each release. It does NOT transfer, waive, or

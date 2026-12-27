@@ -218,6 +218,7 @@ Planned features, experimental ideas, and upcoming milestones (`v2.3` stability 
 ## License & Ownership
 Copyright © 2026 **Md Shahid**. All rights reserved, except where expressly stated otherwise.
 
-- **Current & historical releases (up to `v2.4.0`):** Licensed under the **[MIT License](LICENSE)** (previously granted MIT permissions remain valid for those releases).
-- **Licensing Policy & Future Editions:** See **[LICENSING.md](LICENSING.md)** for full details on ownership, potential future **Community Edition (`GPL-3.0-or-later`)** releases, separate **Commercial Edition** licensing, branding restrictions, third-party components, and contributions.
+- **Current repository & future Community Edition releases:** Licensed under the **[GNU General Public License v3.0 or later (`GPL-3.0-or-later`)](LICENSE)**.
+- **Historical releases (up through `v2.4.0`):** Previously distributed under the MIT License (those earlier releases remain under MIT; see `LICENSING.md` Section 2).
+- **Licensing Policy & Commercial Edition:** See **[LICENSING.md](LICENSING.md)** for full details on ownership, separate commercial licensing, branding restrictions, third-party components, and contributions.
 - **Attribution & Notices:** See **[NOTICE](NOTICE)** for copyright, name-usage, and third-party notices.
