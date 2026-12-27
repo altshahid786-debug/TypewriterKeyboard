@@ -255,6 +255,33 @@ public class Prefs {
     public boolean isVoiceCleanFillers() { return sp.getBoolean("voice_clean_fillers", true); }
     public void setVoiceCleanFillers(boolean v) { sp.edit().putBoolean("voice_clean_fillers", v).apply(); }
 
+    // --- v2.3.0-ai Experimental Local LiteRT-LM Model Settings ---
+    public String getAiModelPath() { return sp.getString("ai_model_path", ""); }
+    public void setAiModelPath(String v) { sp.edit().putString("ai_model_path", v == null ? "" : v).apply(); }
+
+    public String getAiModelName() { return sp.getString("ai_model_name", ""); }
+    public void setAiModelName(String v) { sp.edit().putString("ai_model_name", v == null ? "" : v).apply(); }
+
+    public long getAiModelSizeBytes() { return sp.getLong("ai_model_size_bytes", 0L); }
+    public void setAiModelSizeBytes(long v) { sp.edit().putLong("ai_model_size_bytes", Math.max(0L, v)).apply(); }
+
+    public String getAiBackend() { return sp.getString("ai_backend", "auto"); } // auto | gpu | cpu
+    public void setAiBackend(String v) {
+        String clean = (v == null || v.isEmpty()) ? "auto" : v;
+        sp.edit().putString("ai_backend", clean).apply();
+    }
+
+    public int getAiIdleUnloadSec() { return sp.getInt("ai_idle_unload_sec", 60); }
+    public void setAiIdleUnloadSec(int sec) { sp.edit().putInt("ai_idle_unload_sec", Math.max(15, sec)).apply(); }
+
+    public void clearAiModel() {
+        sp.edit()
+            .remove("ai_model_path")
+            .remove("ai_model_name")
+            .remove("ai_model_size_bytes")
+            .apply();
+    }
+
     public List<String> getSnippets() {
         String raw = sp.getString("snippets_json", null);
         if (raw == null || raw.isEmpty()) {

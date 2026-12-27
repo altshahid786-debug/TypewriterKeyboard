@@ -1,8 +1,8 @@
-name: Build Android APK
+name: Build Android APK (LiteRT-LM AI)
 
 on:
   push:
-    branches: [ main ]
+    branches: [ ai-litertlm ]
   workflow_dispatch:
 
 jobs:
@@ -21,11 +21,19 @@ jobs:
         run: |
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Build Signed APK
-        run: chmod +x build-apk.sh && ./build-apk.sh
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Build Debug APK with LiteRT-LM 0.20.0
+        run: |
+          gradle assembleDebug --stacktrace --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk TypewriterKeyboard-v2.3.0-ai-litertlm.apk
+          ls -lh TypewriterKeyboard-v2.3.0-ai-litertlm.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TypewriterKeyboard-v2.2.5
-          path: TypewriterKeyboard-v2.2.5.apk
+          name: TypewriterKeyboard-v2.3.0-ai-litertlm
+          path: TypewriterKeyboard-v2.3.0-ai-litertlm.apk

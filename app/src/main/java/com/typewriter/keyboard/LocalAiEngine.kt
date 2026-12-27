@@ -1,0 +1,838 @@
+package com.typewriter.keyboard
+
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.StatFs
+import android.provider.OpenableColumns
+import android.util.Log
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.MessageCallback
+import com.google.ai.edge.litertlm.SamplerConfig
+import java.io.File
+import java.io.FileOutputStream
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Application-scoped local LiteRT-LM runner for Bring-Your-Own `.litertlm` models
+ * (e.g., Gemma 4 E2B, Gemma 3 270M IT, Qwen3 0.6B).
+ *
+ * Strictly follows Android LiteRT-LM lifecycle mandates:
+ *  - Single dedicated thread (`tw-litertlm`) owns Engine & Conversation operations.
+ *  - Engine.initialize() runs off the main thread and Engine is stored only after init returns.
+ *  - Conversation is always closed before Engine, each at most once, setting fields to null.
+ *  - Never closes while streaming: calls cancelProcess() first and waits for terminal callback
+ *    (with a safety timeout in case a backend omits the cancel terminal signal).
+ */
+class LocalAiEngine private constructor(context: Context) {
+
+    interface LoadCallback {
+        fun onSuccess(backendLabel: String)
+        fun onError(message: String)
+    }
+
+    interface GenerateCallback {
+        fun onStatus(status: String)
+        fun onPartial(fullText: String)
+        fun onComplete(fullText: String)
+        fun onError(message: String)
+        fun onCancelled()
+    }
+
+    interface ImportCallback {
+        fun onProgress(copiedBytes: Long, totalBytes: Long, percent: Int)
+        fun onComplete(path: String, displayName: String, sizeBytes: Long)
+        fun onError(message: String)
+        fun onCancelled()
+    }
+
+    private val appContext: Context = context.applicationContext
+    private val prefs: Prefs = Prefs(appContext)
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    private val executor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "tw-litertlm").apply { isDaemon = true }
+    }
+    private val importExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "tw-litertlm-import").apply { isDaemon = true }
+    }
+
+    // Engine & Conversation are owned exclusively by `executor`.
+    private var engine: Engine? = null
+    private var conversation: Conversation? = null
+    private var loadedModelPath: String? = null
+    private var loadedBackendPref: String? = null
+    private var pendingAfterStream: Runnable? = null
+
+    private val requestGen = AtomicInteger(0)
+    private val cancelImportFlag = AtomicBoolean(false)
+
+    @Volatile private var ready: Boolean = false
+    @Volatile private var loading: Boolean = false
+    @Volatile private var streaming: Boolean = false
+    @Volatile private var importing: Boolean = false
+    @Volatile private var activeBackendLabel: String = "—"
+    @Volatile private var loadedModelName: String = ""
+    @Volatile private var lastError: String = ""
+
+    private val idleUnloadRunnable = Runnable {
+        if (!loading && !streaming && !importing && ready) {
+            Log.i(TAG, "Idle timeout reached; unloading local model to free RAM")
+            unload()
+        }
+    }
+
+    private val cancelTimeoutRunnable = Runnable {
+        executor.execute {
+            if (streaming) {
+                Log.w(TAG, "Cancel terminal callback timed out; forcing stream cleanup")
+                streaming = false
+                closeConversationLocked()
+                runPendingAfterStream()
+            }
+        }
+    }
+
+    fun isReady(): Boolean = ready
+    fun isLoading(): Boolean = loading
+    fun isBusy(): Boolean = loading || streaming
+    fun isStreaming(): Boolean = streaming
+    fun isImporting(): Boolean = importing
+    fun getActiveBackendLabel(): String = activeBackendLabel
+    fun getLoadedModelName(): String = loadedModelName
+    fun getLastError(): String = lastError
+
+    fun hasImportedModel(): Boolean {
+        val path = prefs.aiModelPath
+        if (path.isNullOrEmpty()) return false
+        val f = File(path)
+        return f.exists() && f.isFile && f.length() > 0L
+    }
+
+    fun getImportedModelFile(): File? {
+        val path = prefs.aiModelPath
+        if (path.isNullOrEmpty()) return null
+        val f = File(path)
+        return if (f.exists() && f.isFile && f.length() > 0L) f else null
+    }
+
+    fun getImportedModelDisplayName(): String {
+        val saved = prefs.aiModelName
+        if (!saved.isNullOrEmpty()) return saved
+        return getImportedModelFile()?.name ?: "No model imported"
+    }
+
+    fun getImportedModelSizeBytes(): Long {
+        val f = getImportedModelFile()
+        return f?.length() ?: prefs.aiModelSizeBytes
+    }
+
+    fun getStatusSummary(): String {
+        return when {
+            importing -> "Importing model…"
+            loading -> "Loading model…"
+            streaming -> "Generating ($activeBackendLabel)…"
+            ready -> "Ready · $activeBackendLabel"
+            hasImportedModel() -> "Imported · Idle"
+            else -> "No model"
+        }
+    }
+
+    fun loadModel(callback: LoadCallback?) {
+        val modelFile = getImportedModelFile()
+        if (modelFile == null) {
+            val msg = "No .litertlm model imported yet. Open the AI tab to select one."
+            lastError = msg
+            post { callback?.onError(msg) }
+            return
+        }
+        val targetPath = modelFile.absolutePath
+        val backendPref = prefs.aiBackend.lowercase(Locale.ROOT)
+        mainHandler.removeCallbacks(idleUnloadRunnable)
+
+        executor.execute {
+            if (ready && engine != null && targetPath == loadedModelPath && backendPref == loadedBackendPref) {
+                scheduleIdleUnload()
+                val label = activeBackendLabel
+                post { callback?.onSuccess(label) }
+                return@execute
+            }
+
+            if (streaming) {
+                requestGen.incrementAndGet()
+                try {
+                    conversation?.cancelProcess()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "cancelProcess before load failed", t)
+                }
+                pendingAfterStream = Runnable {
+                    closeConversationLocked()
+                    closeEngineLocked()
+                    performLoadLocked(targetPath, modelFile.name, backendPref, callback)
+                }
+                mainHandler.removeCallbacks(cancelTimeoutRunnable)
+                mainHandler.postDelayed(cancelTimeoutRunnable, CANCEL_TIMEOUT_MS)
+                return@execute
+            }
+
+            closeConversationLocked()
+            closeEngineLocked()
+            performLoadLocked(targetPath, modelFile.name, backendPref, callback)
+        }
+    }
+
+    private fun performLoadLocked(
+        modelPath: String,
+        fallbackName: String,
+        backendPref: String,
+        callback: LoadCallback?
+    ) {
+        loading = true
+        ready = false
+        lastError = ""
+
+        val cacheDir = File(appContext.cacheDir, "litertlm_${modelPath.hashCode().toUInt().toString(16)}")
+        if (!cacheDir.exists()) cacheDir.mkdirs()
+
+        val candidates: List<Pair<String, Backend>> = when (backendPref) {
+            "gpu" -> listOf("GPU" to Backend.GPU())
+            "cpu" -> listOf("CPU" to Backend.CPU())
+            else -> listOf("GPU" to Backend.GPU(), "CPU" to Backend.CPU())
+        }
+
+        var lastFailure: Throwable? = null
+        for ((label, backend) in candidates) {
+            try {
+                Log.i(TAG, "Initializing LiteRT-LM ($label) from $modelPath")
+                val config = EngineConfig(
+                    modelPath = modelPath,
+                    backend = backend,
+                    cacheDir = cacheDir.absolutePath
+                )
+                // Only store `engine` AFTER initialize() returns normally.
+                val newEngine = Engine(config)
+                newEngine.initialize()
+                engine = newEngine
+                loadedModelPath = modelPath
+                loadedBackendPref = backendPref
+                loadedModelName = prefs.aiModelName.ifEmpty { fallbackName }
+                activeBackendLabel = label
+                ready = true
+                loading = false
+                scheduleIdleUnload()
+                post { callback?.onSuccess(label) }
+                return
+            } catch (t: Throwable) {
+                Log.w(TAG, "LiteRT-LM init failed on $label", t)
+                lastFailure = t
+                // Do NOT call close() on an Engine whose initialize() threw.
+                engine = null
+                ready = false
+            }
+        }
+
+        loading = false
+        activeBackendLabel = "—"
+        loadedModelPath = null
+        loadedBackendPref = null
+        val detail = lastFailure?.message?.take(180)?.takeIf { it.isNotBlank() } ?: "Unknown initialization error"
+        val hint = if (backendPref == "gpu") " Try switching Backend to Auto or CPU." else ""
+        val msg = "Failed to load model: $detail.$hint"
+        lastError = msg
+        post { callback?.onError(msg) }
+    }
+
+    fun generate(action: String, inputText: String, callback: GenerateCallback) {
+        val trimmed = inputText.trim()
+        if (trimmed.isEmpty()) {
+            post { callback.onError("Type or select some text first.") }
+            return
+        }
+        val clipped = if (trimmed.length > MAX_INPUT_CHARS) trimmed.substring(0, MAX_INPUT_CHARS) else trimmed
+
+        if (!hasImportedModel()) {
+            post { callback.onError("No .litertlm model imported. Open App → AI tab to import one.") }
+            return
+        }
+
+        mainHandler.removeCallbacks(idleUnloadRunnable)
+        val gen = requestGen.incrementAndGet()
+
+        val startTask = Runnable {
+            executor.execute {
+                if (gen != requestGen.get()) return@execute
+                val startNow = Runnable {
+                    if (gen != requestGen.get()) return@Runnable
+                    beginGenerationLocked(gen, action, clipped, callback)
+                }
+                if (!ready || engine == null) {
+                    val modelFile = getImportedModelFile()
+                    if (modelFile == null) {
+                        post { callback.onError("Model file is missing. Please re-import it.") }
+                        return@execute
+                    }
+                    post { callback.onStatus("Loading ${getImportedModelDisplayName()}…") }
+                    performLoadLocked(
+                        modelFile.absolutePath,
+                        modelFile.name,
+                        prefs.aiBackend.lowercase(Locale.ROOT),
+                        object : LoadCallback {
+                            override fun onSuccess(backendLabel: String) {
+                                executor.execute {
+                                    if (gen == requestGen.get()) {
+                                        beginGenerationLocked(gen, action, clipped, callback)
+                                    }
+                                }
+                            }
+                            override fun onError(message: String) {
+                                if (gen == requestGen.get()) {
+                                    callback.onError(message)
+                                }
+                            }
+                        }
+                    )
+                } else {
+                    startNow.run()
+                }
+            }
+        }
+
+        executor.execute {
+            if (streaming) {
+                try {
+                    conversation?.cancelProcess()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "cancelProcess before new generate failed", t)
+                }
+                pendingAfterStream = startTask
+                mainHandler.removeCallbacks(cancelTimeoutRunnable)
+                mainHandler.postDelayed(cancelTimeoutRunnable, CANCEL_TIMEOUT_MS)
+            } else {
+                startTask.run()
+            }
+        }
+    }
+
+    private fun beginGenerationLocked(
+        gen: Int,
+        action: String,
+        inputText: String,
+        callback: GenerateCallback
+    ) {
+        val currentEngine = engine
+        if (currentEngine == null || !ready) {
+            post { callback.onError("Model is not loaded yet.") }
+            return
+        }
+
+        // Fresh conversation per writing edit avoids context bleed between unrelated messages.
+        closeConversationLocked()
+
+        val sysPrompt = systemInstructionFor(action)
+        val userPrompt = userPromptFor(action, inputText)
+
+        val conv = try {
+            currentEngine.createConversation(
+                ConversationConfig(
+                    systemInstruction = Contents.of(sysPrompt),
+                    samplerConfig = SamplerConfig(
+                        topK = 10,
+                        topP = 0.9,
+                        temperature = temperatureFor(action)
+                    )
+                )
+            )
+        } catch (t: Throwable) {
+            Log.e(TAG, "createConversation failed", t)
+            val msg = "Could not start AI session: ${t.message ?: "unknown error"}"
+            lastError = msg
+            post { callback.onError(msg) }
+            return
+        }
+
+        conversation = conv
+        streaming = true
+        lastError = ""
+        val rawBuf = StringBuilder()
+        val finished = AtomicBoolean(false)
+
+        post { callback.onStatus("Writing on $activeBackendLabel…") }
+
+        try {
+            conv.sendMessageAsync(userPrompt, object : MessageCallback {
+                override fun onMessage(message: Message) {
+                    if (gen != requestGen.get()) return
+                    val chunk = message.toString()
+                    if (chunk.isEmpty()) return
+                    rawBuf.append(chunk)
+                    val cleaned = cleanModelOutput(rawBuf.toString(), partial = true)
+                    post {
+                        if (gen == requestGen.get()) callback.onPartial(cleaned)
+                    }
+                }
+
+                override fun onDone() {
+                    if (!finished.compareAndSet(false, true)) return
+                    mainHandler.removeCallbacks(cancelTimeoutRunnable)
+                    val wasCurrent = (gen == requestGen.get())
+                    val finalClean = cleanModelOutput(rawBuf.toString(), partial = false)
+                    executor.execute {
+                        streaming = false
+                        closeConversationLocked()
+                        val hadPending = (pendingAfterStream != null)
+                        runPendingAfterStream()
+                        if (!hadPending) scheduleIdleUnload()
+                        post {
+                            if (wasCurrent) {
+                                if (finalClean.isEmpty()) {
+                                    callback.onError("Model returned an empty response.")
+                                } else {
+                                    callback.onComplete(finalClean)
+                                }
+                            } else {
+                                callback.onCancelled()
+                            }
+                        }
+                    }
+                }
+
+                override fun onError(throwable: Throwable) {
+                    if (!finished.compareAndSet(false, true)) return
+                    mainHandler.removeCallbacks(cancelTimeoutRunnable)
+                    val wasCurrent = (gen == requestGen.get())
+                    Log.w(TAG, "LiteRT-LM generation error", throwable)
+                    executor.execute {
+                        streaming = false
+                        closeConversationLocked()
+                        val hadPending = (pendingAfterStream != null)
+                        runPendingAfterStream()
+                        if (!hadPending) scheduleIdleUnload()
+                        val msg = throwable.message?.take(180) ?: "Generation failed"
+                        if (wasCurrent) lastError = msg
+                        post {
+                            if (wasCurrent) callback.onError(msg) else callback.onCancelled()
+                        }
+                    }
+                }
+            })
+        } catch (t: Throwable) {
+            if (finished.compareAndSet(false, true)) {
+                streaming = false
+                closeConversationLocked()
+                scheduleIdleUnload()
+                val msg = "Generation could not start: ${t.message ?: "unknown error"}"
+                lastError = msg
+                post { callback.onError(msg) }
+            }
+        }
+    }
+
+    fun cancel() {
+        requestGen.incrementAndGet()
+        executor.execute {
+            if (streaming) {
+                try {
+                    conversation?.cancelProcess()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "cancelProcess failed", t)
+                }
+                mainHandler.removeCallbacks(cancelTimeoutRunnable)
+                mainHandler.postDelayed(cancelTimeoutRunnable, CANCEL_TIMEOUT_MS)
+            }
+        }
+    }
+
+    fun unload() {
+        mainHandler.removeCallbacks(idleUnloadRunnable)
+        requestGen.incrementAndGet()
+        executor.execute {
+            if (streaming) {
+                try {
+                    conversation?.cancelProcess()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "cancelProcess during unload failed", t)
+                }
+                pendingAfterStream = Runnable {
+                    closeConversationLocked()
+                    closeEngineLocked()
+                    activeBackendLabel = "—"
+                }
+                mainHandler.removeCallbacks(cancelTimeoutRunnable)
+                mainHandler.postDelayed(cancelTimeoutRunnable, CANCEL_TIMEOUT_MS)
+            } else {
+                closeConversationLocked()
+                closeEngineLocked()
+                activeBackendLabel = "—"
+            }
+        }
+    }
+
+    fun unloadIfIdle() {
+        if (!loading && !streaming && !importing && ready) {
+            unload()
+        }
+    }
+
+    private fun unloadAndAwait(timeoutMs: Long) {
+        val latch = CountDownLatch(1)
+        mainHandler.removeCallbacks(idleUnloadRunnable)
+        requestGen.incrementAndGet()
+        executor.execute {
+            if (streaming) {
+                try {
+                    conversation?.cancelProcess()
+                } catch (t: Throwable) {
+                    Log.w(TAG, "cancelProcess during unloadAndAwait failed", t)
+                }
+                pendingAfterStream = Runnable {
+                    closeConversationLocked()
+                    closeEngineLocked()
+                    activeBackendLabel = "—"
+                    latch.countDown()
+                }
+                mainHandler.removeCallbacks(cancelTimeoutRunnable)
+                mainHandler.postDelayed(cancelTimeoutRunnable, CANCEL_TIMEOUT_MS)
+            } else {
+                closeConversationLocked()
+                closeEngineLocked()
+                activeBackendLabel = "—"
+                latch.countDown()
+            }
+        }
+        try {
+            latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {}
+    }
+
+    fun deleteModel(onDone: Runnable?) {
+        mainHandler.removeCallbacks(idleUnloadRunnable)
+        requestGen.incrementAndGet()
+        val finishDelete = Runnable {
+            try {
+                val modelsDir = File(appContext.filesDir, MODELS_DIR)
+                if (modelsDir.exists()) {
+                    modelsDir.listFiles()?.forEach { f ->
+                        try { f.delete() } catch (_: Throwable) {}
+                    }
+                }
+                val oldPath = prefs.aiModelPath
+                if (!oldPath.isNullOrEmpty()) {
+                    try { File(oldPath).delete() } catch (_: Throwable) {}
+                    val cacheDir = File(appContext.cacheDir, "litertlm_${oldPath.hashCode().toUInt().toString(16)}")
+                    deleteRecursive(cacheDir)
+                }
+            } catch (t: Throwable) {
+                Log.w(TAG, "Error deleting model files", t)
+            }
+            prefs.clearAiModel()
+            loadedModelName = ""
+            activeBackendLabel = "—"
+            lastError = ""
+            post { onDone?.run() }
+        }
+
+        executor.execute {
+            if (streaming) {
+                try {
+                    conversation?.cancelProcess()
+                } catch (_: Throwable) {}
+                pendingAfterStream = Runnable {
+                    closeConversationLocked()
+                    closeEngineLocked()
+                    finishDelete.run()
+                }
+                mainHandler.removeCallbacks(cancelTimeoutRunnable)
+                mainHandler.postDelayed(cancelTimeoutRunnable, CANCEL_TIMEOUT_MS)
+            } else {
+                closeConversationLocked()
+                closeEngineLocked()
+                finishDelete.run()
+            }
+        }
+    }
+
+    fun cancelImport() {
+        cancelImportFlag.set(true)
+    }
+
+    fun importModelFromUri(uri: Uri, callback: ImportCallback) {
+        if (importing) {
+            post { callback.onError("An import is already running.") }
+            return
+        }
+        cancelImportFlag.set(false)
+        importing = true
+        mainHandler.removeCallbacks(idleUnloadRunnable)
+
+        importExecutor.execute {
+            var tempFile: File? = null
+            try {
+                val cr = appContext.contentResolver
+                var displayName = "model.litertlm"
+                var totalSize = -1L
+
+                cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) {
+                        val nameIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (nameIdx >= 0 && !c.isNull(nameIdx)) {
+                            displayName = c.getString(nameIdx) ?: displayName
+                        }
+                        val sizeIdx = c.getColumnIndex(OpenableColumns.SIZE)
+                        if (sizeIdx >= 0 && !c.isNull(sizeIdx)) {
+                            totalSize = c.getLong(sizeIdx)
+                        }
+                    }
+                }
+
+                if (!displayName.lowercase(Locale.ROOT).endsWith(".litertlm")) {
+                    throw IllegalArgumentException("Please select a .litertlm model file.")
+                }
+
+                val modelsDir = File(appContext.filesDir, MODELS_DIR)
+                if (!modelsDir.exists() && !modelsDir.mkdirs()) {
+                    throw IllegalStateException("Could not create app models folder.")
+                }
+
+                // Check free internal storage before copying multi-GB files.
+                val stat = StatFs(modelsDir.absolutePath)
+                val freeBytes = stat.availableBytes
+                if (totalSize > 0L && freeBytes < totalSize + 64L * 1024L * 1024L) {
+                    val needMb = (totalSize / (1024L * 1024L)) + 64L
+                    val haveMb = freeBytes / (1024L * 1024L)
+                    throw IllegalStateException("Not enough storage (need ~${needMb} MB free, have ${haveMb} MB).")
+                }
+
+                tempFile = File(modelsDir, "importing.tmp")
+                if (tempFile.exists()) tempFile.delete()
+
+                val input = cr.openInputStream(uri)
+                    ?: throw IllegalStateException("Cannot open the selected file.")
+
+                var copied = 0L
+                var lastReportMs = 0L
+                var lastPct = -1
+                val buf = ByteArray(512 * 1024)
+
+                input.use { ins ->
+                    FileOutputStream(tempFile).use { outs ->
+                        while (true) {
+                            if (cancelImportFlag.get()) {
+                                throw InterruptedException("Import cancelled")
+                            }
+                            val n = ins.read(buf)
+                            if (n < 0) break
+                            outs.write(buf, 0, n)
+                            copied += n
+                            val now = System.currentTimeMillis()
+                            val pct = if (totalSize > 0L) ((copied * 100L) / totalSize).toInt().coerceIn(0, 100) else -1
+                            if (now - lastReportMs >= 120L || pct != lastPct) {
+                                lastReportMs = now
+                                lastPct = pct
+                                val cSnap = copied
+                                val tSnap = totalSize
+                                post { callback.onProgress(cSnap, tSnap, pct) }
+                            }
+                        }
+                        outs.fd.sync()
+                    }
+                }
+
+                if (copied < 1024L) {
+                    throw IllegalStateException("Selected file is empty or unreadable.")
+                }
+
+                val safeName = displayName.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(80)
+                val destFile = File(modelsDir, if (safeName.isEmpty()) "model.litertlm" else safeName)
+
+                // Unload existing engine cleanly before swapping files on disk so mmap isn't raced.
+                unloadAndAwait(4000L)
+                // Remove old imported models to avoid doubling multi-GB disk usage.
+                modelsDir.listFiles()?.forEach { f ->
+                    if (f.absolutePath != tempFile?.absolutePath && f.absolutePath != destFile.absolutePath) {
+                        try { f.delete() } catch (_: Throwable) {}
+                    }
+                }
+                if (destFile.exists()) destFile.delete()
+                if (!tempFile.renameTo(destFile)) {
+                    throw IllegalStateException("Failed to finalize imported model file.")
+                }
+                tempFile = null
+
+                prefs.aiModelPath = destFile.absolutePath
+                prefs.aiModelName = displayName
+                prefs.aiModelSizeBytes = copied
+                loadedModelName = displayName
+                importing = false
+                lastError = ""
+                val finalPath = destFile.absolutePath
+                val finalName = displayName
+                val finalSize = copied
+                post { callback.onComplete(finalPath, finalName, finalSize) }
+            } catch (_: InterruptedException) {
+                tempFile?.delete()
+                importing = false
+                post { callback.onCancelled() }
+            } catch (t: Throwable) {
+                Log.e(TAG, "Model import failed", t)
+                tempFile?.delete()
+                importing = false
+                val msg = t.message?.take(200) ?: "Could not import .litertlm file."
+                lastError = msg
+                post { callback.onError(msg) }
+            }
+        }
+    }
+
+    private fun runPendingAfterStream() {
+        val next = pendingAfterStream
+        pendingAfterStream = null
+        next?.run()
+    }
+
+    private fun closeConversationLocked() {
+        val conv = conversation
+        conversation = null
+        if (conv != null) {
+            try {
+                conv.close()
+            } catch (t: Throwable) {
+                Log.w(TAG, "conversation.close() ignored", t)
+            }
+        }
+    }
+
+    private fun closeEngineLocked() {
+        ready = false
+        val eng = engine
+        engine = null
+        loadedModelPath = null
+        loadedBackendPref = null
+        if (eng != null) {
+            try {
+                eng.close()
+            } catch (t: Throwable) {
+                Log.w(TAG, "engine.close() ignored", t)
+            }
+        }
+    }
+
+    private fun scheduleIdleUnload() {
+        mainHandler.removeCallbacks(idleUnloadRunnable)
+        val delayMs = prefs.aiIdleUnloadSec * 1000L
+        mainHandler.postDelayed(idleUnloadRunnable, delayMs)
+    }
+
+    private fun post(block: () -> Unit) {
+        mainHandler.post(block)
+    }
+
+    private fun deleteRecursive(f: File) {
+        if (!f.exists()) return
+        if (f.isDirectory) {
+            f.listFiles()?.forEach { deleteRecursive(it) }
+        }
+        try { f.delete() } catch (_: Throwable) {}
+    }
+
+    private fun temperatureFor(action: String): Double {
+        return when (action) {
+            "fix" -> 0.15
+            "hinglish" -> 0.25
+            "summarize" -> 0.2
+            "professional" -> 0.35
+            "friendly" -> 0.5
+            else -> 0.4
+        }
+    }
+
+    private fun systemInstructionFor(action: String): String {
+        val common = "Return ONLY the resulting text with no quotes, no preamble, no explanation, and no markdown code fences."
+        return when (action) {
+            "fix" -> "You are an offline keyboard proofreader. Fix spelling, grammar, contractions, and punctuation while keeping the original meaning, language, and tone. $common"
+            "rewrite" -> "You are an offline keyboard writing assistant. Rewrite the text clearly and concisely while keeping its original meaning and language. $common"
+            "professional" -> "You are an offline keyboard writing assistant. Rewrite the text in a polite, clear, professional tone suitable for work messages or emails. $common"
+            "friendly" -> "You are an offline keyboard writing assistant. Rewrite the text in a warm, natural, friendly tone without overdoing emojis. $common"
+            "hinglish" -> "You are an offline keyboard writing assistant fluent in Roman Hinglish (Hindi + English mix written in Latin letters). Fix spelling, grammar, punctuation, and flow while keeping it in natural Roman Hinglish (do NOT translate into Devanagari or pure English). $common"
+            "summarize" -> "You are an offline keyboard writing assistant. Summarize the text briefly in 1 to 2 crisp sentences. $common"
+            else -> "You are an offline keyboard writing assistant. Improve the text clearly and naturally. $common"
+        }
+    }
+
+    private fun userPromptFor(action: String, text: String): String {
+        return when (action) {
+            "fix" -> "Fix spelling, grammar, and punctuation:\n$text"
+            "rewrite" -> "Rewrite cleanly:\n$text"
+            "professional" -> "Make professional:\n$text"
+            "friendly" -> "Make friendly:\n$text"
+            "hinglish" -> "Fix and polish this Hinglish text:\n$text"
+            "summarize" -> "Summarize concisely:\n$text"
+            else -> text
+        }
+    }
+
+    private fun cleanModelOutput(raw: String, partial: Boolean): String {
+        var s = raw
+        // Strip reasoning blocks (e.g., Qwen3 <think>...</think> or Gemma <thought>...</thought>).
+        s = s.replace(THINK_CLOSED_REGEX, "")
+        if (partial) {
+            val openIdx = s.indexOf("<think>", ignoreCase = true)
+            val openThought = s.indexOf("<thought>", ignoreCase = true)
+            val cut = listOf(openIdx, openThought).filter { it >= 0 }.minOrNull()
+            if (cut != null) s = s.substring(0, cut)
+        } else {
+            s = s.replace(Regex("<(think|thought)>[\\s\\S]*$", RegexOption.IGNORE_CASE), "")
+        }
+        s = s.trim()
+        if (!partial) {
+            if (s.startsWith("```") && s.endsWith("```") && s.length >= 6) {
+                s = s.removePrefix("```").removeSuffix("```").trim()
+            }
+            if (s.length >= 2 && s.startsWith("\"") && s.endsWith("\"")) {
+                s = s.substring(1, s.length - 1).trim()
+            }
+        }
+        return s
+    }
+
+    companion object {
+        private const val TAG = "LocalAiEngine"
+        private const val MODELS_DIR = "models"
+        private const val MAX_INPUT_CHARS = 480
+        private const val CANCEL_TIMEOUT_MS = 2500L
+        private val THINK_CLOSED_REGEX = Regex("<(think|thought)>[\\s\\S]*?</(think|thought)>", RegexOption.IGNORE_CASE)
+
+        @Volatile
+        private var INSTANCE: LocalAiEngine? = null
+
+        @JvmStatic
+        fun getInstance(context: Context): LocalAiEngine {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: LocalAiEngine(context.applicationContext).also { INSTANCE = it }
+            }
+        }
+
+        @JvmStatic
+        fun formatBytes(bytes: Long): String {
+            if (bytes <= 0L) return "0 MB"
+            val gb = bytes / (1024.0 * 1024.0 * 1024.0)
+            return if (gb >= 1.0) {
+                String.format(Locale.US, "%.2f GB", gb)
+            } else {
+                val mb = bytes / (1024.0 * 1024.0)
+                String.format(Locale.US, "%.0f MB", mb)
+            }
+        }
+    }
+}
