@@ -255,7 +255,7 @@ public class Prefs {
     public boolean isVoiceCleanFillers() { return sp.getBoolean("voice_clean_fillers", true); }
     public void setVoiceCleanFillers(boolean v) { sp.edit().putBoolean("voice_clean_fillers", v).apply(); }
 
-    // --- v2.3.0-ai Experimental Local LiteRT-LM Model Settings ---
+    // --- v2.3.0 Local LiteRT-LM AI Model Settings ---
     public String getAiModelPath() { return sp.getString("ai_model_path", ""); }
     public void setAiModelPath(String v) { sp.edit().putString("ai_model_path", v == null ? "" : v).apply(); }
 

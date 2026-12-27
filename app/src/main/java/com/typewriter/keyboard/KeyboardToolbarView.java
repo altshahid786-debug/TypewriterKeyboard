@@ -15,6 +15,7 @@ import java.util.List;
 public class KeyboardToolbarView extends LinearLayout {
     public interface Listener {
         void onThemesClick();
+        void onAiClick();
         void onVoiceClick();
         void onGifClick();
         void onTranslateClick();
@@ -27,13 +28,14 @@ public class KeyboardToolbarView extends LinearLayout {
     private final float density;
     public Listener listener;
     private final List<TextView> sugViews = new ArrayList<>();
-    private final MiniIconButton btnThemes, btnVoice, btnGif, btnTranslate, btnClipboard, btnTools;
+    private final MiniIconButton btnThemes, btnAi, btnVoice, btnGif, btnTranslate, btnClipboard, btnTools;
     private final View div1, div2;
 
     public String activeDrawer = "keys";
     public boolean translateOpen = false;
     public boolean showClipDot = false;
     public boolean voiceActive = false;
+    public boolean aiReady = false;
     public boolean incognitoActive = false;
 
     public KeyboardToolbarView(Context context, Prefs prefs) {
@@ -42,11 +44,13 @@ public class KeyboardToolbarView extends LinearLayout {
         this.density = context.getResources().getDisplayMetrics().density;
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
-        setPadding(dp(4), 0, dp(4), 0);
+        setPadding(dp(3), 0, dp(3), 0);
         setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, barHeightPx(context)));
 
         btnThemes = new MiniIconButton(context, MiniIconButton.Kind.TYPEWRITER, () -> { if (listener != null) listener.onThemesClick(); });
-        addView(btnThemes, new LayoutParams(dp(33), dp(36)));
+        btnAi = new MiniIconButton(context, MiniIconButton.Kind.AI, () -> { if (listener != null) listener.onAiClick(); });
+        addView(btnThemes, new LayoutParams(dp(31), dp(36)));
+        addView(btnAi, new LayoutParams(dp(27), dp(36)));
 
         LinearLayout sugWrap = new LinearLayout(context);
         sugWrap.setOrientation(HORIZONTAL);
@@ -60,7 +64,7 @@ public class KeyboardToolbarView extends LinearLayout {
         for (int i = 0; i < 3; i++) {
             final TextView tv = new TextView(context);
             tv.setGravity(Gravity.CENTER);
-            tv.setTextSize(13f);
+            tv.setTextSize(12.5f);
             tv.setSingleLine(true);
             tv.setEllipsize(TextUtils.TruncateAt.END);
             tv.setPadding(dp(2), 0, dp(2), 0);
@@ -81,11 +85,11 @@ public class KeyboardToolbarView extends LinearLayout {
         btnTranslate = new MiniIconButton(context, MiniIconButton.Kind.TRANSLATE, () -> { if (listener != null) listener.onTranslateClick(); });
         btnClipboard = new MiniIconButton(context, MiniIconButton.Kind.CLIPBOARD, () -> { if (listener != null) listener.onClipboardClick(); });
         btnTools = new MiniIconButton(context, MiniIconButton.Kind.TOOLS, () -> { if (listener != null) listener.onToolsClick(); });
-        addView(btnVoice, new LayoutParams(dp(29), dp(36)));
-        addView(btnGif, new LayoutParams(dp(30), dp(36)));
-        addView(btnTranslate, new LayoutParams(dp(29), dp(36)));
-        addView(btnClipboard, new LayoutParams(dp(29), dp(36)));
-        addView(btnTools, new LayoutParams(dp(29), dp(36)));
+        addView(btnVoice, new LayoutParams(dp(27), dp(36)));
+        addView(btnGif, new LayoutParams(dp(28), dp(36)));
+        addView(btnTranslate, new LayoutParams(dp(27), dp(36)));
+        addView(btnClipboard, new LayoutParams(dp(27), dp(36)));
+        addView(btnTools, new LayoutParams(dp(27), dp(36)));
 
         setSuggestions(Arrays.asList("I'm", "I", "The"));
         applyTheme();
@@ -144,6 +148,7 @@ public class KeyboardToolbarView extends LinearLayout {
     public void setTranslateOpen(boolean o) { translateOpen = o; applyTheme(); }
     public void setShowClipDot(boolean show) { showClipDot = show; btnClipboard.showDot = show; btnClipboard.invalidate(); }
     public void setVoiceActive(boolean active) { voiceActive = active; btnVoice.showDot = active; applyTheme(); }
+    public void setAiReady(boolean ready) { aiReady = ready; btnAi.showDot = ready; applyTheme(); }
     public void setIncognito(boolean active) { incognitoActive = active; btnTools.showDot = active; applyTheme(); }
 
     public void applyTheme() {
@@ -160,6 +165,8 @@ public class KeyboardToolbarView extends LinearLayout {
         applySuggestionStyle();
 
         btnThemes.apply(t.text, t.accent, t.accentSoft, "themes".equals(activeDrawer));
+        btnAi.dotColor = t.accent;
+        btnAi.apply(t.text, t.accent, t.accentSoft, "ai".equals(activeDrawer));
         int voiceAccent = voiceActive ? Color.parseColor("#EF4444") : t.accent;
         int voiceSoft = voiceActive ? 0x26EF4444 : t.accentSoft;
         btnVoice.apply(t.text, voiceAccent, voiceSoft, voiceActive || "voice".equals(activeDrawer));
@@ -181,7 +188,7 @@ public class KeyboardToolbarView extends LinearLayout {
     }
 
     private static class MiniIconButton extends View {
-        enum Kind { TYPEWRITER, VOICE, GIF, TRANSLATE, CLIPBOARD, TOOLS }
+        enum Kind { TYPEWRITER, AI, VOICE, GIF, TRANSLATE, CLIPBOARD, TOOLS }
         private final Kind kind;
         private final float density;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -242,6 +249,16 @@ public class KeyboardToolbarView extends LinearLayout {
                     canvas.drawCircle(cx, cy + dp(2.1f), dp(1.15f), p);
                     canvas.drawCircle(cx + dp(4.2f), cy + dp(2.1f), dp(1.15f), p);
                     canvas.drawRoundRect(cx - dp(4.6f), cy + dp(4.8f), cx + dp(4.6f), cy + dp(6.4f), dp(1f), dp(1f), p);
+                    break;
+                }
+                case AI: {
+                    p.setColor(col);
+                    drawSparkle(canvas, cx - dp(1.2f), cy + dp(0.9f), dp(6.8f), dp(1.9f));
+                    drawSparkle(canvas, cx + dp(5.1f), cy - dp(4.7f), dp(3.0f), dp(0.9f));
+                    if (showDot && !active) {
+                        p.setColor(dotColor != 0 ? dotColor : accentColor);
+                        canvas.drawCircle(cx + dp(7.2f), cy + dp(6.0f), dp(2.2f), p);
+                    }
                     break;
                 }
                 case VOICE: {
@@ -310,6 +327,17 @@ public class KeyboardToolbarView extends LinearLayout {
                     break;
                 }
             }
+        }
+
+        private void drawSparkle(Canvas canvas, float sx, float sy, float outerR, float innerR) {
+            path.reset();
+            path.moveTo(sx, sy - outerR);
+            path.quadTo(sx + innerR * 0.45f, sy - innerR * 0.45f, sx + outerR, sy);
+            path.quadTo(sx + innerR * 0.45f, sy + innerR * 0.45f, sx, sy + outerR);
+            path.quadTo(sx - innerR * 0.45f, sy + innerR * 0.45f, sx - outerR, sy);
+            path.quadTo(sx - innerR * 0.45f, sy - innerR * 0.45f, sx, sy - outerR);
+            path.close();
+            canvas.drawPath(path, p);
         }
     }
 }

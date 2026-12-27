@@ -29,6 +29,7 @@ public class AiWritingDrawerView extends LinearLayout {
         void openAiSetup();
         void closeDrawer();
         void feedback(String kind);
+        void onAiStateChanged();
     }
 
     private static final String[][] ACTIONS = {
@@ -414,6 +415,7 @@ public class AiWritingDrawerView extends LinearLayout {
             ready ? t.accent : t.drawerBorder,
             dp(ctx, 1), dpf(ctx, 10)));
         unloadBtn.setVisibility((ready || engine.isLoading()) ? VISIBLE : GONE);
+        host.onAiStateChanged();
     }
 
     private void updateButtons() {

@@ -263,6 +263,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         toolbar = new KeyboardToolbarView(this, prefs);
         toolbar.listener = new KeyboardToolbarView.Listener() {
             @Override public void onThemesClick() { playFeedback("key"); showDrawer("themes".equals(activeDrawer) ? "keys" : "themes"); }
+            @Override public void onAiClick() { playFeedback("key"); showDrawer("ai".equals(activeDrawer) ? "keys" : "ai"); }
             @Override public void onVoiceClick() {
                 playFeedback("key");
                 if ("voice".equals(activeDrawer)) {
@@ -740,6 +741,9 @@ public class TypewriterInputMethodService extends InputMethodService {
             }
             @Override public void feedback(String kind) {
                 playFeedback(kind);
+            }
+            @Override public void onAiStateChanged() {
+                if (toolbar != null) toolbar.setAiReady(LocalAiEngine.getInstance(TypewriterInputMethodService.this).isReady());
             }
         });
         aiDrawer.setVisibility(View.GONE);
@@ -1422,6 +1426,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         if (sound != null) sound.refreshPrefs();
         if (root != null) root.setBackgroundColor(prefs.getTheme().deckBottom);
         toolbar.setIncognito(prefs.isIncognitoMode());
+        toolbar.setAiReady(LocalAiEngine.getInstance(this).isReady());
         toolbar.applyTheme();
         if (translateOpen) translateBar.applyTheme();
         keyView.refreshTheme();

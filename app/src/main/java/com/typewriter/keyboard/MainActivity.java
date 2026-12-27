@@ -29,7 +29,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 /**
- * Clean tabbed companion app for Typewriter Keyboard (v2.3.0-ai LiteRT-LM branch).
+ * Clean tabbed companion app for Typewriter Keyboard (v2.3.0).
  * Organizes Setup/Preview, Themes, Languages, Local AI, and Settings into 5 focused tabs
  * with crisp capsule switches, balanced whitespace, and zero clutter.
  */
@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
     private final TextView[] tabBtns = new TextView[5];
 
     private TextView statusTv, bsTitle, micPermBtn;
-    private TextView homeThemeVal, homeLangVal, homeMicVal, themeHeroName, themeHeroTag;
+    private TextView homeThemeVal, homeLangVal, homeMicVal, homeAiVal, themeHeroName, themeHeroTag;
     private View themeHeroDot, themeHeroBs;
     private EditText testBox;
 
@@ -319,7 +319,7 @@ public class MainActivity extends Activity {
         ft.setGravity(Gravity.CENTER);
 
         TextView fs = new TextView(this);
-        fs.setText("Developed by Md Shahid · v2.3.0-ai");
+        fs.setText("Developed by Md Shahid · v2.3.0");
         fs.setTextSize(11f);
         fs.setTextColor(INK_SOFT);
         fs.setGravity(Gravity.CENTER);
@@ -539,13 +539,18 @@ public class MainActivity extends Activity {
         pCard.addView(preview);
         addCard(page, pCard, 14);
 
-        // Quick Overview Row (taps straight to the relevant tab!)
-        LinearLayout overview = new LinearLayout(this);
-        overview.setOrientation(LinearLayout.HORIZONTAL);
-        homeThemeVal = addQuickTile(overview, "Theme", "Ivory", () -> selectTab(1, true), true);
-        homeLangVal = addQuickTile(overview, "Language", "EN", () -> selectTab(2, true), true);
-        homeMicVal = addQuickTile(overview, "Voice Mic", "Tap", this::requestMicPermission, false);
-        addCard(page, overview, 6);
+        // Quick Overview 2x2 Grid (taps straight to the relevant tab!)
+        LinearLayout overviewRow1 = new LinearLayout(this);
+        overviewRow1.setOrientation(LinearLayout.HORIZONTAL);
+        homeThemeVal = addQuickTile(overviewRow1, "Theme", "Ivory", () -> selectTab(1, true), true);
+        homeLangVal = addQuickTile(overviewRow1, "Language", "EN", () -> selectTab(2, true), false);
+        addCard(page, overviewRow1, 8);
+
+        LinearLayout overviewRow2 = new LinearLayout(this);
+        overviewRow2.setOrientation(LinearLayout.HORIZONTAL);
+        homeMicVal = addQuickTile(overviewRow2, "Voice Mic", "Tap", this::requestMicPermission, true);
+        homeAiVal = addQuickTile(overviewRow2, "Local AI", "Set up", () -> selectTab(3, true), false);
+        addCard(page, overviewRow2, 6);
 
         page.addView(buildFooter());
         return page;
@@ -899,7 +904,7 @@ public class MainActivity extends Activity {
         pT.setTypeface(Typeface.DEFAULT_BOLD);
         pT.setTextColor(INK_DARK);
         TextView pB = new TextView(this);
-        pB.setText("This experimental ai-litertlm build runs LiteRT-LM 0.20.0 locally inside your phone. Your imported model stays in private app storage (never in the APK, never in git) and your text is never sent to any AI server. Open the keyboard's Tools Hub → ✨ AI Write to use it in any app.");
+        pB.setText("Typewriter Keyboard runs LiteRT-LM 0.20.0 locally on your device. Your imported model stays in private app storage (never in the APK, never in git) and your text is never sent to any AI server. Tap the ✨ AI button on the keyboard toolbar (or Tools Hub → ✨ AI Write) to use it in any app.");
         pB.setTextSize(11.5f);
         pB.setTextColor(INK_MUTED);
         pB.setLineSpacing(dpf(2f), 1f);
@@ -1048,6 +1053,7 @@ public class MainActivity extends Activity {
                 try { prefs.setAiIdleUnloadSec(Integer.parseInt(id)); } catch (Exception ignored) {}
                 renderAiTab();
             }, 12f);
+        refreshHomeSummary();
     }
 
     // ─────────────────────────── TAB 4: SETTINGS ───────────────────────────
@@ -1293,6 +1299,21 @@ public class MainActivity extends Activity {
         if (homeLangVal != null) {
             KeyboardLayouts.Layout l = KeyboardLayouts.byCode(prefs.getActiveLang());
             homeLangVal.setText(l.shortCode + " · " + l.name);
+        }
+        if (homeAiVal != null && aiEngine != null) {
+            if (aiEngine.isReady()) {
+                homeAiVal.setText("Ready · " + aiEngine.getActiveBackendLabel());
+                homeAiVal.setTextColor(ACCENT_DARK);
+            } else if (aiEngine.isImporting()) {
+                homeAiVal.setText("Importing…");
+                homeAiVal.setTextColor(0xFFB45309);
+            } else if (aiEngine.hasImportedModel()) {
+                homeAiVal.setText("Imported");
+                homeAiVal.setTextColor(INK_DARK);
+            } else {
+                homeAiVal.setText("Set up");
+                homeAiVal.setTextColor(INK_MUTED);
+            }
         }
         if (themeHeroName != null) {
             TypewriterTheme t = prefs.getTheme();

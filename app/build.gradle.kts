@@ -13,8 +13,8 @@ android {
         applicationId = "com.typewriter.keyboard"
         minSdk = 24
         targetSdk = 35
-        versionCode = 16
-        versionName = "2.3.0-ai"
+        versionCode = 17
+        versionName = "2.3.0"
     }
 
     buildTypes {
