@@ -1,9 +1,19 @@
 # Typewriter Keyboard (Android APK)
 
+> **Experimental Branch: `ai-litertlm` (`v2.3.0-ai`)**
+> This branch adds optional **on-device AI writing assistance** powered by **Google AI Edge LiteRT-LM `0.20.0`** with a **Bring-Your-Own `.litertlm` model importer** (supports **Gemma 3 270M IT**, **Qwen3 0.6B**, **Gemma 4 E2B**, etc.).
+> - Stable **`main`** remains untouched at **`v2.2.5`** (tiny `1.9 MB` zero-dependency SDK build via `./build-apk.sh`).
+> - **No `.litertlm` model is bundled** in git, `assets/`, or the APK — import your own `.litertlm` file privately via **Companion App → AI tab**.
+> - Built via **GitHub Actions Gradle CI** (`Gradle 9.4.1`, `AGP 9.2.1`, `Kotlin 2.4.21`, `litertlm-android:0.20.0`, `android.useAndroidX=true`). `./build-apk.sh` is for `main` only.
+> - **New on this branch:**
+>   - `LocalAiEngine.kt` (single-owner `tw-litertlm` executor, GPU→CPU fallback, idle auto-unload, streaming `MessageCallback`, safe SAF stream-copy importer to `filesDir/models/`).
+>   - `AiWritingDrawerView.java` (`Tools Hub → ✨ AI Write`): `Fix`, `Rewrite`, `Pro`, `Friendly`, `Hinglish`, `Summary`, live streaming preview, atomic `Replace` / `Insert` / `Copy` / `Stop` / `Unload`, disabled inside password fields.
+>   - Companion App **5th tab (`AI`)**: `.litertlm` file picker with progress %, `Test Load` / `Unload` / `Remove`, `Backend` (`Auto`/`GPU`/`CPU`), `Idle Auto-Unload` (`30s`/`60s`/`2m`/`5m`), and Quick AI Sandbox.
+
 A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **5 synthesized mechanical switch sound packs**, **SHARK² Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **Squircle / Wide Ergonomic Spacing + Smart Tap Border Correction**, **18 universal layouts & scripts**, **393,855-word clean explicit-filtered offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **Wispr Flow–style Hinglish Voice Dictation**, **36-language live translation + Auto-Detect**, and **26 color themes + 12 backspace accents**.
 
 ## Download APK
-Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v2.2.5.apk`), or download the latest build from **Actions → Build Android APK**.
+Grab the stable `v2.2.5` APK from **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** (`TypewriterKeyboard-v2.2.5.apk`), or download the experimental `TypewriterKeyboard-v2.3.0-ai-litertlm` artifact from **Actions → Build Android APK (LiteRT-LM AI)**.
 
 ## What's New in v2.2.5 (Clean Tabbed Companion App)
 - **Removed Replay Intro Button**: Clean minimalist footer showing **`Typewriter Keyboard`** and **`Developed by Md Shahid · v2.2.5`** (the animated intro still plays automatically on fresh launch).

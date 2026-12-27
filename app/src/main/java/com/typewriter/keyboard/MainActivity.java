@@ -10,6 +10,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
@@ -22,17 +23,19 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
 /**
- * Clean tabbed companion app for Typewriter Keyboard.
- * Organizes Setup/Preview, Themes, Languages, and Settings into 4 focused tabs
+ * Clean tabbed companion app for Typewriter Keyboard (v2.3.0-ai LiteRT-LM branch).
+ * Organizes Setup/Preview, Themes, Languages, Local AI, and Settings into 5 focused tabs
  * with crisp capsule switches, balanced whitespace, and zero clutter.
  */
 public class MainActivity extends Activity {
     private static final int REQ_MIC = 101;
+    private static final int REQ_PICK_MODEL = 102;
 
     private static final int BG_PAGE = 0xFFF4F6F9;
     private static final int BG_HEADER = 0xFF14181E;
@@ -51,14 +54,15 @@ public class MainActivity extends Activity {
 
     private Prefs prefs;
     private SoundEngine sound;
+    private LocalAiEngine aiEngine;
     private TypewriterKeyView preview;
     private FrameLayout hostFrame;
     private View introOverlay;
     private ScrollView scroll;
 
-    private int activeTab = 0; // 0=Home, 1=Themes, 2=Languages, 3=Settings
-    private final LinearLayout[] tabPages = new LinearLayout[4];
-    private final TextView[] tabBtns = new TextView[4];
+    private int activeTab = 0; // 0=Home, 1=Themes, 2=Langs, 3=AI, 4=Settings
+    private final LinearLayout[] tabPages = new LinearLayout[5];
+    private final TextView[] tabBtns = new TextView[5];
 
     private TextView statusTv, bsTitle, micPermBtn;
     private TextView homeThemeVal, homeLangVal, homeMicVal, themeHeroName, themeHeroTag;
@@ -70,6 +74,15 @@ public class MainActivity extends Activity {
     private LinearLayout voiceModeRow, voiceStyleRow, voiceTogglesWrap;
     private LinearLayout soundPackRow, soundVolRow, feelRow, soundTogglesWrap;
     private LinearLayout spaceRow, oneHandRow, typingTogglesWrap;
+
+    // AI Tab views
+    private TextView aiStatusPill, aiModelNameTv, aiModelMetaTv, aiImportBtn, aiLoadBtn, aiUnloadBtn, aiRemoveBtn;
+    private LinearLayout aiProgressWrap, aiModelActionsRow, aiBackendRow, aiUnloadRow;
+    private ProgressBar aiProgressBar;
+    private TextView aiProgressTv, aiCancelImportBtn;
+    private EditText aiSandboxInput;
+    private TextView aiSandboxOutput, aiSandboxStopBtn;
+    private boolean aiSandboxRunning = false;
 
     private int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density); }
     private float dpf(float v) { return v * getResources().getDisplayMetrics().density; }
@@ -84,6 +97,7 @@ public class MainActivity extends Activity {
         PredictionEngine.blockExplicit = prefs.isBlockExplicitEnabled();
         PredictionEngine.init(this, prefs);
         sound = new SoundEngine(this, prefs);
+        aiEngine = LocalAiEngine.getInstance(this);
 
         // Blend status bar cleanly with dark header on API 24–34
         try {
@@ -102,10 +116,10 @@ public class MainActivity extends Activity {
         // 1. Minimal dark header matching intro aesthetic
         root.addView(buildHeader());
 
-        // 2. Clean 4-tab bar
+        // 2. Clean 5-tab bar
         root.addView(buildTabBar());
 
-        // 3. Scrollable content area holding the 4 crisp tab pages
+        // 3. Scrollable content area holding the 5 crisp tab pages
         scroll = new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         FrameLayout pageHost = new FrameLayout(this);
@@ -114,9 +128,10 @@ public class MainActivity extends Activity {
         tabPages[0] = buildHomePage();
         tabPages[1] = buildThemesPage();
         tabPages[2] = buildLanguagesPage();
-        tabPages[3] = buildSettingsPage();
+        tabPages[3] = buildAiPage();
+        tabPages[4] = buildSettingsPage();
 
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
             pageHost.addView(tabPages[i], new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
         }
@@ -128,8 +143,11 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         boolean isMicLaunch = getIntent() != null && getIntent().getBooleanExtra("request_mic", false);
+        boolean isAiLaunch = getIntent() != null && getIntent().getBooleanExtra("open_ai_tab", false);
         if (savedInstanceState != null) {
             activeTab = savedInstanceState.getInt("active_tab", 0);
+        } else if (isAiLaunch) {
+            activeTab = 3;
         } else if (!isMicLaunch) {
             showIntro();
         }
@@ -137,7 +155,7 @@ public class MainActivity extends Activity {
         setContentView(hostFrame);
         selectTab(activeTab, false);
         refreshAll();
-        handleMicIntent(getIntent());
+        handleLaunchIntent(getIntent());
     }
 
     @Override protected void onSaveInstanceState(Bundle outState) {
@@ -206,19 +224,19 @@ public class MainActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setPadding(dp(10), dp(8), dp(10), dp(8));
 
-        String[] names = {"Home", "Themes", "Languages", "Settings"};
-        for (int i = 0; i < 4; i++) {
+        String[] names = {"Home", "Themes", "Langs", "AI", "Settings"};
+        for (int i = 0; i < 5; i++) {
             final int idx = i;
             TextView tv = new TextView(this);
             tv.setText(names[i]);
-            tv.setTextSize(12.5f);
+            tv.setTextSize(11.5f);
             tv.setGravity(Gravity.CENTER);
             tv.setSingleLine(true);
-            tv.setPadding(dp(4), dp(8), dp(4), dp(8));
+            tv.setPadding(dp(2), dp(8), dp(2), dp(8));
             tv.setOnClickListener(v -> selectTab(idx, true));
             tabBtns[i] = tv;
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            if (i < 3) lp.setMarginEnd(dp(4));
+            if (i < 4) lp.setMarginEnd(dp(3));
             bar.addView(tv, lp);
         }
         wrap.addView(bar);
@@ -230,9 +248,9 @@ public class MainActivity extends Activity {
     }
 
     private void selectTab(int idx, boolean scrollTop) {
-        activeTab = idx;
-        for (int i = 0; i < 4; i++) {
-            boolean act = (i == idx);
+        activeTab = Math.max(0, Math.min(4, idx));
+        for (int i = 0; i < 5; i++) {
+            boolean act = (i == activeTab);
             tabPages[i].setVisibility(act ? View.VISIBLE : View.GONE);
             tabBtns[i].setTypeface(act ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             tabBtns[i].setTextColor(act ? ACCENT_DARK : INK_MUTED);
@@ -301,7 +319,7 @@ public class MainActivity extends Activity {
         ft.setGravity(Gravity.CENTER);
 
         TextView fs = new TextView(this);
-        fs.setText("Developed by Md Shahid · v2.2.5");
+        fs.setText("Developed by Md Shahid · v2.3.0-ai");
         fs.setTextSize(11f);
         fs.setTextColor(INK_SOFT);
         fs.setGravity(Gravity.CENTER);
@@ -676,7 +694,363 @@ public class MainActivity extends Activity {
         return page;
     }
 
-    // ─────────────────────────── TAB 3: SETTINGS ───────────────────────────
+    // ─────────────────────────── TAB 3: LOCAL AI ───────────────────────────
+    private LinearLayout buildAiPage() {
+        LinearLayout page = makePage();
+
+        // 1. Local Model Card
+        page.addView(sectionLabel("On-Device LiteRT-LM Model"));
+        LinearLayout modelCard = makeCard(16, 14);
+
+        LinearLayout mHead = new LinearLayout(this);
+        mHead.setOrientation(LinearLayout.HORIZONTAL);
+        mHead.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView mTitle = new TextView(this);
+        mTitle.setText("Local AI Model");
+        mTitle.setTextSize(14.5f);
+        mTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        mTitle.setTextColor(INK_DARK);
+
+        aiStatusPill = new TextView(this);
+        aiStatusPill.setTextSize(10.5f);
+        aiStatusPill.setTypeface(Typeface.DEFAULT_BOLD);
+        aiStatusPill.setPadding(dp(9), dp(3.5f), dp(9), dp(3.5f));
+        mHead.addView(mTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        mHead.addView(aiStatusPill);
+        modelCard.addView(mHead);
+
+        aiModelNameTv = new TextView(this);
+        aiModelNameTv.setTextSize(13.5f);
+        aiModelNameTv.setTypeface(Typeface.DEFAULT_BOLD);
+        aiModelNameTv.setTextColor(INK_BODY);
+        aiModelNameTv.setPadding(0, dp(10), 0, dp(2));
+        modelCard.addView(aiModelNameTv);
+
+        aiModelMetaTv = new TextView(this);
+        aiModelMetaTv.setTextSize(11.5f);
+        aiModelMetaTv.setTextColor(INK_MUTED);
+        modelCard.addView(aiModelMetaTv);
+
+        // Progress UI during file import
+        aiProgressWrap = new LinearLayout(this);
+        aiProgressWrap.setOrientation(LinearLayout.VERTICAL);
+        aiProgressWrap.setPadding(0, dp(10), 0, dp(4));
+        aiProgressWrap.setVisibility(View.GONE);
+
+        aiProgressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        aiProgressBar.setMax(100);
+        aiProgressWrap.addView(aiProgressBar, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(10)));
+
+        LinearLayout pRow = new LinearLayout(this);
+        pRow.setOrientation(LinearLayout.HORIZONTAL);
+        pRow.setGravity(Gravity.CENTER_VERTICAL);
+        pRow.setPadding(0, dp(4), 0, 0);
+        aiProgressTv = new TextView(this);
+        aiProgressTv.setTextSize(11f);
+        aiProgressTv.setTextColor(INK_MUTED);
+        aiCancelImportBtn = new TextView(this);
+        aiCancelImportBtn.setText("Cancel");
+        aiCancelImportBtn.setTextSize(11.5f);
+        aiCancelImportBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        aiCancelImportBtn.setTextColor(0xFFDC2626);
+        aiCancelImportBtn.setPadding(dp(8), dp(2), dp(2), dp(2));
+        aiCancelImportBtn.setOnClickListener(v -> aiEngine.cancelImport());
+        pRow.addView(aiProgressTv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        pRow.addView(aiCancelImportBtn);
+        aiProgressWrap.addView(pRow);
+        modelCard.addView(aiProgressWrap);
+
+        // Primary Import Button
+        aiImportBtn = new TextView(this);
+        aiImportBtn.setText("Import .litertlm Model");
+        aiImportBtn.setTextSize(13.5f);
+        aiImportBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        aiImportBtn.setGravity(Gravity.CENTER);
+        aiImportBtn.setTextColor(Color.WHITE);
+        aiImportBtn.setBackground(roundBg(ACCENT, 0, 0, 12));
+        aiImportBtn.setPadding(dp(12), dp(11), dp(12), dp(11));
+        aiImportBtn.setOnClickListener(v -> launchModelPicker());
+        LinearLayout.LayoutParams impLp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        impLp.topMargin = dp(12);
+        modelCard.addView(aiImportBtn, impLp);
+
+        // Secondary model controls (shown when imported)
+        aiModelActionsRow = new LinearLayout(this);
+        aiModelActionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        aiModelActionsRow.setPadding(0, dp(8), 0, 0);
+
+        aiLoadBtn = makeAiActionBtn("Test Load", false, () -> {
+            aiLoadBtn.setEnabled(false);
+            aiLoadBtn.setAlpha(0.55f);
+            aiStatusPill.setText("Loading…");
+            aiEngine.loadModel(new LocalAiEngine.LoadCallback() {
+                @Override public void onSuccess(String backendLabel) {
+                    Toast.makeText(MainActivity.this, "Loaded on " + backendLabel, Toast.LENGTH_SHORT).show();
+                    renderAiTab();
+                }
+                @Override public void onError(String message) {
+                    Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+                    renderAiTab();
+                }
+            });
+        });
+
+        aiUnloadBtn = makeAiActionBtn("Unload", false, () -> {
+            aiEngine.unload();
+            aiSandboxRunning = false;
+            Toast.makeText(this, "Model unloaded from RAM", Toast.LENGTH_SHORT).show();
+            renderAiTab();
+        });
+
+        aiRemoveBtn = makeAiActionBtn("Remove", true, () -> {
+            aiEngine.deleteModel(() -> {
+                Toast.makeText(this, "Imported model removed", Toast.LENGTH_SHORT).show();
+                renderAiTab();
+            });
+        });
+
+        LinearLayout.LayoutParams a1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        a1.setMarginEnd(dp(4));
+        LinearLayout.LayoutParams a2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        a2.setMarginEnd(dp(4));
+        LinearLayout.LayoutParams a3 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        aiModelActionsRow.addView(aiLoadBtn, a1);
+        aiModelActionsRow.addView(aiUnloadBtn, a2);
+        aiModelActionsRow.addView(aiRemoveBtn, a3);
+        modelCard.addView(aiModelActionsRow);
+
+        TextView recTv = new TextView(this);
+        recTv.setText("Supports any LiteRT-LM text model:\n• Gemma 3 270M IT (~250 MB) — fastest, low RAM\n• Qwen3 0.6B (~0.6 GB) — balanced everyday edits\n• Gemma 4 E2B (~2.58 GB) — best quality (8+ GB RAM recommended)");
+        recTv.setTextSize(11f);
+        recTv.setTextColor(INK_MUTED);
+        recTv.setLineSpacing(dpf(2f), 1f);
+        recTv.setPadding(0, dp(11), 0, 0);
+        modelCard.addView(recTv);
+        addCard(page, modelCard, 16);
+
+        // 2. Engine Settings
+        page.addView(sectionLabel("Runtime Settings"));
+        LinearLayout cfgCard = makeCard(16, 12);
+        aiBackendRow = addChoiceSection(cfgCard, "Backend Acceleration", false);
+        aiUnloadRow = addChoiceSection(cfgCard, "Idle Auto-Unload", true);
+        TextView cfgHint = new TextView(this);
+        cfgHint.setText("Auto tries GPU (OpenCL) first and falls back to CPU if unsupported. Auto-unload frees memory when AI isn't in use.");
+        cfgHint.setTextSize(11f);
+        cfgHint.setTextColor(INK_MUTED);
+        cfgHint.setPadding(0, dp(10), 0, 2);
+        cfgCard.addView(cfgHint);
+        addCard(page, cfgCard, 16);
+
+        // 3. Quick AI Sandbox
+        page.addView(sectionLabel("Quick AI Sandbox"));
+        LinearLayout sbCard = makeCard(16, 14);
+        aiSandboxInput = new EditText(this);
+        aiSandboxInput.setHint("e.g. kal meeting me thoda late ho jaunga pls wait");
+        aiSandboxInput.setMinLines(2);
+        aiSandboxInput.setTextSize(13.5f);
+        aiSandboxInput.setTextColor(INK_DARK);
+        aiSandboxInput.setHintTextColor(INK_SOFT);
+        aiSandboxInput.setBackground(roundBg(BG_PAGE, 0, 0, 12));
+        aiSandboxInput.setPadding(dp(12), dp(10), dp(12), dp(10));
+        sbCard.addView(aiSandboxInput);
+
+        LinearLayout sbBtns = new LinearLayout(this);
+        sbBtns.setOrientation(LinearLayout.HORIZONTAL);
+        sbBtns.setPadding(0, dp(10), 0, dp(8));
+
+        TextView sbFix = makeAiActionBtn("Fix", false, () -> runAiSandbox("fix"));
+        TextView sbRewrite = makeAiActionBtn("Rewrite", false, () -> runAiSandbox("rewrite"));
+        TextView sbHinglish = makeAiActionBtn("Hinglish", false, () -> runAiSandbox("hinglish"));
+        aiSandboxStopBtn = makeAiActionBtn("Stop", true, () -> {
+            aiEngine.cancel();
+            aiSandboxRunning = false;
+            renderAiTab();
+        });
+        aiSandboxStopBtn.setVisibility(View.GONE);
+
+        LinearLayout.LayoutParams s1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        s1.setMarginEnd(dp(4));
+        LinearLayout.LayoutParams s2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        s2.setMarginEnd(dp(4));
+        LinearLayout.LayoutParams s3 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        sbBtns.addView(sbFix, s1);
+        sbBtns.addView(sbRewrite, s2);
+        sbBtns.addView(sbHinglish, s3);
+        sbBtns.addView(aiSandboxStopBtn, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        sbCard.addView(sbBtns);
+
+        aiSandboxOutput = new TextView(this);
+        aiSandboxOutput.setText("Import a .litertlm model above, then tap Fix, Rewrite, or Hinglish to test streaming output.");
+        aiSandboxOutput.setTextSize(12.5f);
+        aiSandboxOutput.setTextColor(INK_MUTED);
+        aiSandboxOutput.setBackground(roundBg(BG_SUBTLE, BORDER_CARD, dp(1), 12));
+        aiSandboxOutput.setPadding(dp(12), dp(10), dp(12), dp(10));
+        sbCard.addView(aiSandboxOutput);
+        addCard(page, sbCard, 16);
+
+        // 4. Privacy Card
+        LinearLayout pCard = makeCard(16, 12);
+        TextView pT = new TextView(this);
+        pT.setText("100% On-Device Privacy");
+        pT.setTextSize(13.5f);
+        pT.setTypeface(Typeface.DEFAULT_BOLD);
+        pT.setTextColor(INK_DARK);
+        TextView pB = new TextView(this);
+        pB.setText("This experimental ai-litertlm build runs LiteRT-LM 0.20.0 locally inside your phone. Your imported model stays in private app storage (never in the APK, never in git) and your text is never sent to any AI server. Open the keyboard's Tools Hub → ✨ AI Write to use it in any app.");
+        pB.setTextSize(11.5f);
+        pB.setTextColor(INK_MUTED);
+        pB.setLineSpacing(dpf(2f), 1f);
+        pB.setPadding(0, dp(3), 0, 0);
+        pCard.addView(pT);
+        pCard.addView(pB);
+        addCard(page, pCard, 8);
+
+        page.addView(buildFooter());
+        return page;
+    }
+
+    private TextView makeAiActionBtn(String label, boolean danger, Runnable onClick) {
+        TextView b = new TextView(this);
+        b.setText(label);
+        b.setTextSize(12f);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setSingleLine(true);
+        b.setTextColor(danger ? 0xFFDC2626 : INK_DARK);
+        b.setBackground(roundBg(BG_SUBTLE, BORDER_CARD, dp(1), 10));
+        b.setPadding(dp(8), dp(9), dp(8), dp(9));
+        b.setOnClickListener(v -> onClick.run());
+        return b;
+    }
+
+    private void launchModelPicker() {
+        if (aiEngine.isImporting()) {
+            Toast.makeText(this, "Import already in progress", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(intent, REQ_PICK_MODEL);
+        } catch (Exception e) {
+            Toast.makeText(this, "No file picker available on this device", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void runAiSandbox(String action) {
+        String txt = aiSandboxInput.getText() != null ? aiSandboxInput.getText().toString().trim() : "";
+        if (txt.isEmpty()) {
+            Toast.makeText(this, "Type something in the sandbox first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!aiEngine.hasImportedModel()) {
+            Toast.makeText(this, "Import a .litertlm model first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        aiSandboxRunning = true;
+        aiSandboxOutput.setTextColor(INK_MUTED);
+        aiSandboxOutput.setText("Starting…");
+        renderAiTab();
+
+        aiEngine.generate(action, txt, new LocalAiEngine.GenerateCallback() {
+            @Override public void onStatus(String status) {
+                aiSandboxOutput.setTextColor(INK_MUTED);
+                aiSandboxOutput.setText(status);
+                renderAiTab();
+            }
+            @Override public void onPartial(String fullText) {
+                aiSandboxOutput.setTextColor(INK_DARK);
+                aiSandboxOutput.setText(fullText);
+            }
+            @Override public void onComplete(String fullText) {
+                aiSandboxRunning = false;
+                aiSandboxOutput.setTextColor(INK_DARK);
+                aiSandboxOutput.setText(fullText);
+                renderAiTab();
+            }
+            @Override public void onError(String message) {
+                aiSandboxRunning = false;
+                aiSandboxOutput.setTextColor(0xFFDC2626);
+                aiSandboxOutput.setText(message);
+                renderAiTab();
+            }
+            @Override public void onCancelled() {
+                aiSandboxRunning = false;
+                renderAiTab();
+            }
+        });
+    }
+
+    private void renderAiTab() {
+        if (aiStatusPill == null || aiEngine == null) return;
+        boolean hasModel = aiEngine.hasImportedModel();
+        boolean ready = aiEngine.isReady();
+        boolean importing = aiEngine.isImporting();
+
+        aiStatusPill.setText(aiEngine.getStatusSummary());
+        aiStatusPill.setTextColor(ready ? ACCENT_DARK : (importing ? 0xFFB45309 : INK_MUTED));
+        aiStatusPill.setBackground(roundBg(ready ? ACCENT_SOFT : (importing ? 0xFFFEF3C7 : BG_SUBTLE), 0, 0, 12));
+
+        if (hasModel) {
+            aiModelNameTv.setText(aiEngine.getImportedModelDisplayName());
+            String sizeStr = LocalAiEngine.formatBytes(aiEngine.getImportedModelSizeBytes());
+            String err = aiEngine.getLastError();
+            String meta = sizeStr + " · Stored privately on device" + (err.isEmpty() ? "" : ("\nLast error: " + err));
+            aiModelMetaTv.setText(meta);
+        } else {
+            aiModelNameTv.setText("No model imported yet");
+            String err = aiEngine.getLastError();
+            aiModelMetaTv.setText(err.isEmpty()
+                ? "Tap below to choose your downloaded .litertlm file (e.g., gemma-4-E2B-it.litertlm)."
+                : err);
+        }
+
+        aiImportBtn.setEnabled(!importing);
+        aiImportBtn.setAlpha(importing ? 0.55f : 1f);
+        aiImportBtn.setText(hasModel ? "Replace .litertlm Model" : "Import .litertlm Model");
+        aiProgressWrap.setVisibility(importing ? View.VISIBLE : View.GONE);
+        aiModelActionsRow.setVisibility(hasModel && !importing ? View.VISIBLE : View.GONE);
+
+        aiLoadBtn.setEnabled(!aiEngine.isLoading() && !importing);
+        aiLoadBtn.setAlpha(aiLoadBtn.isEnabled() ? 1f : 0.5f);
+        aiUnloadBtn.setEnabled(ready || aiEngine.isLoading());
+        aiUnloadBtn.setAlpha(aiUnloadBtn.isEnabled() ? 1f : 0.45f);
+        aiRemoveBtn.setEnabled(!importing);
+        aiRemoveBtn.setAlpha(aiRemoveBtn.isEnabled() ? 1f : 0.5f);
+
+        if (aiSandboxStopBtn != null) {
+            aiSandboxStopBtn.setVisibility(aiSandboxRunning ? View.VISIBLE : View.GONE);
+        }
+
+        renderChoiceRow(aiBackendRow,
+            new String[]{"auto", "gpu", "cpu"},
+            new String[]{"Auto", "GPU", "CPU"},
+            prefs.getAiBackend(),
+            id -> {
+                prefs.setAiBackend(id);
+                if (aiEngine.isReady()) {
+                    aiEngine.unload();
+                    Toast.makeText(this, "Backend changed — reload to apply", Toast.LENGTH_SHORT).show();
+                }
+                renderAiTab();
+            }, 12f);
+
+        renderChoiceRow(aiUnloadRow,
+            new String[]{"30", "60", "120", "300"},
+            new String[]{"30s", "60s", "2m", "5m"},
+            String.valueOf(prefs.getAiIdleUnloadSec()),
+            id -> {
+                try { prefs.setAiIdleUnloadSec(Integer.parseInt(id)); } catch (Exception ignored) {}
+                renderAiTab();
+            }, 12f);
+    }
+
+    // ─────────────────────────── TAB 4: SETTINGS ───────────────────────────
     private LinearLayout buildSettingsPage() {
         LinearLayout page = makePage();
 
@@ -800,13 +1174,59 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        handleMicIntent(intent);
+        handleLaunchIntent(intent);
     }
 
-    private void handleMicIntent(Intent intent) {
-        if (intent != null && intent.getBooleanExtra("request_mic", false)) {
+    private void handleLaunchIntent(Intent intent) {
+        if (intent == null) return;
+        if (intent.getBooleanExtra("open_ai_tab", false)) {
+            intent.removeExtra("open_ai_tab");
+            dismissIntroNow();
+            selectTab(3, true);
+            renderAiTab();
+        }
+        if (intent.getBooleanExtra("request_mic", false)) {
             intent.removeExtra("request_mic");
             requestMicPermission();
+        }
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_PICK_MODEL && resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            aiProgressWrap.setVisibility(View.VISIBLE);
+            aiProgressBar.setIndeterminate(true);
+            aiProgressTv.setText("Preparing copy…");
+            renderAiTab();
+            aiEngine.importModelFromUri(uri, new LocalAiEngine.ImportCallback() {
+                @Override public void onProgress(long copiedBytes, long totalBytes, int percent) {
+                    if (percent >= 0) {
+                        aiProgressBar.setIndeterminate(false);
+                        aiProgressBar.setProgress(percent);
+                        aiProgressTv.setText(LocalAiEngine.formatBytes(copiedBytes) + " / "
+                            + LocalAiEngine.formatBytes(totalBytes) + " (" + percent + "%)");
+                    } else {
+                        aiProgressBar.setIndeterminate(true);
+                        aiProgressTv.setText("Copied " + LocalAiEngine.formatBytes(copiedBytes) + "…");
+                    }
+                }
+                @Override public void onComplete(String path, String displayName, long sizeBytes) {
+                    aiProgressWrap.setVisibility(View.GONE);
+                    Toast.makeText(MainActivity.this, "Imported " + displayName, Toast.LENGTH_SHORT).show();
+                    renderAiTab();
+                }
+                @Override public void onError(String message) {
+                    aiProgressWrap.setVisibility(View.GONE);
+                    Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+                    renderAiTab();
+                }
+                @Override public void onCancelled() {
+                    aiProgressWrap.setVisibility(View.GONE);
+                    Toast.makeText(MainActivity.this, "Import cancelled", Toast.LENGTH_SHORT).show();
+                    renderAiTab();
+                }
+            });
         }
     }
 
@@ -895,6 +1315,7 @@ public class MainActivity extends Activity {
         renderThemes();
         renderBsColors();
         renderLanguages();
+        renderAiTab();
         renderVoiceControls();
         renderSoundControls();
         renderTypingControls();

@@ -156,7 +156,7 @@ public class KeyboardToolsDrawers {
                 badgeTv.setTextColor(Color.WHITE);
                 badgeTv.setBackground(KeyboardDrawers.roundBg(Color.parseColor("#4F46E5"), 0, 0, dpf(ctx, 10)));
             } else {
-                badgeTv.setText("v2.2.5");
+                badgeTv.setText("v2.3-ai");
                 badgeTv.setTextColor(t.accentInk);
                 badgeTv.setBackground(KeyboardDrawers.roundBg(t.accentSoft, t.accent, dp(ctx, 1), dpf(ctx, 10)));
             }
@@ -164,7 +164,11 @@ public class KeyboardToolsDrawers {
             gridWrap.setPadding(dp(ctx, 8), dp(ctx, land ? 2 : 4), dp(ctx, 8), dp(ctx, land ? 4 : 8));
             gridWrap.removeAllViews();
 
+            LocalAiEngine ai = LocalAiEngine.getInstance(ctx);
+            boolean aiReady = ai.isReady();
+            String aiSub = aiReady ? ("Ready · " + ai.getActiveBackendLabel()) : (ai.hasImportedModel() ? "Local LLM" : "Import Model");
             String[][] tiles = {
+                {"ai", "✨", "AI Write", aiSub, String.valueOf(aiReady)},
                 {"textedit", "✛", "Cursor Pad", "D-Pad & Edit", "false"},
                 {"calc", "∑=", "Calculator", "Live Math", "false"},
                 {"numpad", "123", "NumPad", "PIN & Numbers", "false"},

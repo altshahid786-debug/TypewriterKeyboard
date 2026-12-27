@@ -70,6 +70,7 @@ public class TypewriterInputMethodService extends InputMethodService {
     private KeyboardToolsDrawers.SnippetsDrawerView snippetsDrawer;
     private KeyboardToolsDrawers.SymbolsDrawerView symbolsDrawer;
     private KeyboardToolsDrawers.FontStylesDrawerView fontStylesDrawer;
+    private AiWritingDrawerView aiDrawer;
 
     private String activeDrawer = "keys";
     private boolean translateOpen = false;
@@ -652,6 +653,97 @@ public class TypewriterInputMethodService extends InputMethodService {
         );
         fontStylesDrawer.setVisibility(View.GONE);
 
+        aiDrawer = new AiWritingDrawerView(this, prefs, new AiWritingDrawerView.Host() {
+            @Override public boolean isPasswordField() {
+                return TypewriterInputMethodService.this.isPasswordField;
+            }
+            @Override public boolean hasSelection() {
+                InputConnection ic = getCurrentInputConnection();
+                if (ic == null) return false;
+                try {
+                    CharSequence sel = ic.getSelectedText(0);
+                    return sel != null && sel.length() > 0;
+                } catch (Exception e) {
+                    return false;
+                }
+            }
+            @Override public String captureSourceText(int maxChars) {
+                InputConnection ic = getCurrentInputConnection();
+                if (ic == null || isPasswordField) return "";
+                try {
+                    CharSequence sel = ic.getSelectedText(0);
+                    if (sel != null && sel.length() > 0) {
+                        String s = sel.toString();
+                        return s.length() > maxChars ? s.substring(0, maxChars) : s;
+                    }
+                    CharSequence before = ic.getTextBeforeCursor(maxChars, 0);
+                    return before != null ? before.toString() : "";
+                } catch (Exception e) {
+                    return "";
+                }
+            }
+            @Override public boolean replaceSourceText(String originalText, boolean wasSelection, String replacement) {
+                InputConnection ic = getCurrentInputConnection();
+                if (ic == null || replacement == null || replacement.isEmpty()) return false;
+                try {
+                    ic.finishComposingText();
+                    if (wasSelection) {
+                        CharSequence sel = ic.getSelectedText(0);
+                        if (sel == null || sel.length() == 0) return false;
+                        markSelfEdit();
+                        ic.beginBatchEdit();
+                        try {
+                            ic.commitText(replacement, 1);
+                        } finally {
+                            try { ic.endBatchEdit(); } catch (Exception ignored) {}
+                        }
+                        syncBufferFromInput();
+                        clearAutoUndo();
+                        updateSuggestions();
+                        return true;
+                    }
+                    if (originalText == null || originalText.isEmpty()) return false;
+                    CharSequence live = ic.getTextBeforeCursor(originalText.length(), 0);
+                    if (live == null || !live.toString().equals(originalText)) return false;
+                    markSelfEdit();
+                    ic.beginBatchEdit();
+                    try {
+                        ic.deleteSurroundingText(originalText.length(), 0);
+                        ic.commitText(replacement, 1);
+                    } finally {
+                        try { ic.endBatchEdit(); } catch (Exception ignored) {}
+                    }
+                    resetBufferTo(replacement);
+                    clearAutoUndo();
+                    updateSuggestions();
+                    return true;
+                } catch (Exception e) {
+                    return false;
+                }
+            }
+            @Override public void insertText(String text) {
+                insertRawText(text, true);
+            }
+            @Override public void copyText(String text) {
+                if (clipboardManager != null && text != null) {
+                    clipboardManager.setPrimaryClip(ClipData.newPlainText("Typewriter AI", text));
+                }
+                if (!prefs.isIncognitoMode() && !isPasswordField && text != null) {
+                    prefs.addClip(text, false);
+                }
+            }
+            @Override public void openAiSetup() {
+                openCompanion(false, true);
+            }
+            @Override public void closeDrawer() {
+                showDrawer("keys");
+            }
+            @Override public void feedback(String kind) {
+                playFeedback(kind);
+            }
+        });
+        aiDrawer.setVisibility(View.GONE);
+
         FrameLayout frame = new FrameLayout(this);
         frame.addView(keyView);
         frame.addView(clipboardDrawer);
@@ -668,6 +760,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         frame.addView(snippetsDrawer);
         frame.addView(symbolsDrawer);
         frame.addView(fontStylesDrawer);
+        frame.addView(aiDrawer);
 
         root.addView(translateBar);
         root.addView(toolbar);
@@ -1300,6 +1393,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         snippetsDrawer.setVisibility("snippets".equals(name) ? View.VISIBLE : View.GONE);
         symbolsDrawer.setVisibility("symbols".equals(name) ? View.VISIBLE : View.GONE);
         fontStylesDrawer.setVisibility("fonts".equals(name) ? View.VISIBLE : View.GONE);
+        aiDrawer.setVisibility("ai".equals(name) ? View.VISIBLE : View.GONE);
 
         if ("clipboard".equals(name)) clipboardDrawer.refresh();
         else if ("emoji".equals(name)) emojiDrawer.refresh();
@@ -1317,6 +1411,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         else if ("snippets".equals(name)) snippetsDrawer.refresh();
         else if ("symbols".equals(name)) symbolsDrawer.refresh();
         else if ("fonts".equals(name)) fontStylesDrawer.refresh();
+        else if ("ai".equals(name)) aiDrawer.refresh();
         else keyView.refreshTheme();
     }
 
@@ -1347,6 +1442,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         else if ("snippets".equals(activeDrawer)) snippetsDrawer.refresh();
         else if ("symbols".equals(activeDrawer)) symbolsDrawer.refresh();
         else if ("fonts".equals(activeDrawer)) fontStylesDrawer.refresh();
+        else if ("ai".equals(activeDrawer)) aiDrawer.refresh();
     }
 
     private void commitVoiceText(String text, boolean replacePrevious) {
@@ -1414,12 +1510,24 @@ public class TypewriterInputMethodService extends InputMethodService {
     }
 
     private void openCompanion(boolean requestMic) {
+        openCompanion(requestMic, false);
+    }
+
+    private void openCompanion(boolean requestMic, boolean openAiTab) {
         try {
             Intent intent = new Intent(this, MainActivity.class);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             if (requestMic) intent.putExtra("request_mic", true);
+            if (openAiTab) intent.putExtra("open_ai_tab", true);
             startActivity(intent);
         } catch (Exception ignored) {}
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_COMPLETE) {
+            LocalAiEngine.getInstance(this).unloadIfIdle();
+        }
     }
 
     private void autoUpdateShift() {
