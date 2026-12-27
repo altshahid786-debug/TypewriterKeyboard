@@ -25,11 +25,17 @@ public class PredictionEngine {
         public final List<String> suggestions; // 3 chips: [left, center/primary, right] ("" if empty)
         public final int primaryIndex;         // index highlighted in toolbar (usually 1)
         public final String autoCorrectTarget; // non-null if pressing Space should auto-replace current word
+        public final String[] tags;            // optional micro-annotations per chip ("AUTO", "Aa", "'", "ABBR", "MY", "")
 
         public Result(List<String> suggestions, int primaryIndex, String autoCorrectTarget) {
+            this(suggestions, primaryIndex, autoCorrectTarget, new String[]{"", "", ""});
+        }
+
+        public Result(List<String> suggestions, int primaryIndex, String autoCorrectTarget, String[] tags) {
             this.suggestions = suggestions;
             this.primaryIndex = primaryIndex;
             this.autoCorrectTarget = autoCorrectTarget;
+            this.tags = tags != null && tags.length == 3 ? tags : new String[]{"", "", ""};
         }
     }
 
@@ -418,6 +424,73 @@ public class PredictionEngine {
         AUTOCORRECT.put("biryni", "biryani");
         AUTOCORRECT.put("watsp", "WhatsApp");
         AUTOCORRECT.put("whtsp", "WhatsApp");
+        // Proper nouns, days, months (excluding ambiguous "may"/"march"), brands, cities & festivals
+        AUTOCORRECT.put("monday", "Monday");
+        AUTOCORRECT.put("tuesday", "Tuesday");
+        AUTOCORRECT.put("wednesday", "Wednesday");
+        AUTOCORRECT.put("thursday", "Thursday");
+        AUTOCORRECT.put("friday", "Friday");
+        AUTOCORRECT.put("saturday", "Saturday");
+        AUTOCORRECT.put("sunday", "Sunday");
+        AUTOCORRECT.put("january", "January");
+        AUTOCORRECT.put("february", "February");
+        AUTOCORRECT.put("april", "April");
+        AUTOCORRECT.put("june", "June");
+        AUTOCORRECT.put("july", "July");
+        AUTOCORRECT.put("august", "August");
+        AUTOCORRECT.put("september", "September");
+        AUTOCORRECT.put("october", "October");
+        AUTOCORRECT.put("november", "November");
+        AUTOCORRECT.put("december", "December");
+        AUTOCORRECT.put("india", "India");
+        AUTOCORRECT.put("indian", "Indian");
+        AUTOCORRECT.put("delhi", "Delhi");
+        AUTOCORRECT.put("mumbai", "Mumbai");
+        AUTOCORRECT.put("bengaluru", "Bengaluru");
+        AUTOCORRECT.put("bangalore", "Bangalore");
+        AUTOCORRECT.put("hyderabad", "Hyderabad");
+        AUTOCORRECT.put("chennai", "Chennai");
+        AUTOCORRECT.put("kolkata", "Kolkata");
+        AUTOCORRECT.put("pune", "Pune");
+        AUTOCORRECT.put("whatsapp", "WhatsApp");
+        AUTOCORRECT.put("youtube", "YouTube");
+        AUTOCORRECT.put("google", "Google");
+        AUTOCORRECT.put("android", "Android");
+        AUTOCORRECT.put("iphone", "iPhone");
+        AUTOCORRECT.put("instagram", "Instagram");
+        AUTOCORRECT.put("diwali", "Diwali");
+        AUTOCORRECT.put("holi", "Holi");
+        AUTOCORRECT.put("eid", "Eid");
+        AUTOCORRECT.put("christmas", "Christmas");
+        AUTOCORRECT.put("english", "English");
+        AUTOCORRECT.put("hindi", "Hindi");
+        AUTOCORRECT.put("hinglish", "Hinglish");
+        AUTOCORRECT.put("urdu", "Urdu");
+        AUTOCORRECT.put("tamil", "Tamil");
+        AUTOCORRECT.put("telugu", "Telugu");
+        AUTOCORRECT.put("bengali", "Bengali");
+        AUTOCORRECT.put("marathi", "Marathi");
+        AUTOCORRECT.put("gujarati", "Gujarati");
+        AUTOCORRECT.put("punjabi", "Punjabi");
+        AUTOCORRECT.put("arabic", "Arabic");
+        // Additional contractions & punctuated abbreviations
+        AUTOCORRECT.put("weve", "we've");
+        AUTOCORRECT.put("itll", "it'll");
+        AUTOCORRECT.put("thatll", "that'll");
+        AUTOCORRECT.put("whod", "who'd");
+        AUTOCORRECT.put("couldve", "could've");
+        AUTOCORRECT.put("shouldve", "should've");
+        AUTOCORRECT.put("wouldve", "would've");
+        AUTOCORRECT.put("yall", "y'all");
+        AUTOCORRECT.put("maam", "ma'am");
+        AUTOCORRECT.put("oclock", "o'clock");
+        AUTOCORRECT.put("mr", "Mr.");
+        AUTOCORRECT.put("mrs", "Mrs.");
+        AUTOCORRECT.put("dr", "Dr.");
+        AUTOCORRECT.put("prof", "Prof.");
+        AUTOCORRECT.put("etc", "etc.");
+        AUTOCORRECT.put("eg", "e.g.");
+        AUTOCORRECT.put("ie", "i.e.");
     }
 
     // Expanded natural English bigram next-word predictions (used ONLY after whitespace!)
@@ -701,10 +774,11 @@ public class PredictionEngine {
         if (uw != null && uw.contains(low) && !"i".equals(low)) return null;
         String fix = "en".equals(code) ? AUTOCORRECT.get(low)
             : (MultiLangPredictions.FIXES.get(code) != null ? MultiLangPredictions.FIXES.get(code).get(low) : null);
-        if (fix == null || fix.equalsIgnoreCase(cleanToken) || isExplicit(fix)) return null;
+        if (fix == null || isExplicit(fix)) return null;
         boolean firstCap = Character.isUpperCase(cleanToken.charAt(0));
         boolean allCaps = cleanToken.length() > 1 && cleanToken.equals(cleanToken.toUpperCase(loc));
-        return matchCase(fix, firstCap, allCaps, cleanToken, code);
+        String out = matchCase(fix, firstCap, allCaps, cleanToken, code);
+        return out.equals(cleanToken) ? null : out;
     }
 
     /**
@@ -1089,11 +1163,15 @@ public class PredictionEngine {
         Integer exactRank = index.rankMap.get(low);
         boolean exactValid = (exactRank != null) || inUserDict;
 
-        // 1. Direct autocorrect / contraction hit (allow rare obscure words > 55k rank to still auto-fix common typos!)
+        // 1. Direct autocorrect / contraction / proper-noun annotation hit
         String directFix = "en".equals(langCode)
             ? AUTOCORRECT.get(low)
             : (customFixes != null ? customFixes.get(low) : null);
-        if (directFix != null && (directFix.equalsIgnoreCase(cleanToken) || isExplicit(directFix))) directFix = null;
+        if (directFix != null && isExplicit(directFix)) directFix = null;
+        if (directFix != null) {
+            String casedFix = matchCase(directFix, firstCap, allCaps, cleanToken, langCode);
+            if (casedFix.equals(cleanToken)) directFix = null;
+        }
         if (exactRank != null && exactRank <= 55000 && directFix != null && !"i".equals(low) && !AUTOCORRECT.containsKey(low)) {
             directFix = null;
         }
@@ -1295,7 +1373,29 @@ public class PredictionEngine {
         if (left.equals(center)) left = "";
         if (right.equals(center) || right.equals(left)) right = "";
 
-        return new Result(Arrays.asList(left, center, right), 1, autoTarget);
+        String[] tags = new String[]{"", "", ""};
+        if (directFix != null && autoTarget != null) {
+            tags[1] = classifyAnnotation(cleanToken, autoTarget);
+        } else if (autoTarget != null) {
+            tags[1] = "AUTO";
+        } else if (inUserDict && center.equals(cleanToken) && exactRank == null) {
+            tags[1] = "MY";
+        }
+        if (!left.isEmpty() && userWords != null && userWords.contains(left.toLowerCase(Locale.ROOT))) {
+            tags[0] = "MY";
+        }
+        if (!right.isEmpty() && userWords != null && userWords.contains(right.toLowerCase(Locale.ROOT))) {
+            tags[2] = "MY";
+        }
+
+        return new Result(Arrays.asList(left, center, right), 1, autoTarget, tags);
+    }
+
+    private static String classifyAnnotation(String raw, String target) {
+        if (target.endsWith(".") && !raw.endsWith(".")) return "ABBR";
+        if (target.contains("'") && !raw.contains("'")) return "’";
+        if (raw.equalsIgnoreCase(target) && !raw.equals(target)) return "Aa";
+        return "AUTO";
     }
 
     private static int commonPrefix(String a, String b) {
@@ -1317,6 +1417,11 @@ public class PredictionEngine {
 
     private static String matchCase(String suggestion, boolean firstCap, boolean allCaps, String raw, String lang) {
         if ("en".equals(lang) && (suggestion.equals("I") || suggestion.startsWith("I'"))) return suggestion;
+        // Preserve intentional mixed-case brands ("WhatsApp", "YouTube", "iPhone") and dotted abbreviations ("e.g.", "i.e.")
+        if ("en".equals(lang) && (suggestion.equals("WhatsApp") || suggestion.equals("YouTube")
+                || suggestion.equals("iPhone") || suggestion.equals("e.g.") || suggestion.equals("i.e."))) {
+            return allCaps && raw.length() > 1 ? suggestion.toUpperCase(Locale.US) : suggestion;
+        }
         Locale loc = "en".equals(lang) ? Locale.US : Locale.ROOT;
         if (allCaps && raw.length() > 1) return suggestion.toUpperCase(loc);
         if (firstCap && !suggestion.isEmpty() && Character.isLowerCase(suggestion.charAt(0))) {

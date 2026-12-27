@@ -17,6 +17,8 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowInsets;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputContentInfo;
 import android.widget.FrameLayout;
@@ -34,6 +36,7 @@ import java.util.regex.Pattern;
 public class TypewriterInputMethodService extends InputMethodService {
     private static final Pattern SENTENCE_END = Pattern.compile("[.!?\\n]\\s*$");
     private static final String PULLBACK_PUNCT = ".,!?:;";
+    private int selectionAnchor = -1;
 
     private Prefs prefs;
     private SoundEngine sound;
@@ -259,6 +262,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         toolbar = new KeyboardToolbarView(this, prefs);
         toolbar.listener = new KeyboardToolbarView.Listener() {
             @Override public void onThemesClick() { playFeedback("key"); showDrawer("themes".equals(activeDrawer) ? "keys" : "themes"); }
+            @Override public void onCursorClick() { playFeedback("key"); showDrawer("textedit".equals(activeDrawer) ? "keys" : "textedit"); }
             @Override public void onVoiceClick() {
                 playFeedback("key");
                 if ("voice".equals(activeDrawer)) {
@@ -303,6 +307,7 @@ public class TypewriterInputMethodService extends InputMethodService {
                 if (prefs.isSmartPunctuation() && !isEmailOrUri && !isPasswordField && !isNumericField
                     && lastWasSuggestionSpace && ch.length() == 1 && PULLBACK_PUNCT.indexOf(ch.charAt(0)) >= 0
                     && typedBuffer.length() > 0 && typedBuffer.charAt(typedBuffer.length() - 1) == ' ') {
+                    ic.finishComposingText();
                     markSelfEdit();
                     ic.deleteSurroundingText(1, 0);
                     trimBufferEnd(1);
@@ -367,18 +372,14 @@ public class TypewriterInputMethodService extends InputMethodService {
             @Override public void onCursorMove(int deltaChars) {
                 InputConnection ic = getCurrentInputConnection();
                 if (ic == null || deltaChars == 0) return;
-                int keyCode = deltaChars > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
-                int count = Math.min(8, Math.abs(deltaChars));
                 boolean shift = textEditDrawer != null && textEditDrawer.isSelectMode();
-                for (int i = 0; i < count; i++) {
-                    sendNavKey(ic, keyCode, shift);
-                }
+                moveCursorBy(ic, deltaChars, shift);
                 clearAutoUndo();
                 lastWasSuggestionSpace = false;
                 uiHandler.postDelayed(() -> {
                     syncBufferFromInput();
                     updateSuggestions();
-                }, 40L);
+                }, 25L);
             }
             @Override public void onGlidePath(float[] pathX, float[] pathY, int count, Map<Character, float[]> keyCoords, float keyUnit, String fallbackSeq) {
                 if (isPasswordField || isNumericField || count < 2) return;
@@ -686,6 +687,7 @@ public class TypewriterInputMethodService extends InputMethodService {
     private void handleSuggestionTap(String word) {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+        try { ic.finishComposingText(); } catch (Exception ignored) {}
 
         // Special quick chips (email/URL/emoji hints): insert cleanly without wiping current word!
         if (isEmailOrUri && ("@".equals(word) || ".com".equals(word) || ".in".equals(word) || "/".equals(word) || ".org".equals(word))) {
@@ -830,6 +832,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         if (!cleanTok.isEmpty() && !prefs.isIncognitoMode() && !isPasswordField && !isEmailOrUri) {
             PredictionEngine.noteTypedWord(prefs, prefs.getActiveLang(), cleanTok);
         }
+        ic.finishComposingText();
         clearAutoUndo();
         markSelfEdit();
         ic.commitText(" ", 1);
@@ -849,6 +852,7 @@ public class TypewriterInputMethodService extends InputMethodService {
     private void doEnter() {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+        ic.finishComposingText();
         clearAutoUndo();
         lastSpaceMs = 0L;
         lastWasSuggestionSpace = false;
@@ -923,6 +927,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         playFeedback("back");
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
+        ic.finishComposingText();
         clearAutoUndo();
         lastSpaceMs = 0L;
         lastWasSuggestionSpace = false;
@@ -954,12 +959,12 @@ public class TypewriterInputMethodService extends InputMethodService {
         InputConnection ic = getCurrentInputConnection();
         if (ic == null) return;
         switch (action) {
-            case "up": sendNavKey(ic, KeyEvent.KEYCODE_DPAD_UP, selectMode); break;
-            case "down": sendNavKey(ic, KeyEvent.KEYCODE_DPAD_DOWN, selectMode); break;
-            case "left": sendNavKey(ic, KeyEvent.KEYCODE_DPAD_LEFT, selectMode); break;
-            case "right": sendNavKey(ic, KeyEvent.KEYCODE_DPAD_RIGHT, selectMode); break;
-            case "home": sendNavKey(ic, KeyEvent.KEYCODE_MOVE_HOME, selectMode); break;
-            case "end": sendNavKey(ic, KeyEvent.KEYCODE_MOVE_END, selectMode); break;
+            case "up": ic.finishComposingText(); sendNavKey(ic, KeyEvent.KEYCODE_DPAD_UP, selectMode); break;
+            case "down": ic.finishComposingText(); sendNavKey(ic, KeyEvent.KEYCODE_DPAD_DOWN, selectMode); break;
+            case "left": moveCursorBy(ic, -1, selectMode); break;
+            case "right": moveCursorBy(ic, 1, selectMode); break;
+            case "home": ic.finishComposingText(); sendNavKey(ic, KeyEvent.KEYCODE_MOVE_HOME, selectMode); break;
+            case "end": ic.finishComposingText(); sendNavKey(ic, KeyEvent.KEYCODE_MOVE_END, selectMode); break;
             case "selall": ic.performContextMenuAction(android.R.id.selectAll); break;
             case "cut": ic.performContextMenuAction(android.R.id.cut); break;
             case "copy": ic.performContextMenuAction(android.R.id.copy); break;
@@ -970,7 +975,63 @@ public class TypewriterInputMethodService extends InputMethodService {
             case "bs": doBackspace(); return;
             case "enter": doEnter(); return;
         }
-        uiHandler.postDelayed(() -> { syncBufferFromInput(); updateSuggestions(); }, 45L);
+        uiHandler.postDelayed(() -> { syncBufferFromInput(); updateSuggestions(); }, 35L);
+    }
+
+    /** Moves cursor reliably across modern Android apps via ExtractedText + setSelection(), with DPAD fallback. */
+    private void moveCursorBy(InputConnection ic, int deltaChars, boolean extendSelection) {
+        if (ic == null || deltaChars == 0) return;
+        try { ic.finishComposingText(); } catch (Exception ignored) {}
+        try {
+            ExtractedText et = ic.getExtractedText(new ExtractedTextRequest(), 0);
+            if (et != null && et.text != null && et.selectionStart >= 0 && et.selectionEnd >= 0) {
+                int len = et.text.length();
+                if (extendSelection) {
+                    if (selectionAnchor < 0) {
+                        selectionAnchor = (et.selectionStart == et.selectionEnd) ? et.selectionStart
+                            : (deltaChars > 0 ? et.selectionStart : et.selectionEnd);
+                    }
+                    int active = (et.selectionEnd == selectionAnchor) ? et.selectionStart : et.selectionEnd;
+                    int next = Math.max(0, Math.min(len, active + deltaChars));
+                    markSelfEdit();
+                    ic.setSelection(Math.min(selectionAnchor, next), Math.max(selectionAnchor, next));
+                } else {
+                    selectionAnchor = -1;
+                    int base = deltaChars > 0 ? Math.max(et.selectionStart, et.selectionEnd)
+                        : Math.min(et.selectionStart, et.selectionEnd);
+                    int next = Math.max(0, Math.min(len, base + deltaChars));
+                    markSelfEdit();
+                    ic.setSelection(next, next);
+                }
+                return;
+            }
+        } catch (Exception ignored) {}
+        // Fallback for sandboxed WebViews / custom canvases that don't return ExtractedText
+        int keyCode = deltaChars > 0 ? KeyEvent.KEYCODE_DPAD_RIGHT : KeyEvent.KEYCODE_DPAD_LEFT;
+        int count = Math.min(8, Math.abs(deltaChars));
+        for (int i = 0; i < count; i++) {
+            sendNavKey(ic, keyCode, extendSelection);
+        }
+    }
+
+    private void applyComposingAnnotation(String cleanTok) {
+        if (isPasswordField || isEmailOrUri || isNumericField || hasSelection || !prefs.isComposeUnderline()) return;
+        InputConnection ic = getCurrentInputConnection();
+        if (ic == null) return;
+        try {
+            if (cleanTok == null || cleanTok.isEmpty()) {
+                ic.finishComposingText();
+                return;
+            }
+            ExtractedText et = ic.getExtractedText(new ExtractedTextRequest(), 0);
+            if (et != null && et.text != null && et.selectionStart >= 0 && et.selectionStart == et.selectionEnd) {
+                int end = et.selectionStart;
+                int start = end - cleanTok.length();
+                if (start >= 0 && end <= et.text.length() && et.text.subSequence(start, end).toString().equals(cleanTok)) {
+                    ic.setComposingRegion(start, end);
+                }
+            }
+        } catch (Exception ignored) {}
     }
 
     private void sendNavKey(InputConnection ic, int keyCode, boolean withShift) {
@@ -1113,6 +1174,8 @@ public class TypewriterInputMethodService extends InputMethodService {
 
     @Override public void onFinishInputView(boolean finishingInput) {
         if (voiceEngine != null && voiceEngine.isListening()) voiceEngine.stop();
+        InputConnection ic = getCurrentInputConnection();
+        if (ic != null) { try { ic.finishComposingText(); } catch (Exception ignored) {} }
         super.onFinishInputView(finishingInput);
     }
 
@@ -1277,7 +1340,7 @@ public class TypewriterInputMethodService extends InputMethodService {
             lastResult = new PredictionEngine.Result(Arrays.asList("", "", ""), 1, null);
             lastResultToken = "";
             if (keyView != null) keyView.setLikelyNext(null);
-            toolbar.setSuggestions(lastResult.suggestions, false, 1);
+            toolbar.setSuggestions(lastResult.suggestions, false, 1, null, false);
             return;
         }
         if (isEmailOrUri) {
@@ -1289,7 +1352,7 @@ public class TypewriterInputMethodService extends InputMethodService {
             lastResult = new PredictionEngine.Result(chips, 1, null);
             lastResultToken = "";
             if (keyView != null) keyView.setLikelyNext(null);
-            toolbar.setSuggestions(chips, false, 1);
+            toolbar.setSuggestions(chips, false, 1, null, true);
             return;
         }
 
@@ -1298,14 +1361,15 @@ public class TypewriterInputMethodService extends InputMethodService {
         final boolean emojiHints = prefs.isEmojiSuggestEnabled();
         final boolean autoCorrectOn = prefs.isAutoCorrectEnabled();
 
-        // Instant O(1) path for empty / whitespace (zero thread hop!)
+        // Instant O(1) path for empty / whitespace (zero thread hop!) — shows sleek full toolbar rail!
         if (before.isEmpty() || Character.isWhitespace(before.charAt(before.length() - 1))) {
             predGen.incrementAndGet();
             PredictionEngine.Result res = PredictionEngine.analyze(before, lang);
             lastResult = res;
             lastResultToken = "";
+            applyComposingAnnotation("");
             if (keyView != null) keyView.setLikelyNext(null);
-            toolbar.setSuggestions(res.suggestions, false, res.primaryIndex);
+            toolbar.setSuggestions(res.suggestions, false, res.primaryIndex, null, false);
             return;
         }
 
@@ -1313,6 +1377,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         final String rawTok = pts[pts.length - 1];
         final String cleanTok = rawTok.replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
         final int gen = predGen.incrementAndGet();
+        applyComposingAnnotation(cleanTok);
 
         // Offload prefix + Damerau-Levenshtein fuzzy search + Smart Tap probabilities off the UI thread!
         predExec.execute(() -> {
@@ -1334,7 +1399,7 @@ public class TypewriterInputMethodService extends InputMethodService {
                 lastResultToken = cleanTok;
                 if (keyView != null) keyView.setLikelyNext(nextProbs);
                 boolean highlight = autoCorrectOn && res.autoCorrectTarget != null;
-                toolbar.setSuggestions(show, highlight, res.primaryIndex);
+                toolbar.setSuggestions(show, highlight, res.primaryIndex, res.tags, !cleanTok.isEmpty());
             });
         });
     }

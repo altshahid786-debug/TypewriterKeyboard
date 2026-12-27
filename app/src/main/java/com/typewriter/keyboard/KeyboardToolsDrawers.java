@@ -156,7 +156,7 @@ public class KeyboardToolsDrawers {
                 badgeTv.setTextColor(Color.WHITE);
                 badgeTv.setBackground(KeyboardDrawers.roundBg(Color.parseColor("#4F46E5"), 0, 0, dpf(ctx, 10)));
             } else {
-                badgeTv.setText("v2.0 Pro");
+                badgeTv.setText("v2.2 Pro");
                 badgeTv.setTextColor(t.accentInk);
                 badgeTv.setBackground(KeyboardDrawers.roundBg(t.accentSoft, t.accent, dp(ctx, 1), dpf(ctx, 10)));
             }
@@ -292,12 +292,62 @@ public class KeyboardToolsDrawers {
             styleHeaderBtn(ctx, selectBtn, t, selectMode);
 
             body.removeAllViews();
-            body.setPadding(dp(ctx, 8), dp(ctx, land ? 2 : 6), dp(ctx, 8), dp(ctx, land ? 5 : 10));
+            body.setOrientation(VERTICAL);
+            body.setPadding(dp(ctx, 8), dp(ctx, land ? 2 : 5), dp(ctx, 8), dp(ctx, land ? 5 : 8));
+
+            // Top: Interactive Touch Trackpad Surface (slide left/right/up/down to glide the cursor!)
+            TextView pad = new TextView(ctx);
+            pad.setText("◁   Slide here to move cursor   ▷");
+            pad.setTextSize(land ? 10f : 11f);
+            pad.setTypeface(Typeface.DEFAULT_BOLD);
+            pad.setGravity(Gravity.CENTER);
+            pad.setTextColor(t.accentInk);
+            pad.setBackground(KeyboardDrawers.roundBg(t.accentSoft, t.accent, dp(ctx, 1.2f), dpf(ctx, 11)));
+            final float stepX = dpf(ctx, 10f), stepY = dpf(ctx, 22f);
+            final float[] lastXY = new float[2];
+            pad.setOnTouchListener((v, ev) -> {
+                switch (ev.getActionMasked()) {
+                    case android.view.MotionEvent.ACTION_DOWN:
+                        lastXY[0] = ev.getX();
+                        lastXY[1] = ev.getY();
+                        v.getParent().requestDisallowInterceptTouchEvent(true);
+                        pad.setText("●  Tracking cursor…  ●");
+                        return true;
+                    case android.view.MotionEvent.ACTION_MOVE: {
+                        float dx = ev.getX() - lastXY[0];
+                        float dy = ev.getY() - lastXY[1];
+                        if (Math.abs(dx) >= stepX) {
+                            int steps = (int) (dx / stepX);
+                            lastXY[0] += steps * stepX;
+                            String act = steps > 0 ? "right" : "left";
+                            int cnt = Math.min(6, Math.abs(steps));
+                            for (int i = 0; i < cnt; i++) onAction.onAction(act, selectMode);
+                        }
+                        if (Math.abs(dy) >= stepY) {
+                            int steps = (int) (dy / stepY);
+                            lastXY[1] += steps * stepY;
+                            onAction.onAction(steps > 0 ? "down" : "up", selectMode);
+                        }
+                        return true;
+                    }
+                    case android.view.MotionEvent.ACTION_UP:
+                    case android.view.MotionEvent.ACTION_CANCEL:
+                        pad.setText("◁   Slide here to move cursor   ▷");
+                        return true;
+                }
+                return false;
+            });
+            LayoutParams trackLp = new LayoutParams(LayoutParams.MATCH_PARENT, dp(ctx, land ? 30 : 38));
+            trackLp.bottomMargin = dp(ctx, land ? 4 : 6);
+            body.addView(pad, trackLp);
+
+            LinearLayout cols = new LinearLayout(ctx);
+            cols.setOrientation(HORIZONTAL);
 
             // Left: Mechanical 3x3 D-Pad
             LinearLayout dpad = new LinearLayout(ctx);
             dpad.setOrientation(VERTICAL);
-            String[][] pad = {
+            String[][] padGrid = {
                 {"home", "⇤", "up", "↑", "end", "⇥"},
                 {"left", "←", "selall", "ALL", "right", "→"},
                 {"undo", "↶", "down", "↓", "redo", "↷"}
@@ -306,10 +356,10 @@ public class KeyboardToolsDrawers {
                 LinearLayout row = new LinearLayout(ctx);
                 row.setOrientation(HORIZONTAL);
                 for (int c = 0; c < 3; c++) {
-                    String act = pad[r][c * 2];
-                    String lbl = pad[r][c * 2 + 1];
+                    String act = padGrid[r][c * 2];
+                    String lbl = padGrid[r][c * 2 + 1];
                     boolean isArrow = "up".equals(act) || "down".equals(act) || "left".equals(act) || "right".equals(act);
-                    TextView k = padKey(ctx, t, lbl, isArrow, isArrow ? 18f : 12.5f, () -> onAction.onAction(act, selectMode));
+                    TextView k = padKey(ctx, t, lbl, isArrow, isArrow ? 17f : 12f, () -> onAction.onAction(act, selectMode));
                     LayoutParams kp = new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f);
                     if (c < 2) kp.setMarginEnd(dp(ctx, 5));
                     row.addView(k, kp);
@@ -334,7 +384,7 @@ public class KeyboardToolsDrawers {
                     String act = acts[r][c * 2];
                     String lbl = acts[r][c * 2 + 1];
                     boolean accent = "paste".equals(act) || "delword".equals(act);
-                    TextView k = padKey(ctx, t, lbl, accent, land ? 11.5f : 12f, () -> onAction.onAction(act, selectMode));
+                    TextView k = padKey(ctx, t, lbl, accent, land ? 11f : 11.5f, () -> onAction.onAction(act, selectMode));
                     LayoutParams kp = new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f);
                     if (c == 0) kp.setMarginEnd(dp(ctx, 5));
                     row.addView(k, kp);
@@ -346,8 +396,9 @@ public class KeyboardToolsDrawers {
 
             LayoutParams lp1 = new LayoutParams(0, LayoutParams.MATCH_PARENT, 1.15f);
             lp1.setMarginEnd(dp(ctx, 8));
-            body.addView(dpad, lp1);
-            body.addView(rightCol, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
+            cols.addView(dpad, lp1);
+            cols.addView(rightCol, new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f));
+            body.addView(cols, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
         }
 
         private TextView padKey(Context ctx, TypewriterTheme t, String label, boolean accent, float sizeSp, Runnable click) {

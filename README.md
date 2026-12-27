@@ -3,7 +3,22 @@
 A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **5 synthesized mechanical switch sound packs**, **SHARK² Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **Squircle / Wide Ergonomic Spacing + Smart Tap Border Correction**, **18 universal layouts & scripts**, **393,855-word clean explicit-filtered offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **Wispr Flow–style Hinglish Voice Dictation**, **36-language live translation + Auto-Detect**, and **26 color themes + 12 backspace accents**.
 
 ## Download APK
-Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v2.1.0.apk`), or download the latest build from **Actions → Build Android APK**.
+Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v2.2.0.apk`), or download the latest build from **Actions → Build Android APK**.
+
+## What's New in v2.2.0 (Animated Typewriter Mechanism, Reliable Cursor & Trackpad, Annotated Words & Clean Layout)
+- **Animated Typewriter Mechanism (Toggleable ON/OFF)**:
+  - Toggle **Moving Typewriter Mechanism / Anim Levers** independently from static **Levers**. When ON, pressed keys dynamically animate recessed vertical stems, flick steel comb striker hammers above Row 1, **compress both coiled Spacebar springs**, and spring smoothly back (`95ms` damped release curve) with zero `baseBitmap` rebuilds.
+- **Fixed Spacebar Cursor + Live Overlay + Dedicated Cursor Pad**:
+  - Upgraded cursor movement to use **`ExtractedText` + `InputConnection.setSelection()`** directly (with DPAD fallback for custom WebViews) so cursor scrubbing works reliably across modern Android apps.
+  - Responsive **`16dp` deadzone / `10dp` step** with a **live Spacebar Trackpad overlay** (accent rail, moving thumb knob, `±steps` readout).
+  - Added a dedicated **1-tap `◁|▷` Cursor icon** right on the toolbar plus a **2D Touch Trackpad strip** inside the Cursor & Edit drawer.
+- **Word Annotations & Proper-Noun / Contraction Auto-Fix**:
+  - Fixed case-sensitive `directFix` checks so proper nouns, days, months (skipping ambiguous `may`/`march`), cities, festivals, languages, brands, contractions, and abbreviations auto-annotate cleanly (`india`→`India`, `whatsapp`→`WhatsApp`, `iphone`→`iPhone`, `monday`→`Monday`, `mr`→`Mr.`, `etc`→`etc.`, `eg`→`e.g.`, `couldve`→`could've`, `i`→`I`).
+  - Added **Active-Word Underline** (`setComposingRegion()`, toggleable) and micro-annotated suggestion chips (`AUTO`, `Aa`, `’`, `ABBR`, `★`) rendered cleanly via `SpannableString` without altering the inserted text.
+- **Cleaner Layout & Mistyping Fixes**:
+  - Smart **dual-mode toolbar**: spacious action rail when idle (`Themes`, `Cursor`, `Voice`, `GIF`, `Translate`, `Clipboard`, `Tools`), automatically expanding to **3 wide untruncated suggestion chips** while typing (expandable anytime via `⋯`).
+  - Refined aligned vertical undercarriage stems (removing crisscrossing rod clutter), thinner `1.35dp` metallic rims, softer shadows, balanced spacing, subtle corner hints, and fixed the squircle pressed-key eraser.
+  - **Fast rollover flush** emits held letters in exact order before `Space`/`Backspace`/`Enter`; raised Glide start threshold (`max(42dp, 1.15×keyW)`) and tightened Smart Tap seam bias (`13%`, `>=0.55` vs `<=0.12`).
 
 ## What's New in v2.1.0 (394k Clean Dicts, Smart Tap Spacing & Wispr-Style Hinglish Voice)
 - **Expanded 393,855-Word Clean Dictionaries (Up from 118,890)**:
@@ -88,7 +103,7 @@ Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid
 - **Companion Setup & Test App**: 2-step **Enable → Switch** setup, live interactive preview keyboard, 18-language manager, 26-theme gallery, 12 backspace colors, Flow Voice / Mic permission controls, Key Shape/Spacing/Smart Tap/Explicit Filter toggles, and full Layout/Landscape/Pro Tools settings.
 
 ## Install on Android
-1. Download `TypewriterKeyboard-v2.1.0.apk` from Releases.
+1. Download `TypewriterKeyboard-v2.2.0.apk` from Releases.
 2. Open the APK on your Android phone (allow *Install unknown apps* if prompted). Updates install cleanly over prior builds (same signing key).
 3. Launch **Typewriter Keyboard**, tap **1. Enable Keyboard**, then **2. Switch Keyboard**.
 4. *(Optional)* Tap **Grant Mic** in the app for Voice Dictation.
@@ -99,7 +114,7 @@ Requires JDK 17+ and Android SDK (API 35).
 ```bash
 # Fast zero-dependency SDK build (no Maven download needed):
 ./build-apk.sh
-# Output: TypewriterKeyboard-v2.1.0.apk
+# Output: TypewriterKeyboard-v2.2.0.apk
 ```
 
 You can also open the folder directly in **Android Studio** using the included `build.gradle.kts` files.

@@ -134,6 +134,7 @@ public class TypewriterKeyView extends View {
     private String cachedShape = "squircle";
     private String cachedSpacing = "wide";
     private boolean cachedSmartTap = true;
+    private boolean cachedAnimLevers = true;
     private float[] likelyNext = null;
 
     public void setLikelyNext(float[] probs) {
@@ -141,6 +142,9 @@ public class TypewriterKeyView extends View {
     }
 
     private final Map<Integer, KeySpec> activePointers = new HashMap<>();
+    // Short 95ms spring-back animation map (KeySpec -> SystemClock.uptimeMillis release timestamp)
+    private final Map<KeySpec, Long> releaseAnims = new HashMap<>();
+    private final List<KeySpec> expiredAnims = new ArrayList<>(8);
     private boolean isLandscape = false;
 
     // Offscreen static deck bitmap cache for locked 60-120fps rendering!
@@ -155,6 +159,8 @@ public class TypewriterKeyView extends View {
     private int spacePointerId = -1;
     private float spaceDownX = 0f;
     private float spaceLastStepX = 0f;
+    private float spaceThumbX = 0f;
+    private int spaceCursorSteps = 0;
     private boolean spaceSwiped = false;
     private boolean spaceLpFired = false;
 
@@ -285,6 +291,7 @@ public class TypewriterKeyView extends View {
         cachedShape = prefs.getKeyShape();
         cachedSpacing = prefs.getKeySpacing();
         cachedSmartTap = prefs.isSmartTapEnabled();
+        cachedAnimLevers = prefs.isAnimatedLevers();
     }
 
     /** Computes ideal height in pixels for Portrait vs Landscape, Height preference, and Number Row. */
@@ -297,12 +304,12 @@ public class TypewriterKeyView extends View {
 
         float baseDp;
         if (land) {
-            baseDp = "compact".equals(hMode) ? 146f : ("tall".equals(hMode) ? 190f : 168f);
+            baseDp = "compact".equals(hMode) ? 148f : ("tall".equals(hMode) ? 192f : 170f);
             if (numRow) baseDp += 26f;
             int maxAllowed = Math.max((int) (136f * d), (int) (screenH * 0.58f - 40f * d));
             return Math.min((int) (baseDp * d), maxAllowed);
         } else {
-            baseDp = "compact".equals(hMode) ? 232f : ("tall".equals(hMode) ? 302f : 268f);
+            baseDp = "compact".equals(hMode) ? 236f : ("tall".equals(hMode) ? 306f : 272f);
             if (numRow) baseDp += 38f;
             return (int) (baseDp * d);
         }
@@ -318,6 +325,7 @@ public class TypewriterKeyView extends View {
         layer = KeyboardLayer.ABC;
         shiftState = next.isCased ? ShiftState.ONCE : ShiftState.OFF;
         likelyNext = null;
+        releaseAnims.clear();
         refreshCachedPrefs();
         clearLongPress();
         clearGlide();
@@ -328,6 +336,7 @@ public class TypewriterKeyView extends View {
 
     public void setLayer(KeyboardLayer l) {
         this.layer = l;
+        releaseAnims.clear();
         clearLongPress();
         clearGlide();
         invalidateCache();
@@ -374,7 +383,7 @@ public class TypewriterKeyView extends View {
         boolean shiftInBase = !(cachedUpper && activeLayout.isCased && layer == KeyboardLayer.ABC);
         return w + "x" + h + "|" + t.id + "|" + cachedCustomBs + "|" + cachedBs.id + "|" + activeLayout.code
             + "|" + layer + "|" + (shiftInBase ? shiftState : "BASE") + "|" + enterLabel
-            + "|" + cachedLevers + "|" + cachedHints + "|" + cachedUpper
+            + "|" + cachedLevers + "|" + cachedAnimLevers + "|" + cachedHints + "|" + cachedUpper
             + "|" + cachedNumRow + "|" + cachedOneHand + "|" + cachedSplit
             + "|" + cachedSpaceMode + "|" + cachedIncognito + "|" + cachedEnabledLangCount
             + "|" + isLandscape + "|" + cachedFancyFont + "|" + cachedShape + "|" + cachedSpacing;
@@ -399,6 +408,7 @@ public class TypewriterKeyView extends View {
         spacePointerId = -1;
         spaceSwiped = false;
         spaceLpFired = false;
+        spaceCursorSteps = 0;
     }
 
     private void clearGlide() {
@@ -457,13 +467,13 @@ public class TypewriterKeyView extends View {
         boolean wide = "wide".equals(cachedSpacing);
         boolean squircle = "squircle".equals(cachedShape);
 
-        float sidePad = isLandscape ? dp(wide ? 6f : 10f) : dp(wide ? 3f : 7f);
-        float topComb = isLandscape ? dp(10f) : (showNumRow ? dp(16f) : dp(22f));
-        float bottomHome = isLandscape ? dp(9f) : dp(20f);
+        float sidePad = isLandscape ? dp(wide ? 7f : 11f) : dp(wide ? 4.5f : 7.5f);
+        float topComb = isLandscape ? dp(10f) : (showNumRow ? dp(15f) : dp(21f));
+        float bottomHome = isLandscape ? dp(8f) : dp(20f);
         float usableW = deckWidth - sidePad * 2f;
         float usableH = h - topComb - bottomHome;
         int numRows = showNumRow ? 5 : 4;
-        float rowGap = isLandscape ? dp(wide ? 3.6f : 4.5f) : (showNumRow ? dp(4.8f) : dp(wide ? 7.2f : 8.5f));
+        float rowGap = isLandscape ? dp(wide ? 4.0f : 5.0f) : (showNumRow ? dp(5.2f) : dp(wide ? 8.0f : 9.0f));
         float rowH = (usableH - rowGap * (numRows - 1)) / numRows;
 
         boolean page2 = !activeLayout.isCased && shiftState != ShiftState.OFF;
@@ -480,15 +490,15 @@ public class TypewriterKeyView extends View {
 
         // Optional dedicated top Number Row (1-0)
         if (showNumRow) {
-            float nrGap = isLandscape ? dp(3.5f) : dp(wide ? 2.8f : 3.5f);
+            float nrGap = isLandscape ? dp(4.0f) : dp(wide ? 3.4f : 4.0f);
             float nrH = Math.min(rowH, isLandscape ? dp(28f) : dp(35f));
             float nrY = curY + (rowH - nrH) / 2f;
             addRowKeys(NUM_ROW_KEYS, deckLeft, deckWidth, usableW, nrY, nrH, nrGap, doSplit, splitGap, true, rIdx++, squircle);
             curY += rowH + rowGap;
         }
 
-        float baseGap = isLandscape ? dp(wide ? 3.8f : 4.5f) : dp(wide ? 3.0f : 4.2f);
-        float denseGap = dp(wide ? 2.1f : 2.6f);
+        float baseGap = isLandscape ? dp(wide ? 4.4f : 5.2f) : dp(wide ? 3.8f : 4.8f);
+        float denseGap = dp(wide ? 2.6f : 3.1f);
         float r1Gap = r1.length >= 11 ? denseGap : baseGap;
         float r2Gap = r2.length >= 11 ? denseGap : baseGap;
         float r3Gap = r3.length >= 9  ? denseGap : baseGap;
@@ -725,6 +735,24 @@ public class TypewriterKeyView extends View {
         baseCacheKey = key;
     }
 
+    private float keyOuterRadius(KeySpec k, float height) {
+        boolean useSquircle = "squircle".equals(cachedShape);
+        float maxRad = height / 2f;
+        if (k.isRail) return dp(12f);
+        if (k.isRound) return useSquircle ? Math.min(maxRad, dp(isLandscape ? 8f : 10f)) : (isLandscape ? dp(9.5f) : maxRad);
+        return useSquircle ? Math.min(maxRad, dp(isLandscape ? 8.5f : 11f)) : maxRad;
+    }
+
+    private float animFactorFor(KeySpec k, long nowMs) {
+        if (isKeyPressed(k)) return 1f;
+        Long rel = releaseAnims.get(k);
+        if (rel == null) return 0f;
+        long dt = nowMs - rel;
+        if (dt >= 95L) return 0f;
+        float t = 1f - (dt / 95f);
+        return t * t; // crisp damped spring-back curve
+    }
+
     @Override protected void onDraw(Canvas canvas) {
         int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
@@ -736,22 +764,51 @@ public class TypewriterKeyView extends View {
             canvas.drawBitmap(baseBitmap, 0f, 0f, null);
         }
 
+        long nowMs = android.os.SystemClock.uptimeMillis();
+        boolean needNextFrame = false;
+
+        // Clean up finished release animations without allocating iterators
+        if (!releaseAnims.isEmpty()) {
+            expiredAnims.clear();
+            for (Map.Entry<KeySpec, Long> e : releaseAnims.entrySet()) {
+                if (nowMs - e.getValue() >= 95L) expiredAnims.add(e.getKey());
+            }
+            for (int i = 0; i < expiredAnims.size(); i++) releaseAnims.remove(expiredAnims.get(i));
+            if (!releaseAnims.isEmpty()) needNextFrame = true;
+        }
+
+        // Dynamic animated typewriter mechanism: hammer flicks, stem drop & spring compression!
+        if (cachedLevers && cachedAnimLevers && (!activePointers.isEmpty() || !releaseAnims.isEmpty())) {
+            drawDynamicMechanism(canvas, t, w, h, nowMs);
+        }
+
         // Dynamic Shift indicator overlay (zero full-deck rebuild on H -> e -> l -> l -> o!)
         if (cachedUpper && activeLayout.isCased && layer == KeyboardLayer.ABC
             && shiftKeySpec != null && shiftState != ShiftState.OFF && !isKeyPressed(shiftKeySpec)) {
             drawKeycap(canvas, shiftKeySpec, t, bs, true, 0f, false);
         }
 
-        // Fast zero-alloc delta redraw: ONLY currently pressed keycaps!
+        // Redraw active pressed keys + springing-back keys with exact matching outer radius (fixes squircle ghosting!)
         if (!activePointers.isEmpty()) {
             for (KeySpec k : activePointers.values()) {
-                paint.setColor(t.deckBottom);
-                paint.setAlpha(210);
-                float rad = (isLandscape && k.isRound) ? dp(10f) : k.rect.height() / 2f;
-                canvas.drawRoundRect(k.rect, rad, rad, paint);
-                paint.setAlpha(255);
-                drawKeycap(canvas, k, t, bs, true, cachedDrop, false);
+                float drop = cachedDrop * (k.isSpace ? 0.9f : 1.0f);
+                drawPressedKeyWithAnim(canvas, k, t, bs, drop, 1f);
             }
+        }
+        if (!releaseAnims.isEmpty()) {
+            for (KeySpec k : releaseAnims.keySet()) {
+                if (isKeyPressed(k)) continue;
+                float af = animFactorFor(k, nowMs);
+                if (af > 0.02f) {
+                    drawPressedKeyWithAnim(canvas, k, t, bs, cachedDrop * af, af);
+                }
+            }
+        }
+
+        // Live Spacebar Trackpad Cursor Overlay (clearly shows cursor rail & moving thumb dot!)
+        if (spaceSwiped && "cursor".equals(cachedSpaceMode) && spacePointerId != -1) {
+            KeySpec spKey = findSpaceKey();
+            if (spKey != null) drawSpaceTrackpadOverlay(canvas, spKey, t);
         }
 
         // Glide ribbon trail (zero PointF allocation!)
@@ -765,24 +822,144 @@ public class TypewriterKeyView extends View {
             }
             glidePath.lineTo(glideX[glideCount - 1], glideY[glideCount - 1]);
             glidePaint.setColor(t.accent);
-            glidePaint.setAlpha(105);
-            glidePaint.setStrokeWidth(dp(9f));
+            glidePaint.setAlpha(95);
+            glidePaint.setStrokeWidth(dp(8f));
             canvas.drawPath(glidePath, glidePaint);
-            glidePaint.setAlpha(240);
-            glidePaint.setStrokeWidth(dp(3.8f));
+            glidePaint.setAlpha(235);
+            glidePaint.setStrokeWidth(dp(3.2f));
             canvas.drawPath(glidePath, glidePaint);
         }
 
         // Long-press symbol/number strip or single key pop-up bubble
         if (lpActiveKey != null && lpOptions != null) {
             drawLongPressStrip(canvas, t);
-        } else if (!glideActive && cachedPopup && !activePointers.isEmpty()) {
+        } else if (!glideActive && !spaceSwiped && cachedPopup && !activePointers.isEmpty()) {
             for (KeySpec k : activePointers.values()) {
                 if (k.label.length() >= 1 && k.label.length() <= 2 && k.isRound && !k.isEmoji && !k.isRail) {
                     drawPopup(canvas, k, t);
                 }
             }
         }
+
+        if (needNextFrame) {
+            postInvalidateOnAnimation();
+        }
+    }
+
+    private KeySpec findSpaceKey() {
+        for (KeySpec k : keys) if (k.isSpace) return k;
+        return null;
+    }
+
+    private void drawPressedKeyWithAnim(Canvas canvas, KeySpec k, TypewriterTheme t, TypewriterTheme.BackspaceAccent bs, float drop, float af) {
+        tmpRect.set(k.rect);
+        tmpRect.inset(-dp(0.6f), -dp(0.6f));
+        float rad = keyOuterRadius(k, tmpRect.height());
+        paint.setColor(t.deckBottom);
+        paint.setAlpha(235);
+        canvas.drawRoundRect(tmpRect, rad, rad, paint);
+        paint.setAlpha(255);
+        // If animated levers ON, show receding vertical mechanical stem slot right behind depressed keycap
+        if (cachedLevers && cachedAnimLevers && !k.isRail && !k.isSpace) {
+            float cx = k.rect.centerX();
+            float sw = dp(2.4f);
+            paint.setColor(t.leverDark);
+            paint.setAlpha((int) (175 * af));
+            canvas.drawRoundRect(cx - sw, k.rect.top - dp(1f), cx + sw, k.rect.top + drop + dp(4f), sw, sw, paint);
+            paint.setAlpha(255);
+        }
+        drawKeycap(canvas, k, t, bs, af > 0.35f, drop, false);
+    }
+
+    private void drawSpaceTrackpadOverlay(Canvas canvas, KeySpec sp, TypewriterTheme t) {
+        tmpRect.set(sp.rect);
+        tmpRect.inset(dp(2f), dp(2f));
+        float rad = keyOuterRadius(sp, tmpRect.height());
+        paint.setColor(t.accentSoft);
+        canvas.drawRoundRect(tmpRect, rad, rad, paint);
+        strokePaint.setColor(t.accent);
+        strokePaint.setStrokeWidth(dp(1.4f));
+        canvas.drawRoundRect(tmpRect, rad, rad, strokePaint);
+
+        float pad = dp(16f);
+        float railL = tmpRect.left + pad;
+        float railR = tmpRect.right - pad;
+        float cy = tmpRect.centerY();
+        strokePaint.setColor(t.accent);
+        strokePaint.setAlpha(110);
+        strokePaint.setStrokeWidth(dp(2.5f));
+        strokePaint.setStrokeCap(Paint.Cap.ROUND);
+        canvas.drawLine(railL, cy, railR, cy, strokePaint);
+        strokePaint.setAlpha(255);
+
+        float tx = Math.max(railL, Math.min(railR, spaceThumbX));
+        paint.setColor(t.accent);
+        canvas.drawCircle(tx, cy, dp(7.5f), paint);
+        paint.setColor(Color.WHITE);
+        canvas.drawCircle(tx, cy, dp(3.0f), paint);
+
+        spaceLabelPaint.setColor(t.accentInk);
+        spaceLabelPaint.setTextSize(dp(8.8f));
+        String dirLbl = spaceCursorSteps == 0 ? "◀  CURSOR  ▶" : (spaceCursorSteps > 0 ? "CURSOR  +" + spaceCursorSteps + " ▶" : "◀ " + spaceCursorSteps + "  CURSOR");
+        canvas.drawText(dirLbl, tmpRect.centerX(), tmpRect.top + dp(11f), spaceLabelPaint);
+    }
+
+    private void drawDynamicMechanism(Canvas canvas, TypewriterTheme t, float w, float h, long nowMs) {
+        // Compute top row reference for comb hammer flicks
+        float topRowY = Float.MAX_VALUE;
+        KeySpec space1 = null, space2 = null;
+        for (KeySpec k : keys) {
+            if (k.isRail) continue;
+            if (k.isSpace) { if (space1 == null) space1 = k; else space2 = k; }
+            if (k.isRound && !k.isEmoji && !k.isNumRow) topRowY = Math.min(topRowY, k.rect.top);
+        }
+        if (topRowY == Float.MAX_VALUE) return;
+
+        // 1. Typebar hammer flick in top comb slot directly above each pressed/springing key!
+        if (!isLandscape) {
+            float sh = dp(11f);
+            float baseSy = Math.max(dp(4f), topRowY - dp(17f));
+            for (KeySpec k : activePointers.values()) {
+                if (k.isRail || k.isSpace) continue;
+                drawHammerFlick(canvas, k.rect.centerX(), baseSy, sh, 1f, t);
+            }
+            for (KeySpec k : releaseAnims.keySet()) {
+                if (k.isRail || k.isSpace || isKeyPressed(k)) continue;
+                float af = animFactorFor(k, nowMs);
+                if (af > 0.05f) drawHammerFlick(canvas, k.rect.centerX(), baseSy, sh, af, t);
+            }
+        }
+
+        // 2. Dynamic Spacebar coiled spring compression + return linkage drop!
+        if (space1 != null && !isLandscape) {
+            float spAf = animFactorFor(space1, nowMs);
+            if (space2 != null) spAf = Math.max(spAf, animFactorFor(space2, nowMs));
+            if (spAf > 0.02f) {
+                float lx = space1.rect.left + space1.rect.width() * 0.22f;
+                float rx = (space2 != null ? space2.rect.right : space1.rect.right) - space1.rect.width() * 0.22f;
+                float sy0 = space1.rect.bottom - dp(3f);
+                float baseH = dp(16f);
+                // Clear static springs under spacebar first
+                paint.setColor(t.deckBottom);
+                canvas.drawRect(lx - dp(10f), sy0 - dp(1f), lx + dp(10f), h - dp(10f), paint);
+                canvas.drawRect(rx - dp(10f), sy0 - dp(1f), rx + dp(10f), h - dp(10f), paint);
+                float pressDrop = cachedDrop * 1.4f * spAf;
+                drawSpring(canvas, lx, sy0 + pressDrop, Math.max(dp(7f), baseH - pressDrop), dp(6.0f), t);
+                drawSpring(canvas, rx, sy0 + pressDrop, Math.max(dp(7f), baseH - pressDrop), dp(6.0f), t);
+            }
+        }
+    }
+
+    private void drawHammerFlick(Canvas canvas, float cx, float baseSy, float sh, float af, TypewriterTheme t) {
+        float lift = dp(4.5f) * af;
+        float hw = dp(2.2f);
+        paint.setColor(t.accent);
+        paint.setAlpha((int) (200 * af));
+        canvas.drawRoundRect(cx - hw, baseSy - lift, cx + hw, baseSy + sh - lift * 0.4f, dp(1.2f), dp(1.2f), paint);
+        paint.setColor(t.leverLight);
+        paint.setAlpha((int) (235 * af));
+        canvas.drawRoundRect(cx - hw * 0.7f, baseSy - lift, cx + hw * 0.7f, baseSy + dp(3.5f) - lift, dp(1f), dp(1f), paint);
+        paint.setAlpha(255);
     }
 
     private void drawMechanicalUndercarriage(Canvas canvas, TypewriterTheme t, float w, float h) {
@@ -792,9 +969,7 @@ public class TypewriterKeyView extends View {
         int countTop = 0;
         for (KeySpec k : keys) {
             if (k.isRail) continue;
-            if (k.isSpace) {
-                if (space1 == null) space1 = k; else space2 = k;
-            }
+            if (k.isSpace) { if (space1 == null) space1 = k; else space2 = k; }
             if (k.isRound && !k.isEmoji && !k.isNumRow) {
                 minKeyX = Math.min(minKeyX, k.rect.centerX());
                 maxKeyX = Math.max(maxKeyX, k.rect.centerX());
@@ -803,70 +978,57 @@ public class TypewriterKeyView extends View {
             }
         }
         if (countTop < 4 || minKeyX >= maxKeyX) return;
-        minKeyX += dp(10f);
-        maxKeyX -= dp(10f);
-        int slots = isLandscape ? 23 : 19;
 
-        // Curved comb slots (subtle in landscape)
+        // Clean, uncluttered comb slots along the top rail (13 evenly aligned slots in portrait)
         if (!isLandscape) {
-            float sw = dp(3.0f), sh = dp(12.5f);
+            int slots = 13;
+            float slMin = minKeyX + dp(4f), slMax = maxKeyX - dp(4f);
+            float sw = dp(2.6f), sh = dp(10.5f);
             for (int i = 0; i < slots; i++) {
                 float u = (float) i / (slots - 1);
-                float sx = minKeyX + (maxKeyX - minKeyX) * u;
+                float sx = slMin + (slMax - slMin) * u;
                 float norm = (u - 0.5f) * 2f;
-                float sy = Math.max(dp(4f), topRowY - dp(19f) + norm * norm * dp(6.5f));
-                paint.setColor(t.slotEdge);
-                paint.setAlpha(155);
-                canvas.drawRoundRect(sx - sw * 0.85f, sy - dp(1f), sx + sw * 0.85f, sy + sh + dp(1f), dp(2f), dp(2f), paint);
-                paint.setAlpha(255);
+                float sy = Math.max(dp(4f), topRowY - dp(16.5f) + norm * norm * dp(3.2f));
                 paint.setColor(t.slotBg);
-                canvas.drawRoundRect(sx - sw / 2f, sy, sx + sw / 2f, sy + sh, dp(1.4f), dp(1.4f), paint);
+                paint.setAlpha(150);
+                canvas.drawRoundRect(sx - sw / 2f, sy, sx + sw / 2f, sy + sh, dp(1.2f), dp(1.2f), paint);
             }
+            paint.setAlpha(255);
         }
 
+        // Refined aligned vertical stems under Row 1 columns only (eliminates messy crisscrossing rod clutter!)
         float spaceBot = space1 != null ? space1.rect.bottom : h - dp(20f);
-        float centerX = deckLeft + deckWidth / 2f;
-        float rodThick = isLandscape ? dp(2.2f) : dp(2.8f);
-        float rTopRef = Math.max(dp(6f), topRowY - (isLandscape ? dp(8f) : dp(14f)));
-
+        float rodThick = isLandscape ? dp(1.6f) : dp(2.0f);
+        float rTopRef = Math.max(dp(6f), topRowY - dp(isLandscape ? 6f : 11f));
+        float rBot = Math.min(h - dp(isLandscape ? 10f : 22f), spaceBot - dp(8f));
         strokePaint.setStrokeCap(Paint.Cap.ROUND);
         for (KeySpec k : keys) {
-            if (!k.isRound || k.isEmoji || k.isNumRow || k.isRail || activeLayout.periodChar.equals(k.id) || ".".equals(k.id)) continue;
-            float u = (k.rect.centerX() - minKeyX) / Math.max(1f, maxKeyX - minKeyX);
-            u = Math.max(0f, Math.min(1f, u));
-            float norm = (u - 0.5f) * 2f;
-            float sy = rTopRef + norm * norm * (isLandscape ? dp(3f) : dp(6.5f));
-            float bx = k.rect.centerX() + (centerX - k.rect.centerX()) * 0.08f;
-            float by = Math.min(h - dp(isLandscape ? 12f : 26f), Math.max(k.rect.centerY() + dp(14f), spaceBot - dp(12f)));
-
+            if (k.isRail || k.isNumRow || k.rowIdx != (cachedNumRow ? 1 : 0)) continue;
+            if (!k.isRound || k.isEmoji) continue;
+            float cx = k.rect.centerX();
             strokePaint.setShader(null);
-            strokePaint.setColor(t.leverShadow);
-            strokePaint.setStrokeWidth(rodThick + dp(1.2f));
-            canvas.drawLine(k.rect.centerX() + dp(1.5f), sy + dp(1.5f), bx + dp(2f), by + dp(1.5f), strokePaint);
-
-            strokePaint.setShader(new LinearGradient(
-                k.rect.centerX() - rodThick, 0f, k.rect.centerX() + rodThick, 0f,
-                new int[]{t.leverDark, t.leverLight, t.leverMid, t.leverDark},
-                new float[]{0f, 0.35f, 0.65f, 1f}, Shader.TileMode.CLAMP));
+            strokePaint.setColor(t.leverDark);
+            strokePaint.setAlpha(t.isDark ? 90 : 52);
             strokePaint.setStrokeWidth(rodThick);
-            canvas.drawLine(k.rect.centerX(), sy, bx, by, strokePaint);
-            strokePaint.setShader(null);
+            canvas.drawLine(cx, rTopRef, cx, rBot, strokePaint);
         }
+        strokePaint.setAlpha(255);
 
+        // Twin coiled Spacebar springs (visibly compress when Spacebar is tapped!)
         if (space1 != null && !isLandscape) {
             float lx = space1.rect.left + space1.rect.width() * 0.22f;
             float rx = (space2 != null ? space2.rect.right : space1.rect.right) - space1.rect.width() * 0.22f;
-            float sy0 = space1.rect.bottom - dp(4f);
-            float spH = dp(17.5f);
-            drawSpring(canvas, lx, sy0, spH, dp(6.4f), t);
-            drawSpring(canvas, rx, sy0, spH, dp(6.4f), t);
+            float sy0 = space1.rect.bottom - dp(3f);
+            float spH = dp(16f);
+            drawSpring(canvas, lx, sy0, spH, dp(6.0f), t);
+            drawSpring(canvas, rx, sy0, spH, dp(6.0f), t);
         }
     }
 
     private void drawSpring(Canvas canvas, float cx, float y0, float totalH, float hw, TypewriterTheme t) {
         coilPath.reset();
         coilPath.moveTo(cx, y0);
-        int turns = 5;
+        int turns = 4;
         float step = totalH / (turns * 2f);
         for (int i = 0; i < turns; i++) {
             coilPath.lineTo(cx + hw, y0 + step * (i * 2 + 1));
@@ -877,35 +1039,31 @@ public class TypewriterKeyView extends View {
         strokePaint.setStrokeJoin(Paint.Join.ROUND);
 
         canvas.save();
-        canvas.translate(dp(1.6f), dp(1.4f));
+        canvas.translate(dp(1.2f), dp(1.1f));
         strokePaint.setShader(null);
         strokePaint.setColor(t.leverShadow);
-        strokePaint.setStrokeWidth(dp(2.8f));
+        strokePaint.setStrokeWidth(dp(2.4f));
         canvas.drawPath(coilPath, strokePaint);
         canvas.restore();
 
         strokePaint.setShader(new LinearGradient(cx - hw, y0, cx + hw, y0,
             new int[]{t.springDark, t.springLight, t.springDark},
             new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
-        strokePaint.setStrokeWidth(dp(2.2f));
+        strokePaint.setStrokeWidth(dp(1.9f));
         canvas.drawPath(coilPath, strokePaint);
         strokePaint.setShader(null);
 
         paint.setColor(t.leverDark);
-        canvas.drawRoundRect(cx - dp(4.5f), y0 + totalH - dp(1.5f), cx + dp(4.5f), y0 + totalH + dp(1.8f), dp(1.1f), dp(1.1f), paint);
+        canvas.drawRoundRect(cx - dp(4.2f), y0 + totalH - dp(1.4f), cx + dp(4.2f), y0 + totalH + dp(1.4f), dp(1f), dp(1f), paint);
     }
 
     private void drawKeycap(Canvas canvas, KeySpec k, TypewriterTheme t, TypewriterTheme.BackspaceAccent bs, boolean pressed, float drop, boolean forceShiftOff) {
         tmpRect.set(k.rect);
         if (pressed && drop > 0f) {
-            tmpRect.inset(dp(1.0f), dp(1.0f));
+            tmpRect.inset(dp(0.8f), dp(0.8f));
             tmpRect.offset(0f, drop);
         }
-        boolean useSquircle = "squircle".equals(cachedShape);
-        float maxRad = tmpRect.height() / 2f;
-        float rad = k.isRail ? dp(12f)
-            : (k.isRound ? (useSquircle ? Math.min(maxRad, dp(isLandscape ? 8.5f : 11f)) : (isLandscape ? dp(10f) : maxRad))
-            : (useSquircle ? Math.min(maxRad, dp(isLandscape ? 9f : 12f)) : maxRad));
+        float rad = keyOuterRadius(k, tmpRect.height());
 
         // Rail buttons (One-Handed mode)
         if (k.isRail) {
@@ -922,17 +1080,17 @@ public class TypewriterKeyView extends View {
             return;
         }
 
-        // Subtle elevation shadow under chrome rim
-        paint.setColor(t.isDark ? 0x66000000 : 0x2618202C);
-        float shOff = (pressed && drop > 0f) ? dp(0.9f) : dp(2.4f);
+        // Refined soft elevation shadow
+        paint.setColor(t.isDark ? 0x55000000 : 0x2018202C);
+        float shOff = (pressed && drop > 0f) ? dp(0.6f) : dp(1.7f);
         tmpInner.set(tmpRect.left, tmpRect.top + shOff, tmpRect.right, tmpRect.bottom + shOff);
         canvas.drawRoundRect(tmpInner, rad, rad, paint);
 
-        // Outer metallic chrome rim (full gradient on cached baseBitmap, fast flat chrome on active dynamic tap!)
+        // Sleek thin metallic chrome rim (cleaner & less cluttered than thick 2.2dp borders!)
         if (!pressed) {
             paint.setShader(new LinearGradient(tmpRect.left, tmpRect.top, tmpRect.right, tmpRect.bottom,
-                new int[]{t.rimLight, t.rimMid, t.rimLight, t.rimDark, t.rimMid},
-                new float[]{0f, 0.28f, 0.52f, 0.80f, 1f}, Shader.TileMode.CLAMP));
+                new int[]{t.rimLight, t.rimMid, t.rimDark},
+                new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
             canvas.drawRoundRect(tmpRect, rad, rad, paint);
             paint.setShader(null);
         } else {
@@ -940,12 +1098,9 @@ public class TypewriterKeyView extends View {
             canvas.drawRoundRect(tmpRect, rad, rad, paint);
         }
 
-        float rim = isLandscape ? dp(1.9f) : dp(2.2f);
+        float rim = isLandscape ? dp(1.2f) : dp(1.35f);
         tmpInner.set(tmpRect.left + rim, tmpRect.top + rim, tmpRect.right - rim, tmpRect.bottom - rim);
-        float inMax = tmpInner.height() / 2f;
-        float inRad = k.isRound
-            ? (useSquircle ? Math.min(inMax, dp(isLandscape ? 6.8f : 9f)) : (isLandscape ? dp(8.2f) : inMax))
-            : (useSquircle ? Math.min(inMax, dp(isLandscape ? 7.2f : 9.8f)) : inMax);
+        float inRad = Math.max(dp(4f), rad - rim * 0.7f);
 
         ShiftState effShift = forceShiftOff ? ShiftState.OFF : shiftState;
         if (k.isBackspace) {
@@ -961,19 +1116,19 @@ public class TypewriterKeyView extends View {
                 paint.setColor(bot);
                 canvas.drawRoundRect(tmpInner, inRad, inRad, paint);
             }
-            strokePaint.setColor(0x77400A05);
-            strokePaint.setStrokeWidth(dp(1f));
+            strokePaint.setColor(0x55400A05);
+            strokePaint.setStrokeWidth(dp(0.8f));
             canvas.drawRoundRect(tmpInner, inRad, inRad, strokePaint);
         } else if (k.isShift && effShift == ShiftState.LOCK && activeLayout.isCased) {
             paint.setColor(t.accent);
             canvas.drawRoundRect(tmpInner, inRad, inRad, paint);
             strokePaint.setColor(t.accent);
-            strokePaint.setStrokeWidth(dp(1f));
+            strokePaint.setStrokeWidth(dp(0.9f));
             canvas.drawRoundRect(tmpInner, inRad, inRad, strokePaint);
         } else {
             if (!pressed) {
-                paint.setShader(new RadialGradient(tmpInner.centerX() - tmpInner.width() * 0.10f, tmpInner.centerY() - tmpInner.height() * 0.18f,
-                    Math.max(tmpInner.width(), tmpInner.height()) * 0.78f, t.capCenter, t.capEdge, Shader.TileMode.CLAMP));
+                paint.setShader(new RadialGradient(tmpInner.centerX() - tmpInner.width() * 0.08f, tmpInner.centerY() - tmpInner.height() * 0.16f,
+                    Math.max(tmpInner.width(), tmpInner.height()) * 0.82f, t.capCenter, t.capEdge, Shader.TileMode.CLAMP));
                 canvas.drawRoundRect(tmpInner, inRad, inRad, paint);
                 paint.setShader(null);
             } else {
@@ -984,11 +1139,11 @@ public class TypewriterKeyView extends View {
                 paint.setColor(t.accentSoft);
                 canvas.drawRoundRect(tmpInner, inRad, inRad, paint);
                 strokePaint.setColor(t.accent);
-                strokePaint.setStrokeWidth(dp(1.25f));
+                strokePaint.setStrokeWidth(dp(1.2f));
                 canvas.drawRoundRect(tmpInner, inRad, inRad, strokePaint);
             } else {
                 strokePaint.setColor(t.capBorder);
-                strokePaint.setStrokeWidth(dp(0.9f));
+                strokePaint.setStrokeWidth(dp(0.7f));
                 canvas.drawRoundRect(tmpInner, inRad, inRad, strokePaint);
             }
         }
@@ -1019,25 +1174,25 @@ public class TypewriterKeyView extends View {
             }
         } else if (k.isSpace) {
             boolean isCursorMode = "cursor".equals(cachedSpaceMode);
-            String hint = isCursorMode ? "⇄  " + activeLayout.nativeName + "  ⇄"
+            String hint = isCursorMode ? "◁  " + activeLayout.nativeName + "  ▷"
                 : (cachedEnabledLangCount > 1 ? ("‹  " + activeLayout.nativeName + "  ›") : activeLayout.nativeName);
             if (cachedIncognito) hint = "🕶  " + activeLayout.nativeName;
             spaceLabelPaint.setColor(t.muted);
-            spaceLabelPaint.setAlpha(t.isDark ? 195 : 165);
-            spaceLabelPaint.setTextSize(dp(isLandscape ? 9.5f : 10.5f));
+            spaceLabelPaint.setAlpha(t.isDark ? 175 : 145);
+            spaceLabelPaint.setTextSize(dp(isLandscape ? 9.2f : 10f));
             Paint.FontMetrics fm = spaceLabelPaint.getFontMetrics();
             canvas.drawText(hint, cx, cy - (fm.ascent + fm.descent) / 2f, spaceLabelPaint);
             spaceLabelPaint.setAlpha(255);
         } else {
             String[] lpArr = (!k.isNumRow && layer == KeyboardLayer.ABC && k.isRound) ? activeLayout.longPress.get(k.id) : null;
             boolean hasHint = cachedHints && lpArr != null && lpArr.length > 0 && !activeLayout.periodChar.equals(k.id);
-            float legendOffY = hasHint ? dp(isLandscape ? 1.2f : 2.0f) : 0f;
+            float legendOffY = hasHint ? dp(isLandscape ? 1.2f : 1.8f) : 0f;
             if (hasHint) {
                 hintPaint.setColor(t.muted);
-                hintPaint.setAlpha(t.isDark ? 185 : 165);
-                hintPaint.setTextSize(dp(isLandscape ? 6.6f : 7.2f));
-                float hx = isLandscape ? (tmpInner.right - dp(7f)) : (cx + tmpInner.width() * 0.14f);
-                canvas.drawText(lpArr[0], hx, tmpInner.top + dp(isLandscape ? 7f : 8.5f), hintPaint);
+                hintPaint.setAlpha(t.isDark ? 140 : 120);
+                hintPaint.setTextSize(dp(isLandscape ? 6.2f : 6.6f));
+                float hx = tmpInner.right - dp(isLandscape ? 6.5f : 5.5f);
+                canvas.drawText(lpArr[0], hx, tmpInner.top + dp(isLandscape ? 6.8f : 7.8f), hintPaint);
                 hintPaint.setAlpha(255);
             }
 
@@ -1194,14 +1349,14 @@ public class TypewriterKeyView extends View {
         for (KeySpec k : keys) {
             if (k.hitRect.contains(x, y)) { hit = k; break; }
         }
-        // Smart Tap Correction: gently bias outer 18% seam taps between adjacent ABC letters
-        // toward whichever letter is much more likely to continue the current word prefix.
+        // Conservative Smart Tap Correction: only rescue outer 13% seam taps when
+        // the tapped letter is nearly impossible (<=0.12) and the neighbor is strong (>=0.55).
         if (hit != null && cachedSmartTap && layer == KeyboardLayer.ABC && activeLayout.isCased
                 && likelyNext != null && hit.isRound && !hit.isNumRow && !hit.isRail && hit.label.length() == 1) {
             char hc = Character.toLowerCase(hit.label.charAt(0));
             if (hc >= 'a' && hc <= 'z') {
                 float hw = hit.hitRect.width();
-                float edgeBand = hw * 0.18f;
+                float edgeBand = hw * 0.13f;
                 float distL = x - hit.hitRect.left;
                 float distR = hit.hitRect.right - x;
                 int dir = 0;
@@ -1225,7 +1380,7 @@ public class TypewriterKeyView extends View {
                         if (nc >= 'a' && nc <= 'z') {
                             float curScore = likelyNext[hc - 'a'];
                             float nbScore = likelyNext[nc - 'a'];
-                            if (nbScore > curScore + 0.25f && curScore < 0.35f) {
+                            if (nbScore >= 0.55f && curScore <= 0.12f) {
                                 hit = nb;
                             }
                         }
@@ -1237,7 +1392,7 @@ public class TypewriterKeyView extends View {
 
         KeySpec best = null;
         float bestScore = Float.MAX_VALUE;
-        float maxDx = dp(16f), maxDy = dp(14f);
+        float maxDx = dp(14f), maxDy = dp(12f);
         for (KeySpec k : keys) {
             if (k.isRail) continue; // never snap accidental deck taps onto One-Handed rail!
             float dx = x < k.rect.left ? k.rect.left - x : (x > k.rect.right ? x - k.rect.right : 0f);
@@ -1301,6 +1456,33 @@ public class TypewriterKeyView extends View {
         }
     }
 
+    private final List<Integer> flushedPids = new ArrayList<>(4);
+
+    /** Flushes earlier held letter keys in exact order before Space/Backspace/Enter fires during fast roll-over typing! */
+    private void flushPendingLettersBefore(int excludePid) {
+        if (activePointers.isEmpty() || glideActive || lpActiveKey != null) return;
+        flushedPids.clear();
+        for (Map.Entry<Integer, KeySpec> entry : activePointers.entrySet()) {
+            int p = entry.getKey();
+            KeySpec pk = entry.getValue();
+            if (p != excludePid && pk.isRound && !pk.isEmoji && !pk.isRail && !pk.isBackspace && !pk.isSpace && !pk.isEnter && !pk.isShift) {
+                flushedPids.add(p);
+            }
+        }
+        if (flushedPids.isEmpty()) return;
+        long nowMs = android.os.SystemClock.uptimeMillis();
+        for (int i = 0; i < flushedPids.size(); i++) {
+            int p = flushedPids.get(i);
+            KeySpec pk = activePointers.remove(p);
+            if (pk != null) {
+                if (p == lpPendingPid) clearLongPress();
+                if (p == glidePointerId) clearGlide();
+                if (cachedLevers && cachedAnimLevers) releaseAnims.put(pk, nowMs);
+                emitNormalKey(pk);
+            }
+        }
+    }
+
     @Override public boolean onTouchEvent(MotionEvent e) {
         int idx = e.getActionIndex();
         int pid = e.getPointerId(idx);
@@ -1314,6 +1496,10 @@ public class TypewriterKeyView extends View {
                 }
                 KeySpec k = findKeyAt(ex, ey);
                 if (k != null) {
+                    // Preserve exact key order on fast rollover into Backspace / Space / Enter!
+                    if (k.isBackspace || k.isSpace || k.isEnter) {
+                        flushPendingLettersBefore(pid);
+                    }
                     activePointers.put(pid, k);
                     if (k.isRail) {
                         if (listener != null) {
@@ -1331,6 +1517,8 @@ public class TypewriterKeyView extends View {
                         spacePointerId = pid;
                         spaceDownX = ex;
                         spaceLastStepX = ex;
+                        spaceThumbX = ex;
+                        spaceCursorSteps = 0;
                         spaceSwiped = false;
                         spaceLpFired = false;
                         handler.removeCallbacks(spaceLongPressRunnable);
@@ -1378,34 +1566,39 @@ public class TypewriterKeyView extends View {
             case MotionEvent.ACTION_MOVE: {
                 boolean handledAny = false;
 
-                // 1. Spacebar Trackpad Cursor Scrubbing OR Language Swipe (with firm initial deadzone!)
+                // 1. Spacebar Trackpad Cursor Scrubbing OR Language Swipe (responsive 16dp deadzone + live visual overlay!)
                 if (spacePointerId != -1 && !spaceLpFired) {
                     int sIdx = e.findPointerIndex(spacePointerId);
                     if (sIdx != -1) {
                         float mx = e.getX(sIdx);
+                        spaceThumbX = mx;
                         if ("cursor".equals(cachedSpaceMode)) {
                             if (!spaceSwiped) {
-                                // Require 22dp deadzone before switching from Space tap to cursor trackpad!
-                                if (Math.abs(mx - spaceDownX) >= dp(22f)) {
+                                if (Math.abs(mx - spaceDownX) >= dp(16f)) {
                                     handler.removeCallbacks(spaceLongPressRunnable);
                                     spaceSwiped = true;
                                     spaceLastStepX = mx;
+                                    spaceCursorSteps = 0;
+                                    if (listener != null) listener.onKeyFeedback("tick");
+                                    invalidate();
                                 }
                             } else {
-                                float step = dp(12f);
+                                float step = dp(10f);
                                 float dx = mx - spaceLastStepX;
                                 if (Math.abs(dx) >= step) {
                                     int steps = (int) (dx / step);
                                     spaceLastStepX += steps * step;
+                                    spaceCursorSteps += steps;
                                     if (listener != null) {
                                         listener.onCursorMove(steps);
                                         listener.onKeyFeedback("tick");
                                     }
                                 }
+                                invalidate();
                             }
                         } else {
                             float dx = mx - spaceDownX;
-                            if (Math.abs(dx) > dp(36f)) {
+                            if (Math.abs(dx) > dp(34f)) {
                                 handler.removeCallbacks(spaceLongPressRunnable);
                                 spaceSwiped = true;
                                 spaceDownX = mx;
@@ -1463,13 +1656,13 @@ public class TypewriterKeyView extends View {
                     }
                 }
 
-                // 4. Glide / Swipe-to-Type Ribbon Tracking (scaled activation threshold + primitive buffer!)
+                // 4. Glide / Swipe-to-Type Ribbon Tracking (deliberate threshold prevents sloppy taps triggering glide!)
                 if (glidePointerId != -1 && lpActiveKey == null && spacePointerId == -1 && bsPointerId == -1) {
                     int gIdx = e.findPointerIndex(glidePointerId);
                     if (gIdx != -1) {
                         float mx = e.getX(gIdx), my = e.getY(gIdx);
                         float startW = glideStartKey != null ? glideStartKey.rect.width() : avgKeyUnit;
-                        float startThresh = Math.max(dp(34f), startW * 0.80f);
+                        float startThresh = Math.max(dp(42f), startW * 1.15f);
                         if (!glideActive && Math.hypot(mx - glideStartX, my - glideStartY) > startThresh) {
                             glideActive = true;
                             clearLongPress();
@@ -1495,6 +1688,9 @@ public class TypewriterKeyView extends View {
             case MotionEvent.ACTION_POINTER_UP: {
                 KeySpec k = activePointers.remove(pid);
                 if (k != null) {
+                    if (cachedLevers && cachedAnimLevers && !k.isRail) {
+                        releaseAnims.put(k, android.os.SystemClock.uptimeMillis());
+                    }
                     if (k.isRail) { invalidate(); return true; }
                     if (pid == shiftPointerId) {
                         shiftPointerId = -1;
@@ -1526,7 +1722,7 @@ public class TypewriterKeyView extends View {
                         int ptCount = glideCount;
                         String seq = glideSeq.toString();
                         if (wasGlide) {
-                            if (ptCount >= 2 && pathLen >= avgKeyUnit * 0.85f && seq.length() >= 2 && listener != null) {
+                            if (ptCount >= 2 && pathLen >= avgKeyUnit * 1.35f && seq.length() >= 2 && listener != null) {
                                 float[] pxCopy = Arrays.copyOf(glideX, ptCount);
                                 float[] pyCopy = Arrays.copyOf(glideY, ptCount);
                                 clearGlide();
@@ -1562,6 +1758,7 @@ public class TypewriterKeyView extends View {
             }
             case MotionEvent.ACTION_CANCEL:
                 activePointers.clear();
+                releaseAnims.clear();
                 shiftPointerId = -1;
                 shiftUsedAsChord = false;
                 bsPointerId = -1;
@@ -1581,6 +1778,7 @@ public class TypewriterKeyView extends View {
         bsRepeating = false;
         shiftPointerId = -1;
         shiftUsedAsChord = false;
+        releaseAnims.clear();
         clearSpaceTracking();
         clearLongPress();
         clearGlide();
