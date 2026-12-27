@@ -4,11 +4,13 @@ Repository: https://github.com/altshahid786-debug/TypewriterKeyboard
 
 OWNERSHIP & COPYRIGHT NOTICE
 ----------------------------
-Typewriter Keyboard (current repository and future Community Edition releases)
-is licensed under the GNU General Public License v3.0 or later
-(GPL-3.0-or-later; see the LICENSE file in this repository). Earlier
-historical releases up through v2.4.0 were previously distributed under the MIT
-License and remain governed by those original terms (see LICENSING.md).
+All tagged releases through v2.4.0 (commit 992ba78) were distributed under
+the MIT License and remain governed by those original terms.
+
+The root LICENSE file on `main` (starting at commit 480cf82) has been updated
+to GNU General Public License v3.0 or later (GPL-3.0-or-later) in preparation
+for the first planned GPL-licensed release (v2.5.0), subject to completing the
+third-party dependency and asset audit in THIRD_PARTY_NOTICES.md.
 
 Publishing this project publicly grants only the permissions stated in the
 applicable LICENSE file for each release. It does NOT transfer, waive, or
@@ -34,15 +36,18 @@ applicable LICENSE file (and see LICENSING.md for the full licensing policy).
 
 THIRD-PARTY COMPONENTS & PALETTES
 ---------------------------------
-- Bundled offline word-frequency dictionaries are sourced from:
-  - hermitdave/FrequencyWords (MIT License / OpenSubtitles)
-  - first20hours/google-10000-english
-  - JackShannon/1000-most-common-words
-- Optional on-device AI runtime: Google AI Edge LiteRT-LM (Android library
-  com.google.ai.edge.litertlm:litertlm-android). No model weights are bundled
-  in this repository or APK; models downloaded or imported by users remain
-  subject to their respective upstream licenses (e.g., Apache 2.0 or Gemma
-  terms).
+See THIRD_PARTY_NOTICES.md for the full license audit and pre-v2.5.0 cleanup
+items. Summary:
+- hermitdave/FrequencyWords (OpenSubtitles 2018): MIT License for generator
+  code; CC BY-SA 4.0 for word-list content.
+- first20hours/google-10000-english (merged into en.txt): LDC/mixed terms with
+  upstream non-commercial caveat — flagged for replacement before v2.5.0.
+- JackShannon/1000-most-common-words (mr.txt, gu.txt, pa.txt): unlicensed
+  upstream repo — flagged for replacement before v2.5.0.
+- Google AI Edge LiteRT-LM (litertlm-android:0.20.0): Apache License 2.0
+  (verify transitive AAR notices before v2.5.0). No .litertlm model weights
+  are bundled in this repository or APK; downloaded/imported models remain
+  subject to their upstream licenses (e.g., Apache 2.0 or Gemma terms).
 - Cinematic Dark color palettes are unofficial, fan-inspired original color
   schemes using original names and are not affiliated with, endorsed by, or
   sponsored by Marvel or Disney.

@@ -14,23 +14,25 @@ Unless explicitly stated otherwise, the project's original source code, applicat
 
 Public availability of this repository does not transfer ownership of the project or its intellectual property.
 
-## 2. Historical MIT-Licensed Releases
+## 2. Historical MIT-Licensed Releases (`v1.0.0` – `v2.4.0`)
 
-Earlier versions of Typewriter Keyboard were distributed under the MIT License.
+All tagged releases from **`v1.0.0` through `v2.4.0`** (latest MIT-tagged commit: `992ba78`) were distributed under the MIT License.
 
 Those releases remain governed by the MIT License under which they were originally distributed.
 
 Previously granted MIT permissions cannot be retroactively withdrawn merely by changing the licensing policy of future releases.
 
-## 3. Community Edition
+## 3. Community Edition (`GPL-3.0-or-later` — Transitioning for `v2.5.0`)
 
-Future community releases may be distributed under the GNU General Public License v3.0 or later (`GPL-3.0-or-later`).
+No tagged release has been published under `GPL-3.0-or-later` yet.
 
-Where that licence is explicitly applied, users may use, study, modify, and redistribute the covered software in accordance with its terms.
+The root `LICENSE` file on `main` (starting at commit `480cf82`) has been updated to the GNU General Public License v3.0 (`GPL-3.0-or-later`) **in preparation** for the first GPL-licensed Community Edition release, planned as **`v2.5.0`**, pending completion of the third-party dependency and asset audit tracked in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+Once `v2.5.0` is released with a clean audit, Community Edition releases covered by `GPL-3.0-or-later` grant users the right to use, study, modify, and redistribute the covered software in accordance with its terms.
 
 Redistribution and distribution of modified versions must comply with the applicable GPL requirements.
 
-The applicable licence file and release documentation determine the licensing terms of each release.
+The applicable `LICENSE` file, `THIRD_PARTY_NOTICES.md`, and release documentation determine the licensing terms of each release.
 
 ## 4. Commercial Edition
 

@@ -209,7 +209,7 @@ Network access is used only by four optional features:
 *Important notes:* Password fields pause suggestions, autocorrect, learning, double-space period, live translation, and Local AI. **Incognito Mode** pauses personal-word learning and clipboard auto-capture (currently, the OS clipboard listener does not filter `EXTRA_IS_SENSITIVE` or password-field copies on its own, and `android:allowBackup="true"` is enabled). See **[PRIVACY.md](PRIVACY.md)** for full details, permissions, storage paths, and data deletion steps.
 
 ## Credits
-- Bundled offline frequency dictionaries sourced from [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords) (MIT / OpenSubtitles), [first20hours/google-10000-english](https://github.com/first20hours/google-10000-english), and [JackShannon/1000-most-common-words](https://github.com/JackShannon/1000-most-common-words).
+- Bundled offline frequency dictionaries sourced from [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords) (**CC BY-SA 4.0** for word-list content; MIT for code / OpenSubtitles 2018), [first20hours/google-10000-english](https://github.com/first20hours/google-10000-english), and [JackShannon/1000-most-common-words](https://github.com/JackShannon/1000-most-common-words) — see **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** for the full license audit and pre-`v2.5.0` replacement list.
 - Developed by **Md Shahid**.
 
 ## Roadmap
@@ -218,7 +218,7 @@ Planned features, experimental ideas, and upcoming milestones (`v2.3` stability 
 ## License & Ownership
 Copyright © 2026 **Md Shahid**. All rights reserved, except where expressly stated otherwise.
 
-- **Current repository & future Community Edition releases:** Licensed under the **[GNU General Public License v3.0 or later (`GPL-3.0-or-later`)](LICENSE)**.
-- **Historical releases (up through `v2.4.0`):** Previously distributed under the MIT License (those earlier releases remain under MIT; see `LICENSING.md` Section 2).
+- **Published releases (`v1.0.0` – `v2.4.0`):** Distributed under the **MIT License** (tag `v2.4.0` at `992ba78` shipped with MIT; previously granted MIT permissions remain intact).
+- **Upcoming GPL transition (`main` → planned `v2.5.0`):** The root **[LICENSE](LICENSE)** on `main` (`480cf82`+) has been updated to **`GPL-3.0-or-later`** in preparation for **`v2.5.0`** (the first planned GPL-licensed release), pending completion of the third-party dictionary/asset audit in **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**. *Do not treat `v2.4.0` or earlier releases as GPL-licensed.*
 - **Licensing Policy & Commercial Edition:** See **[LICENSING.md](LICENSING.md)** for full details on ownership, separate commercial licensing, branding restrictions, third-party components, and contributions.
-- **Attribution & Notices:** See **[NOTICE](NOTICE)** for copyright, name-usage, and third-party notices.
+- **Attribution & Notices:** See **[NOTICE](NOTICE)** and **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**.

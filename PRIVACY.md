@@ -120,7 +120,7 @@ To be transparent about how the current codebase behaves:
 
 ## Contact & Source Audit
 
-Because this project is open source (current repository under [`GPL-3.0-or-later`](LICENSE); historical releases through `v2.4.0` under MIT; see [LICENSING.md](LICENSING.md)), you can inspect every network call and storage path directly in the repository:
+Because this project's source code is publicly auditable (tagged releases through `v2.4.0` under MIT; `main` transitioning to [`GPL-3.0-or-later`](LICENSE) for planned `v2.5.0` — see [LICENSING.md](LICENSING.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)), you can inspect every network call and storage path directly in the repository:
 - Network: `TranslatorEngine.java`, `GifEngine.java`, `KeyboardDrawers.java`, `LocalAiEngine.kt`
 - Voice: `VoiceEngine.java`, `HinglishFlowEngine.java`
 - Storage & Backup: `Prefs.java`, `TypewriterInputMethodService.java`, `GifFileProvider.java`, `app/src/main/AndroidManifest.xml`
