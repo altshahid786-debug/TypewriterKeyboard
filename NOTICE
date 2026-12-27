@@ -1,0 +1,45 @@
+Typewriter Keyboard
+Copyright (c) 2026 Md Shahid
+Repository: https://github.com/altshahid786-debug/TypewriterKeyboard
+
+OWNERSHIP & COPYRIGHT NOTICE
+----------------------------
+Typewriter Keyboard is released as open-source software under the MIT License
+(see the LICENSE file in this repository).
+
+Publishing this project as open source grants users the permissions listed in
+the MIT License, subject to its conditions. It does NOT transfer, waive, or
+surrender copyright or ownership. All copyright, original authorship, and
+project ownership remain with Md Shahid.
+
+ATTRIBUTION & NAME USAGE
+------------------------
+If you use, fork, modify, or redistribute any substantial portion of this
+software:
+
+1. You must retain the original copyright notice ("Copyright (c) 2026 Md
+   Shahid") and the full MIT License text, as required by the LICENSE file.
+2. Please credit the original project and repository where practical.
+3. The name "Typewriter Keyboard" (as used for this official project), its
+   project identity, and the developer name "Md Shahid" may not be used to
+   imply official endorsement, authorship, sponsorship, or affiliation for
+   modified forks or third-party releases without prior permission.
+
+This NOTICE file clarifies ownership, attribution, and brand expectations. It
+does not add restrictions that conflict with the permissions granted by the
+MIT License in LICENSE.
+
+THIRD-PARTY COMPONENTS & PALETTES
+---------------------------------
+- Bundled offline word-frequency dictionaries are sourced from:
+  - hermitdave/FrequencyWords (MIT License / OpenSubtitles)
+  - first20hours/google-10000-english
+  - JackShannon/1000-most-common-words
+- Optional on-device AI runtime: Google AI Edge LiteRT-LM (Android library
+  com.google.ai.edge.litertlm:litertlm-android). No model weights are bundled
+  in this repository or APK; models downloaded or imported by users remain
+  subject to their respective upstream licenses (e.g., Apache 2.0 or Gemma
+  terms).
+- Cinematic Dark color palettes are unofficial, fan-inspired original color
+  schemes using original names and are not affiliated with, endorsed by, or
+  sponsored by Marvel or Disney.
