@@ -160,9 +160,19 @@ Requires JDK 17+ and Android SDK (API 35).
 
 You can also open the folder directly in **Android Studio** using the included `build.gradle.kts` files.
 
-## Privacy & Credits
-- Clipboard history, quick snippets, and your personal learned dictionary are stored **locally on your device** in private `SharedPreferences`. Password fields and Incognito Mode pause learning, suggestions, and clipboard capture.
-- Predictions and Glide typing run **100% offline** using bundled frequency dictionaries sourced from [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords) (MIT / OpenSubtitles), [first20hours/google-10000-english](https://github.com/first20hours/google-10000-english), and [JackShannon/1000-most-common-words](https://github.com/JackShannon/1000-most-common-words).
-- Translation runs **offline by default**; network access is only used when you explicitly toggle **Online**.
-- Live GIPHY search fetches GIFs from GIPHY when you open the GIF drawer; built-in typewriter stickers are generated **offline on-device**.
-- Voice dictation requires `RECORD_AUDIO` permission and routes audio through your device's configured Android `SpeechRecognizer` service.
+## Privacy & Security
+Typewriter Keyboard has **no developer-operated backend servers, ads, analytics, or telemetry**. Typing, 393,855-word dictionary predictions, explicit-word filtering, Glide typing, and Hinglish Flow voice post-processing run **100% offline on-device**.
+
+Network access is used only by three optional features:
+- **Voice Dictation (`RECORD_AUDIO`)**: Uses your device's configured Android `SpeechRecognizer` (`EXTRA_PREFER_OFFLINE = false`), which may process audio on your speech provider's servers (on Android 13+, up to 100 biasing terms including local learned words are also passed).
+- **Online Translation** *(off by default)*: Sends up to 200 characters before the cursor over HTTPS to `translate.googleapis.com` **only** when toggled **ON** (disabled in password fields).
+- **Live GIF Search / Trending**: Connects to GIPHY (`api.giphy.com` + CDN) when you open or search the GIF drawer; the 12 built-in typewriter stickers stay offline.
+
+*Important notes:* Password fields pause suggestions, autocorrect, learning, double-space period, and live translation. **Incognito Mode** pauses personal-word learning and clipboard auto-capture (currently, the OS clipboard listener does not filter `EXTRA_IS_SENSITIVE` or password-field copies on its own, and `android:allowBackup="true"` is enabled). See **[PRIVACY.md](PRIVACY.md)** for full details, permissions, storage paths, and data deletion steps.
+
+## Credits
+- Bundled offline frequency dictionaries sourced from [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords) (MIT / OpenSubtitles), [first20hours/google-10000-english](https://github.com/first20hours/google-10000-english), and [JackShannon/1000-most-common-words](https://github.com/JackShannon/1000-most-common-words).
+- Developed by **Md Shahid**.
+
+## License
+Licensed under the **[MIT License](LICENSE)** — Copyright (c) 2026 Md Shahid.

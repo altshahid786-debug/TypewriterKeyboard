@@ -1,0 +1,118 @@
+# Privacy Policy — Typewriter Keyboard
+
+**Last updated:** December 27, 2026  
+**Developer:** Md Shahid  
+**App ID:** `com.typewriter.keyboard`  
+**Repository:** [altshahid786-debug/TypewriterKeyboard](https://github.com/altshahid786-debug/TypewriterKeyboard)
+
+Typewriter Keyboard does **not** run any developer-operated backend servers, analytics SDKs, ad networks, or crash-reporting trackers. Everything typed on the keyboard stays on your device **except** when you explicitly use one of the three optional network-capable features described below (Voice Dictation, Online Translation, or live GIF search).
+
+---
+
+## Quick Overview
+
+| Feature | Where It Runs | Internet Required? | Sent Off-Device? |
+| :--- | :--- | :--- | :--- |
+| Typing, layouts (18), key sound & haptics | On-device | No | Nothing |
+| Predictions, autocorrect, contractions & Glide (393,855-word offline dicts) | On-device | No | Nothing |
+| Explicit-word filter (855 terms) | On-device | No | Nothing |
+| Clipboard history (max 40 items), snippets & recent emojis (max 24) | On-device (`SharedPreferences`) | No | Nothing* |
+| Offline translation glossary | On-device | No | Nothing |
+| Calculator, NumPad, Symbols, Unicode Fonts, Kaomoji & 12 built-in GIF stickers | On-device | No | Nothing |
+| **Voice Dictation (`SpeechRecognizer`)** | Device speech engine (may use cloud) | Usually yes** | Audio + up to 100 biasing words (Android 13+) sent to your device's configured speech provider |
+| **Flow Voice polishing (`HinglishFlowEngine`)** | On-device | No | Nothing (runs locally on transcripts) |
+| **Online Translation** *(off by default)* | Google Translate endpoint | Yes | Up to 200 characters before the cursor sent when toggled **ON** |
+| **Live GIF Search / Trending** | GIPHY API & CDN | Yes | Search query & standard HTTP metadata sent when GIF drawer is opened/searched |
+
+\* *See [Backups & Current Limitations](#backups--current-limitations) for `android:allowBackup="true"` and clipboard sensitivity details.*  
+\*\* *Depends on your device's configured Android `SpeechRecognizer` service.*
+
+---
+
+## Permissions Requested (`AndroidManifest.xml`)
+
+| Permission | Purpose |
+| :--- | :--- |
+| `VIBRATE` | Haptic key feedback (`Haptics.java`). |
+| `RECORD_AUDIO` | Optional runtime permission used **only** when you tap the Voice Dictation microphone (`VoiceEngine.java`). |
+| `INTERNET` | Used **only** for optional Online Translation (`TranslatorEngine.java`) and live GIPHY search/downloads (`GifEngine.java`, `KeyboardDrawers.java`). |
+
+No contacts, location, camera, SMS, call log, or external storage permissions are requested.
+
+---
+
+## What Stays Strictly On-Device
+
+- **Keystrokes & Text Processing:** Key events, SHARK² Glide swipe paths, predictive lookups, context-aware contractions, autocorrect, explicit-word filtering, and `HinglishFlowEngine` voice transcript polishing all run locally on your device. No keystroke logs are collected or uploaded.
+- **Local App Preferences (`typewriter_kb_prefs`, `MODE_PRIVATE`):** Stored privately in app sandboxed `SharedPreferences`:
+  - Appearance and feature settings (theme, backspace accent, height, spacing, sound pack, volume, enabled languages, toggles).
+  - Personal learned dictionary (`user_words_<lang>`).
+  - Clipboard history (`clips_json`, capped at **40 items**).
+  - Quick snippets (`snippets_json`).
+  - Recent emojis (`recent_emojis`, capped at **24 items**).
+  - Optional user-provided custom GIPHY key (`giphy_api_key`, empty by default).
+- **App Cache (`getCacheDir()`):**
+  - Synthesized WAV sound effects (`cache/tw_sfx_v2`).
+  - Downloaded GIF files (`cache/gifs`), exposed on demand to target apps via `GifFileProvider` (`exported="false"`, `grantUriPermissions="true"`).
+
+---
+
+## Features That Can Send Data Over the Internet
+
+### 1. Voice Dictation (`VoiceEngine.java` + `HinglishFlowEngine.java`)
+- Voice Dictation only activates after you grant `RECORD_AUDIO` permission and tap the microphone button.
+- It delegates audio capture and speech-to-text recognition to **your device's configured Android `SpeechRecognizer` service** (for example, Google Speech Services).
+- Note that `VoiceEngine.java` sets `RecognizerIntent.EXTRA_PREFER_OFFLINE = false` so the recognizer can use cloud neural acoustic models for better quiet-speech and Hinglish accuracy. That means microphone audio may be transmitted to and processed by your device's speech recognition provider under **their** privacy policy.
+- On **Android 13+ (API 33+)**, the app passes up to 100 biasing strings via `EXTRA_BIASING_STRINGS` to improve recognition accuracy (curated Hinglish vocabulary from `HinglishFlowEngine.BIAS_PHRASES` for Hinglish/Hindi modes, plus words from your local `user_words_en` learned dictionary).
+- Once text transcripts are returned to the keyboard, **all Flow polishing** (Devanagari-to-Roman Hinglish conversion, filler/stutter removal, self-correction cleanup, ₹/time formatting, and smart punctuation) runs **100% offline on-device**.
+
+### 2. Online Translation (`TranslatorEngine.java`)
+- Translation runs **offline by default** (`online_translate = false`), using the built-in curated phrase and glossary tables.
+- Online Translation is **opt-in**: only when you explicitly toggle **Online** ON does the keyboard send the text before your cursor (up to 200 characters) over HTTPS to `https://translate.googleapis.com/translate_a/single` (Google Translate) along with source/target language codes.
+- Online Translation is automatically suppressed inside detected password fields.
+- Leaving **Online** OFF keeps translation completely offline.
+
+### 3. Live GIF Search & Trending (`GifEngine.java`, `KeyboardDrawers.java`)
+- The **12 built-in animated typewriter stickers** are generated **100% offline** on-device.
+- Opening the **GIF drawer** or entering a search query connects over HTTPS to GIPHY's API (`https://api.giphy.com/v1/gifs/trending` or `https://api.giphy.com/v1/gifs/search`) and downloads preview thumbnails and selected GIFs from GIPHY's CDN into `cache/gifs`.
+- Standard request data (your GIF search term, rating filter `pg-13`, IP address, and standard HTTP headers) is handled by GIPHY under GIPHY's privacy policy.
+- A built-in GIPHY API key is bundled in the APK so search works without manual setup (do not reuse that key for unrelated projects).
+
+---
+
+## Sensitive Fields & Incognito Mode
+
+- **Password / PIN fields** (detected via `EditorInfo.inputType` password variations): automatically pause **suggestions, autocorrect, personal-word learning, double-space period, and live translation**.
+- **Incognito Mode** (toggle in Tools Hub or Settings): pauses **clipboard auto-capture** and **personal-word learning**.
+
+---
+
+## Backups & Current Limitations
+
+To be transparent about how the current codebase behaves:
+
+1. **Android Auto Backup (`android:allowBackup="true"`):** `AndroidManifest.xml` currently leaves `android:allowBackup="true"` enabled. Depending on your Android settings, Android Auto Backup or device-to-device transfer may include `typewriter_kb_prefs` (settings, up to 40 clipboard items, snippets, recent emojis, and learned words). You can disable app backup in Android system settings or exclude sensitive items by turning on Incognito Mode and clearing clipboard history.
+2. **Clipboard Listener Sensitivity Filtering:** While **Incognito Mode** pauses clipboard capture, the background `OnPrimaryClipChangedListener` in `TypewriterInputMethodService.java` currently does not check `isPasswordField` or Android 13+ `ClipDescription.EXTRA_IS_SENSITIVE`. Avoid copying passwords or one-time codes without first enabling **Incognito Mode** (or clear them from the Clipboard drawer immediately).
+3. **Unofficial Translation Endpoint:** When Online Translation is toggled ON, it calls `translate.googleapis.com/translate_a/single` directly over HTTPS. Do not enable Online Translation while typing confidential information.
+
+---
+
+## How to Control or Delete Your Data
+
+- **Delete learned words:** Companion app → **Settings → Reset Learned Dictionary** (or inside the IME Settings drawer).
+- **Delete clipboard history:** Open the **Clipboard drawer** on the keyboard and delete individual items or clear history.
+- **Stop voice audio access:** Revoke **Microphone** permission for Typewriter Keyboard in Android App Info.
+- **Stop online translation:** Keep **Online Translation** toggled **OFF** in Settings or the Translate bar.
+- **Stop live GIF requests:** Avoid opening the **GIF** drawer (use the Emoji picker or built-in offline stickers).
+- **Erase everything:** Clear app storage or uninstall **Typewriter Keyboard** from Android Settings.
+
+---
+
+## Contact & Source Audit
+
+Because this project is open source under the [MIT License](LICENSE), you can inspect every network call and storage path directly in the repository:
+- Network: `TranslatorEngine.java`, `GifEngine.java`, `KeyboardDrawers.java`
+- Voice: `VoiceEngine.java`, `HinglishFlowEngine.java`
+- Storage & Backup: `Prefs.java`, `TypewriterInputMethodService.java`, `GifFileProvider.java`, `app/src/main/AndroidManifest.xml`
+
+For privacy questions or security reports, open an issue at [github.com/altshahid786-debug/TypewriterKeyboard/issues](https://github.com/altshahid786-debug/TypewriterKeyboard/issues).
