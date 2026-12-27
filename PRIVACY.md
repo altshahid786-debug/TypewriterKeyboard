@@ -5,7 +5,7 @@
 **App ID:** `com.typewriter.keyboard`  
 **Repository:** [altshahid786-debug/TypewriterKeyboard](https://github.com/altshahid786-debug/TypewriterKeyboard)
 
-Typewriter Keyboard does **not** run any developer-operated backend servers, analytics SDKs, ad networks, or crash-reporting trackers. Everything typed on the keyboard stays on your device **except** when you explicitly use one of the three optional network-capable features described below (Voice Dictation, Online Translation, or live GIF search).
+Typewriter Keyboard does **not** run any developer-operated backend servers, analytics SDKs, ad networks, or crash-reporting trackers. Everything typed on the keyboard stays on your device **except** when you explicitly use one of the optional network-capable features described below (Voice Dictation, Online Translation, live GIF search, or one-tap AI model download).
 
 ---
 
@@ -18,7 +18,8 @@ Typewriter Keyboard does **not** run any developer-operated backend servers, ana
 | Explicit-word filter (855 terms) | On-device | No | Nothing |
 | Clipboard history (max 40 items), snippets & recent emojis (max 24) | On-device (`SharedPreferences`) | No | Nothing* |
 | Offline translation glossary | On-device | No | Nothing |
-| **Local AI Writing Assistant (`LiteRT-LM 0.20.0`, BYO `.litertlm`)** | On-device | No | Nothing |
+| **Local AI Writing Assistant (`LiteRT-LM 0.20.0`, `.litertlm`)** | On-device | No (inference) | Nothing (typed text never leaves device) |
+| **One-Tap AI Model Download** *(opt-in)* | Hugging Face HTTPS CDN | Yes (only when tapped) | Standard HTTPS GET request (`User-Agent`, IP, optional `Range` header); zero typed text |
 | Calculator, NumPad, Symbols, Unicode Fonts, Kaomoji & 12 built-in GIF stickers | On-device | No | Nothing |
 | **Voice Dictation (`SpeechRecognizer`)** | Device speech engine (may use cloud) | Usually yes** | Audio + up to 100 biasing words (Android 13+) sent to your device's configured speech provider |
 | **Flow Voice polishing (`HinglishFlowEngine`)** | On-device | No | Nothing (runs locally on transcripts) |
@@ -36,7 +37,7 @@ Typewriter Keyboard does **not** run any developer-operated backend servers, ana
 | :--- | :--- |
 | `VIBRATE` | Haptic key feedback (`Haptics.java`). |
 | `RECORD_AUDIO` | Optional runtime permission used **only** when you tap the Voice Dictation microphone (`VoiceEngine.java`). |
-| `INTERNET` | Used **only** for optional Online Translation (`TranslatorEngine.java`) and live GIPHY search/downloads (`GifEngine.java`, `KeyboardDrawers.java`). |
+| `INTERNET` | Used **only** for optional Online Translation (`TranslatorEngine.java`), live GIPHY search/downloads (`GifEngine.java`, `KeyboardDrawers.java`), and opt-in one-tap `.litertlm` downloads from Hugging Face (`LocalAiEngine.kt`). |
 
 No contacts, location, camera, SMS, call log, or external storage permissions are requested.
 
@@ -53,7 +54,7 @@ No contacts, location, camera, SMS, call log, or external storage permissions ar
   - Recent emojis (`recent_emojis`, capped at **24 items**).
   - Optional user-provided custom GIPHY key (`giphy_api_key`, empty by default).
 - **Local App Files & Cache (`getFilesDir()` / `getCacheDir()`):**
-  - Imported `.litertlm` AI model file (`files/models/<name>.litertlm`, copied via Android's document picker only when you choose one; never bundled in the APK and never uploaded).
+  - `.litertlm` AI model file (`files/models/<name>.litertlm`, either downloaded directly from Hugging Face when you tap **Download** or copied via Android's document picker; never bundled in the APK and never uploaded). Paused downloads are temporarily held as `files/models/dl_<id>.part` until resumed or removed.
   - LiteRT-LM runtime cache (`cache/litertlm_<hash>`) for faster subsequent loads.
   - Synthesized WAV sound effects (`cache/tw_sfx_v2`).
   - Downloaded GIF files (`cache/gifs`), exposed on demand to target apps via `GifFileProvider` (`exported="false"`, `grantUriPermissions="true"`).
@@ -81,6 +82,11 @@ No contacts, location, camera, SMS, call log, or external storage permissions ar
 - Standard request data (your GIF search term, rating filter `pg-13`, IP address, and standard HTTP headers) is handled by GIPHY under GIPHY's privacy policy.
 - A built-in GIPHY API key is bundled in the APK so search works without manual setup (do not reuse that key for unrelated projects).
 
+### 4. One-Tap AI Model Download (`LocalAiEngine.kt`) *(opt-in)*
+- No network request is made unless you explicitly tap **Download** (or **Resume**) on a model in the companion app's **AI** tab.
+- Downloads fetch ungated Apache 2.0 `.litertlm` files strictly over HTTPS from `huggingface.co` (and its HTTPS CDN redirects) directly into private app storage (`files/models/`). Only standard HTTP metadata (`User-Agent: TypewriterKeyboard-Android/2.4.0`, IP address, optional `Range` resume header) is sent — **never** typed text, clipboard contents, or device identifiers.
+- Once downloaded, all AI inference runs **100% offline on-device** with LiteRT-LM `0.20.0`.
+
 ---
 
 ## Sensitive Fields & Incognito Mode
@@ -102,7 +108,7 @@ To be transparent about how the current codebase behaves:
 
 ## How to Control or Delete Your Data
 
-- **Delete imported AI model & cache:** Companion app → **AI tab → Remove** (deletes `files/models/` and its `cache/litertlm_*` folder).
+- **Delete AI model, partial downloads & cache:** Companion app → **AI tab → Remove** (deletes `files/models/` including any `.part` files and its `cache/litertlm_*` folder).
 - **Delete learned words:** Companion app → **Settings → Reset Learned Dictionary** (or inside the IME Settings drawer).
 - **Delete clipboard history:** Open the **Clipboard drawer** on the keyboard and delete individual items or clear history.
 - **Stop voice audio access:** Revoke **Microphone** permission for Typewriter Keyboard in Android App Info.
@@ -115,7 +121,7 @@ To be transparent about how the current codebase behaves:
 ## Contact & Source Audit
 
 Because this project is open source under the [MIT License](LICENSE), you can inspect every network call and storage path directly in the repository:
-- Network: `TranslatorEngine.java`, `GifEngine.java`, `KeyboardDrawers.java`
+- Network: `TranslatorEngine.java`, `GifEngine.java`, `KeyboardDrawers.java`, `LocalAiEngine.kt`
 - Voice: `VoiceEngine.java`, `HinglishFlowEngine.java`
 - Storage & Backup: `Prefs.java`, `TypewriterInputMethodService.java`, `GifFileProvider.java`, `app/src/main/AndroidManifest.xml`
 

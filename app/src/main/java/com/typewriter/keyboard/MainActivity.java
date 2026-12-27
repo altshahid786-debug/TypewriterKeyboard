@@ -30,7 +30,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 /**
- * Clean tabbed companion app for Typewriter Keyboard (v2.3.1).
+ * Clean tabbed companion app for Typewriter Keyboard (v2.4.0).
  * Organizes Setup/Preview, Themes, Languages, Local AI, and Settings into 5 focused tabs
  * with crisp capsule switches, balanced whitespace, and zero clutter.
  */
@@ -66,11 +66,12 @@ public class MainActivity extends Activity {
     private final TextView[] tabBtns = new TextView[5];
 
     private TextView statusTv, bsTitle, micPermBtn;
-    private TextView homeThemeVal, homeLangVal, homeMicVal, homeAiVal, themeHeroName, themeHeroTag;
+    private TextView homeThemeVal, homeLangVal, homeMicVal, homeAiVal, themeHeroName, themeHeroTag, themeNoticeTv;
     private View themeHeroDot, themeHeroBs;
     private EditText testBox;
 
-    private LinearLayout themesWrap, bsWrap, langsWrap;
+    private String themeFilter = "all"; // "all", "classic", "cinematic"
+    private LinearLayout themesWrap, themeFilterRow, bsWrap, langsWrap;
     private LinearLayout styleShapeRow, styleSpacingRow, styleHeightRow, styleTogglesWrap;
     private LinearLayout voiceModeRow, voiceStyleRow, voiceTogglesWrap;
     private LinearLayout soundPackRow, soundVolRow, feelRow, soundTogglesWrap;
@@ -78,7 +79,7 @@ public class MainActivity extends Activity {
 
     // AI Tab views
     private TextView aiStatusPill, aiModelNameTv, aiModelMetaTv, aiImportBtn, aiLoadBtn, aiUnloadBtn, aiRemoveBtn;
-    private LinearLayout aiProgressWrap, aiModelActionsRow, aiBackendRow, aiUnloadRow;
+    private LinearLayout aiProgressWrap, aiModelActionsRow, aiCatalogWrap, aiBackendRow, aiUnloadRow;
     private ProgressBar aiProgressBar;
     private TextView aiProgressTv, aiCancelImportBtn;
     private EditText aiSandboxInput, aiCustomPromptInput;
@@ -320,7 +321,7 @@ public class MainActivity extends Activity {
         ft.setGravity(Gravity.CENTER);
 
         TextView fs = new TextView(this);
-        fs.setText("Developed by Md Shahid · v2.3.1");
+        fs.setText("Developed by Md Shahid · v2.4.0");
         fs.setTextSize(11f);
         fs.setTextColor(INK_SOFT);
         fs.setGravity(Gravity.CENTER);
@@ -655,8 +656,24 @@ public class MainActivity extends Activity {
         bsCard.addView(bsWrap);
         addCard(page, bsCard, 16);
 
-        // 26 themes gallery
+        // 53 themes gallery (26 Classic + 27 Cinematic Dark)
         page.addView(sectionLabel("Color Themes (" + TypewriterTheme.ALL.size() + ")"));
+        themeFilterRow = new LinearLayout(this);
+        themeFilterRow.setOrientation(LinearLayout.HORIZONTAL);
+        themeFilterRow.setBackground(roundBg(BG_CARD, BORDER_CARD, dp(1), 12));
+        themeFilterRow.setPadding(dp(4), dp(4), dp(4), dp(4));
+        LinearLayout.LayoutParams tfLp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tfLp.bottomMargin = dp(8);
+        page.addView(themeFilterRow, tfLp);
+
+        themeNoticeTv = new TextView(this);
+        themeNoticeTv.setText("Cinematic Dark: 27 unofficial fan-inspired original palettes (no third-party artwork or affiliation).");
+        themeNoticeTv.setTextSize(11f);
+        themeNoticeTv.setTextColor(INK_MUTED);
+        themeNoticeTv.setPadding(dp(4), 0, dp(4), dp(8));
+        page.addView(themeNoticeTv);
+
         themesWrap = new LinearLayout(this);
         themesWrap.setOrientation(LinearLayout.VERTICAL);
         addCard(page, themesWrap, 8);
@@ -829,13 +846,26 @@ public class MainActivity extends Activity {
         modelCard.addView(aiModelActionsRow);
 
         TextView recTv = new TextView(this);
-        recTv.setText("Supports any LiteRT-LM text model:\n• Gemma 3 270M IT (~250 MB) — fastest, low RAM\n• Qwen3 0.6B (~0.6 GB) — balanced everyday edits\n• Gemma 4 E2B (~2.58 GB) — best quality (8+ GB RAM recommended)");
+        recTv.setText("Or pick any .litertlm file already saved on your phone using the button above.");
         recTv.setTextSize(11f);
         recTv.setTextColor(INK_MUTED);
-        recTv.setLineSpacing(dpf(2f), 1f);
-        recTv.setPadding(0, dp(11), 0, 0);
+        recTv.setPadding(0, dp(9), 0, 0);
         modelCard.addView(recTv);
         addCard(page, modelCard, 16);
+
+        // 1b. One-Tap Model Downloader Card (Hugging Face)
+        page.addView(sectionLabel("Download a Model (One-Tap)"));
+        LinearLayout dlCard = makeCard(16, 10);
+        aiCatalogWrap = new LinearLayout(this);
+        aiCatalogWrap.setOrientation(LinearLayout.VERTICAL);
+        dlCard.addView(aiCatalogWrap);
+        TextView dlFoot = new TextView(this);
+        dlFoot.setText("Downloads directly from Hugging Face over HTTPS into private app storage. Supports Pause & Resume.");
+        dlFoot.setTextSize(11f);
+        dlFoot.setTextColor(INK_MUTED);
+        dlFoot.setPadding(0, dp(10), 0, dp(4));
+        dlCard.addView(dlFoot);
+        addCard(page, dlCard, 16);
 
         // 2. Engine Settings
         page.addView(sectionLabel("Runtime Settings"));
@@ -931,7 +961,7 @@ public class MainActivity extends Activity {
         pT.setTypeface(Typeface.DEFAULT_BOLD);
         pT.setTextColor(INK_DARK);
         TextView pB = new TextView(this);
-        pB.setText("Typewriter Keyboard runs LiteRT-LM 0.20.0 locally on your device. Your imported model stays in private app storage (never in the APK, never in git) and your text is never sent to any AI server. Tap the ✨ AI button on the keyboard toolbar (or Tools Hub → ✨ AI Write) to use it in any app.");
+        pB.setText("Typewriter Keyboard runs LiteRT-LM 0.20.0 locally on your device. Your model stays in private app storage (never in the APK, never in git). Tapping Download fetches only from Hugging Face over HTTPS; no AI server ever receives your typed text. Tap ✨ AI on the toolbar (or Tools Hub → ✨ AI Write) to use it in any app.");
         pB.setTextSize(11.5f);
         pB.setTextColor(INK_MUTED);
         pB.setLineSpacing(dpf(2f), 1f);
@@ -1027,11 +1057,181 @@ public class MainActivity extends Activity {
         });
     }
 
+    private LocalAiEngine.ImportCallback makeModelTransferCallback(final boolean isDownload, final String label) {
+        return new LocalAiEngine.ImportCallback() {
+            @Override public void onProgress(long copiedBytes, long totalBytes, int percent) {
+                if (aiProgressWrap == null) return;
+                aiProgressWrap.setVisibility(View.VISIBLE);
+                if (percent >= 0) {
+                    aiProgressBar.setIndeterminate(false);
+                    aiProgressBar.setProgress(percent);
+                    String verb = isDownload ? "Downloading " : "";
+                    aiProgressTv.setText(verb + LocalAiEngine.formatBytes(copiedBytes) + " / "
+                        + LocalAiEngine.formatBytes(totalBytes) + " (" + percent + "%)");
+                } else {
+                    aiProgressBar.setIndeterminate(true);
+                    aiProgressTv.setText((isDownload ? "Downloaded " : "Copied ")
+                        + LocalAiEngine.formatBytes(copiedBytes) + "…");
+                }
+            }
+            @Override public void onComplete(String path, String displayName, long sizeBytes) {
+                if (aiProgressWrap != null) aiProgressWrap.setVisibility(View.GONE);
+                Toast.makeText(MainActivity.this,
+                    (isDownload ? "Ready: " : "Imported ") + displayName, Toast.LENGTH_SHORT).show();
+                renderAiTab();
+            }
+            @Override public void onError(String message) {
+                if (aiProgressWrap != null) aiProgressWrap.setVisibility(View.GONE);
+                Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+                renderAiTab();
+            }
+            @Override public void onCancelled() {
+                if (aiProgressWrap != null) aiProgressWrap.setVisibility(View.GONE);
+                Toast.makeText(MainActivity.this,
+                    isDownload ? "Download paused (tap Resume anytime)" : "Import cancelled",
+                    Toast.LENGTH_SHORT).show();
+                renderAiTab();
+            }
+        };
+    }
+
+    private void startCatalogDownload(LocalAiEngine.CatalogModel model) {
+        if (aiEngine.isImporting()) {
+            Toast.makeText(this, "A download or import is already running", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        aiProgressWrap.setVisibility(View.VISIBLE);
+        long existing = aiEngine.hasPartialDownload(model.getId());
+        if (existing > 0L && model.getApproxBytes() > 0L) {
+            int pct = (int) Math.min(99L, (existing * 100L) / model.getApproxBytes());
+            aiProgressBar.setIndeterminate(false);
+            aiProgressBar.setProgress(pct);
+            aiProgressTv.setText("Resuming " + model.getName() + " from " + LocalAiEngine.formatBytes(existing) + "…");
+        } else {
+            aiProgressBar.setIndeterminate(true);
+            aiProgressTv.setText("Connecting to Hugging Face…");
+        }
+        if (scroll != null) scroll.smoothScrollTo(0, 0);
+        aiEngine.downloadModel(model, makeModelTransferCallback(true, model.getName()));
+        renderAiTab();
+    }
+
+    private void openExternalUrl(String url) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not open browser for " + url, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void renderAiCatalog() {
+        if (aiCatalogWrap == null || aiEngine == null) return;
+        aiCatalogWrap.removeAllViews();
+        boolean busy = aiEngine.isImporting();
+        String activeDlId = aiEngine.getActiveDownloadModelId();
+
+        for (int i = 0; i < LocalAiEngine.MODEL_CATALOG.size(); i++) {
+            final LocalAiEngine.CatalogModel m = LocalAiEngine.MODEL_CATALOG.get(i);
+            if (i > 0) {
+                aiCatalogWrap.addView(hairline(), new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
+            }
+
+            boolean installed = aiEngine.isCatalogModelInstalled(m);
+            boolean downloadingThis = aiEngine.isDownloading() && m.getId().equals(activeDlId);
+            long partialBytes = aiEngine.hasPartialDownload(m.getId());
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(11), 0, dp(11));
+
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+
+            LinearLayout titleLine = new LinearLayout(this);
+            titleLine.setOrientation(LinearLayout.HORIZONTAL);
+            titleLine.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView nm = new TextView(this);
+            nm.setText(m.getName());
+            nm.setTextSize(13.5f);
+            nm.setTypeface(Typeface.DEFAULT_BOLD);
+            nm.setTextColor(INK_DARK);
+            titleLine.addView(nm);
+
+            TextView sz = new TextView(this);
+            sz.setText("  ·  " + m.getSizeLabel());
+            sz.setTextSize(11.5f);
+            sz.setTextColor(INK_MUTED);
+            titleLine.addView(sz);
+            info.addView(titleLine);
+
+            TextView badge = new TextView(this);
+            badge.setText(m.getBadge());
+            badge.setTextSize(10.5f);
+            badge.setTypeface(Typeface.DEFAULT_BOLD);
+            badge.setTextColor(m.getGated() ? 0xFFB45309 : ACCENT_DARK);
+            badge.setPadding(0, dp(1.5f), 0, dp(1.5f));
+            info.addView(badge);
+
+            TextView desc = new TextView(this);
+            String descText = m.getDescription();
+            if (partialBytes > 0L && !installed && !downloadingThis) {
+                descText = "Paused at " + LocalAiEngine.formatBytes(partialBytes) + " · " + descText;
+            }
+            desc.setText(descText);
+            desc.setTextSize(11f);
+            desc.setTextColor(INK_MUTED);
+            desc.setLineSpacing(dpf(1.5f), 1f);
+            info.addView(desc);
+
+            TextView btn = new TextView(this);
+            btn.setTextSize(11.5f);
+            btn.setTypeface(Typeface.DEFAULT_BOLD);
+            btn.setGravity(Gravity.CENTER);
+            btn.setSingleLine(true);
+            btn.setPadding(dp(11), dp(7), dp(11), dp(7));
+
+            if (installed) {
+                btn.setText("✓ Installed");
+                btn.setTextColor(ACCENT_DARK);
+                btn.setBackground(roundBg(ACCENT_SOFT, 0, 0, 10));
+                btn.setEnabled(false);
+            } else if (downloadingThis) {
+                btn.setText("Active…");
+                btn.setTextColor(0xFFB45309);
+                btn.setBackground(roundBg(0xFFFEF3C7, 0, 0, 10));
+                btn.setEnabled(false);
+            } else if (m.getGated()) {
+                btn.setText("Open HF ↗");
+                btn.setTextColor(INK_DARK);
+                btn.setBackground(roundBg(BG_SUBTLE, BORDER_CARD, dp(1), 10));
+                btn.setOnClickListener(v -> openExternalUrl(m.getPageUrl()));
+            } else {
+                btn.setText(partialBytes > 0L ? "Resume" : "Download");
+                btn.setTextColor(Color.WHITE);
+                btn.setBackground(roundBg(ACCENT, 0, 0, 10));
+                btn.setEnabled(!busy);
+                btn.setAlpha(busy ? 0.45f : 1f);
+                btn.setOnClickListener(v -> startCatalogDownload(m));
+            }
+
+            LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            infoLp.setMarginEnd(dp(10));
+            row.addView(info, infoLp);
+            row.addView(btn);
+            aiCatalogWrap.addView(row);
+        }
+    }
+
     private void renderAiTab() {
         if (aiStatusPill == null || aiEngine == null) return;
         boolean hasModel = aiEngine.hasImportedModel();
         boolean ready = aiEngine.isReady();
         boolean importing = aiEngine.isImporting();
+        boolean downloading = aiEngine.isDownloading();
 
         aiStatusPill.setText(aiEngine.getStatusSummary());
         aiStatusPill.setTextColor(ready ? ACCENT_DARK : (importing ? 0xFFB45309 : INK_MUTED));
@@ -1044,17 +1244,31 @@ public class MainActivity extends Activity {
             String meta = sizeStr + " · Stored privately on device" + (err.isEmpty() ? "" : ("\nLast error: " + err));
             aiModelMetaTv.setText(meta);
         } else {
-            aiModelNameTv.setText("No model imported yet");
+            aiModelNameTv.setText("No model installed yet");
             String err = aiEngine.getLastError();
             aiModelMetaTv.setText(err.isEmpty()
-                ? "Tap below to choose your downloaded .litertlm file (e.g., gemma-4-E2B-it.litertlm)."
+                ? "Download a model below with one tap, or import your own .litertlm file."
                 : err);
         }
 
         aiImportBtn.setEnabled(!importing);
         aiImportBtn.setAlpha(importing ? 0.55f : 1f);
-        aiImportBtn.setText(hasModel ? "Replace .litertlm Model" : "Import .litertlm Model");
+        aiImportBtn.setText(hasModel ? "Import Different .litertlm File" : "Import .litertlm File");
         aiProgressWrap.setVisibility(importing ? View.VISIBLE : View.GONE);
+        if (aiCancelImportBtn != null) {
+            aiCancelImportBtn.setText(downloading ? "Pause" : "Cancel");
+        }
+        if (importing) {
+            int pct = aiEngine.getLastProgressPct();
+            long copied = aiEngine.getLastProgressBytes();
+            long total = aiEngine.getLastProgressTotal();
+            if (pct >= 0 && total > 0L) {
+                aiProgressBar.setIndeterminate(false);
+                aiProgressBar.setProgress(pct);
+                aiProgressTv.setText((downloading ? "Downloading " : "") + LocalAiEngine.formatBytes(copied)
+                    + " / " + LocalAiEngine.formatBytes(total) + " (" + pct + "%)");
+            }
+        }
         aiModelActionsRow.setVisibility(hasModel && !importing ? View.VISIBLE : View.GONE);
 
         aiLoadBtn.setEnabled(!aiEngine.isLoading() && !importing);
@@ -1067,6 +1281,8 @@ public class MainActivity extends Activity {
         if (aiSandboxStopBtn != null) {
             aiSandboxStopBtn.setVisibility(aiSandboxRunning ? View.VISIBLE : View.GONE);
         }
+
+        renderAiCatalog();
 
         renderChoiceRow(aiBackendRow,
             new String[]{"auto", "gpu", "cpu"},
@@ -1240,35 +1456,8 @@ public class MainActivity extends Activity {
             aiProgressWrap.setVisibility(View.VISIBLE);
             aiProgressBar.setIndeterminate(true);
             aiProgressTv.setText("Preparing copy…");
+            aiEngine.importModelFromUri(uri, makeModelTransferCallback(false, "model"));
             renderAiTab();
-            aiEngine.importModelFromUri(uri, new LocalAiEngine.ImportCallback() {
-                @Override public void onProgress(long copiedBytes, long totalBytes, int percent) {
-                    if (percent >= 0) {
-                        aiProgressBar.setIndeterminate(false);
-                        aiProgressBar.setProgress(percent);
-                        aiProgressTv.setText(LocalAiEngine.formatBytes(copiedBytes) + " / "
-                            + LocalAiEngine.formatBytes(totalBytes) + " (" + percent + "%)");
-                    } else {
-                        aiProgressBar.setIndeterminate(true);
-                        aiProgressTv.setText("Copied " + LocalAiEngine.formatBytes(copiedBytes) + "…");
-                    }
-                }
-                @Override public void onComplete(String path, String displayName, long sizeBytes) {
-                    aiProgressWrap.setVisibility(View.GONE);
-                    Toast.makeText(MainActivity.this, "Imported " + displayName, Toast.LENGTH_SHORT).show();
-                    renderAiTab();
-                }
-                @Override public void onError(String message) {
-                    aiProgressWrap.setVisibility(View.GONE);
-                    Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
-                    renderAiTab();
-                }
-                @Override public void onCancelled() {
-                    aiProgressWrap.setVisibility(View.GONE);
-                    Toast.makeText(MainActivity.this, "Import cancelled", Toast.LENGTH_SHORT).show();
-                    renderAiTab();
-                }
-            });
         }
     }
 
@@ -1292,12 +1481,16 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (aiEngine != null && aiEngine.isImporting()) {
+            aiEngine.setImportListener(makeModelTransferCallback(aiEngine.isDownloading(), "model"));
+        }
         updateStatus();
         updateMicStatus();
         refreshAll();
     }
 
     @Override protected void onDestroy() {
+        if (aiEngine != null) aiEngine.setImportListener(null);
         dismissIntroNow();
         sound.release();
         super.onDestroy();
@@ -1340,6 +1533,9 @@ public class MainActivity extends Activity {
             if (aiEngine.isReady()) {
                 homeAiVal.setText("Ready · " + aiEngine.getActiveBackendLabel());
                 homeAiVal.setTextColor(ACCENT_DARK);
+            } else if (aiEngine.isDownloading()) {
+                homeAiVal.setText("Downloading…");
+                homeAiVal.setTextColor(0xFFB45309);
             } else if (aiEngine.isImporting()) {
                 homeAiVal.setText("Importing…");
                 homeAiVal.setTextColor(0xFFB45309);
@@ -1508,20 +1704,69 @@ public class MainActivity extends Activity {
     }
 
     private void renderThemes() {
+        int cinematicCount = TypewriterTheme.ALL.size() - TypewriterTheme.CLASSIC_COUNT;
+        if (themeFilterRow != null) {
+            themeFilterRow.removeAllViews();
+            String[] fIds = {"all", "classic", "cinematic"};
+            String[] fLabels = {
+                "All (" + TypewriterTheme.ALL.size() + ")",
+                "Classic (" + TypewriterTheme.CLASSIC_COUNT + ")",
+                "Cinematic (" + cinematicCount + ")"
+            };
+            for (int i = 0; i < fIds.length; i++) {
+                final String fid = fIds[i];
+                boolean active = fid.equals(themeFilter);
+                TextView pill = new TextView(this);
+                pill.setText(fLabels[i]);
+                pill.setTextSize(11.5f);
+                pill.setTypeface(Typeface.DEFAULT_BOLD);
+                pill.setGravity(Gravity.CENTER);
+                pill.setSingleLine(true);
+                pill.setTextColor(active ? Color.WHITE : INK_MUTED);
+                pill.setBackground(roundBg(active ? ACCENT : Color.TRANSPARENT, 0, 0, 9));
+                pill.setPadding(dp(4), dp(8), dp(4), dp(8));
+                pill.setOnClickListener(v -> {
+                    sound.playKey();
+                    themeFilter = fid;
+                    renderThemes();
+                });
+                themeFilterRow.addView(pill, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            }
+        }
+        if (themeNoticeTv != null) {
+            themeNoticeTv.setVisibility("classic".equals(themeFilter) ? View.GONE : View.VISIBLE);
+        }
+
+        java.util.List<TypewriterTheme> shown = new java.util.ArrayList<>();
+        java.util.List<TypewriterTheme> rest = new java.util.ArrayList<>();
+        for (TypewriterTheme t : TypewriterTheme.ALL) {
+            boolean isCin = TypewriterTheme.isCinematic(t);
+            if ("classic".equals(themeFilter) && isCin) continue;
+            if ("cinematic".equals(themeFilter) && !isCin) continue;
+            if ("cinematic".equals(themeFilter)) {
+                if (TypewriterTheme.isFeatured(t)) shown.add(t);
+                else rest.add(t);
+            } else {
+                shown.add(t);
+            }
+        }
+        shown.addAll(rest);
+
         themesWrap.removeAllViews();
-        for (int i = 0; i < TypewriterTheme.ALL.size(); i += 2) {
+        for (int i = 0; i < shown.size(); i += 2) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            for (int c = 0; c < 2 && i + c < TypewriterTheme.ALL.size(); c++) {
-                TypewriterTheme t = TypewriterTheme.ALL.get(i + c);
+            for (int c = 0; c < 2 && i + c < shown.size(); c++) {
+                TypewriterTheme t = shown.get(i + c);
                 boolean sel = t.id.equals(prefs.getThemeId());
+                boolean feat = TypewriterTheme.isFeatured(t);
                 LinearLayout card = new LinearLayout(this);
                 card.setOrientation(LinearLayout.HORIZONTAL);
                 card.setGravity(Gravity.CENTER_VERTICAL);
                 card.setBackground(roundBg(
                     sel ? ACCENT_TINT : BG_CARD,
-                    sel ? ACCENT : BORDER_CARD,
-                    dp(sel ? 1.8f : 1), 14));
+                    sel ? ACCENT : (feat ? t.accent : BORDER_CARD),
+                    dp(sel ? 1.8f : (feat ? 1.2f : 1)), 14));
                 card.setPadding(dp(10), dp(10), dp(10), dp(10));
                 card.setOnClickListener(v -> {
                     sound.playKey();
@@ -1568,7 +1813,7 @@ public class MainActivity extends Activity {
                 tg.setText(t.tag);
                 tg.setTextSize(10.5f);
                 tg.setMaxLines(1);
-                tg.setTextColor(INK_MUTED);
+                tg.setTextColor(feat && !sel ? ACCENT_DARK : INK_MUTED);
                 tc.addView(nm);
                 tc.addView(tg);
 
@@ -1580,6 +1825,11 @@ public class MainActivity extends Activity {
                 LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
                 if (c == 0) cLp.setMarginEnd(dp(4)); else cLp.setMarginStart(dp(4));
                 row.addView(card, cLp);
+            }
+            if (shown.size() % 2 == 1 && i + 1 == shown.size()) {
+                LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(0, 1, 1f);
+                spLp.setMarginStart(dp(4));
+                row.addView(new View(this), spLp);
             }
             LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);

@@ -1,10 +1,23 @@
 # Typewriter Keyboard (Android APK)
 
-A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (✨ Local AI Write, Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **optional on-device LiteRT-LM AI (`v2.3.1`, BYO `.litertlm`)**, **5 synthesized mechanical switch sound packs**, **SHARK² Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **Squircle / Wide Ergonomic Spacing + Smart Tap Border Correction**, **18 universal layouts & scripts**, **393,855-word clean explicit-filtered offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **Wispr Flow–style Hinglish Voice Dictation**, **36-language live translation + Auto-Detect**, and **26 color themes + 12 backspace accents**.
+A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (✨ Local AI Write, Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **optional on-device LiteRT-LM AI (`v2.4.0`, one-tap Hugging Face download or BYO `.litertlm`)**, **5 synthesized mechanical switch sound packs**, **SHARK² Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **Squircle / Wide Ergonomic Spacing + Smart Tap Border Correction**, **18 universal layouts & scripts**, **393,855-word clean explicit-filtered offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **Wispr Flow–style Hinglish Voice Dictation**, **36-language live translation + Auto-Detect**, and **53 color themes (26 Classic + 27 Cinematic Dark) + 12 backspace accents**.
 
 ## Download APK
-- **Latest (`v2.3.1`, with on-device LiteRT-LM `0.20.0` AI):** Grab **`TypewriterKeyboard-v2.3.1.apk`** directly from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (automatically attached by GitHub Actions CI; ~57 MB APK, no `.litertlm` model bundled).
+- **Latest (`v2.4.0`, with One-Tap AI Model Downloader & 53 Themes):** Grab **`TypewriterKeyboard-v2.4.0.apk`** directly from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (automatically attached by GitHub Actions CI; ~57 MB APK, no `.litertlm` model bundled).
 - **Previous lightweight build (`v2.2.5`, `1.9 MB`, no AI runtime):** Still available on **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** (`TypewriterKeyboard-v2.2.5.apk`) for easy rollback if needed.
+
+## What's New in v2.4.0 (One-Tap Model Downloader & 27 Cinematic Dark Themes)
+- **One-Tap In-App `.litertlm` Model Downloader (`LocalAiEngine.kt` & `MainActivity.java`)**:
+  - Added a **Download a Model (One-Tap)** card right inside the companion app's **AI** tab alongside the existing **Import .litertlm File** document picker:
+    - **Gemma 4 E2B IT** (`2.48 GB`, Apache 2.0, ungated) — *Recommended · Best Quality & Hinglish*
+    - **Qwen3 0.6B INT4** (`345 MB`, Apache 2.0, ungated) — *Fast & Light · LiteRT-LM 0.19+ GPU & CPU*
+    - **Qwen3 0.6B INT8** (`614 MB`, Apache 2.0, ungated) — *Balanced · 4K Context*
+    - **Gemma 3 270M IT** (`~304 MB`, gated Gemma license) — **Open HF ↗** link for manual login + Import
+  - Supports **Pause & Resume** (HTTP `Range` on `.part` files), HTTPS-only redirects across Hugging Face / Xet CDN, `StatFs` free-space checks, size validation, and rotation-safe progress tracking.
+- **27 Cinematic Dark Themes (`TypewriterTheme.java` — `53` Total Themes)**:
+  - Added 27 original, high-contrast dark palettes (`min keyInk ≥ 6.2:1`, `text ≥ 16.1:1`, `backspace ink ≥ 4.58:1`) with 6 highlighted **Featured** themes (`Arc Armor`, `Cosmic Four`, `Vibranium Night`, `Astral Sanctum`, `Emerald Trickster`, `Hex Crimson`).
+  - Added **`All (53)` · `Classic (26)` · `Cinematic (27)`** filter pills inside the **Themes** tab.
+  - *IP Notice:* The Cinematic Dark palettes are unofficial fan-inspired original color schemes using original names and contain no copyrighted artwork, logos, or endorsement/affiliation with Marvel or Disney.
 
 ## What's New in v2.3.1 (Full Roadmap Offline AI Upgrade + Release Publishing)
 - **9 Offline AI Actions (`LocalAiEngine.kt` & `AiWritingDrawerView.java`)**:
@@ -164,34 +177,36 @@ A real system-wide Android `InputMethodService` mechanical typewriter keyboard �
 - **18 Universal Keyboard Layouts & Scripts**: `en`, `es`, `fr` (`AZERTY`), `de` (`QWERTZ`), `pt`, `it`, `tr`, `id`, `ru` (`ЙЦУКЕН`), `hi`, `mr`, `bn`, `ta`, `gu`, `pa`, `te`, `ur` (RTL), `ar` (RTL).
 - **36-Language Translation Bar + Auto-Detect**: Offline glossary + opt-in Online mode covering 36 world languages with RTL output support.
 - **Clipboard Manager**: Auto-capture (paused in Incognito/password fields), pin/unpin favorites, `+ Pin Text`, delete/clear, and smart-spaced tap-to-insert.
-- **Companion Setup & Test App**: 2-step **Enable → Switch** setup, live interactive preview keyboard, 18-language manager, 26-theme gallery, 12 backspace colors, Flow Voice / Mic permission controls, Key Shape/Spacing/Smart Tap/Explicit Filter toggles, and full Layout/Landscape/Pro Tools settings.
+- **Companion Setup & Test App**: 2-step **Enable → Switch** setup, live interactive preview keyboard, 18-language manager, 53-theme gallery (26 Classic + 27 Cinematic Dark), 12 backspace colors, **AI** tab (one-tap downloader, BYO import & custom sandbox), Flow Voice / Mic permission controls, Key Shape/Spacing/Smart Tap/Explicit Filter toggles, and full Layout/Landscape/Pro Tools settings.
 
 ## Install on Android
-1. Download `TypewriterKeyboard-v2.2.5.apk` from Releases.
-2. Open the APK on your Android phone (allow *Install unknown apps* if prompted). Updates install cleanly over prior builds (same signing key).
+1. Download `TypewriterKeyboard-v2.4.0.apk` from **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)**. *(For the lightweight 1.9 MB build without LiteRT-LM AI, pick `TypewriterKeyboard-v2.2.5.apk`.)*
+2. Open the APK on your Android phone (allow *Install unknown apps* if prompted). *Note: GitHub Actions debug builds generate a fresh keystore per run, so upgrading over an earlier CI-built APK may require uninstalling the old build first.*
 3. Launch **Typewriter Keyboard**, tap **1. Enable Keyboard**, then **2. Switch Keyboard**.
-4. *(Optional)* Tap **Grant Mic** in the app for Voice Dictation.
+4. *(Optional)* Open the **AI** tab to download **Qwen3 0.6B** (`345 MB`) or **Gemma 4 E2B** (`2.48 GB`) with one tap, or import your own `.litertlm` file.
+5. *(Optional)* Tap **Grant Mic** in **Settings** for Voice Dictation.
 
 ## Build from Source
-Requires JDK 17+ and Android SDK (API 35).
+Requires JDK 17+, Android SDK (API 35, Build-Tools `36.0.0`), and Gradle `9.4.1` (AGP `9.2.1` + Kotlin `2.4.21`).
 
 ```bash
-# Fast zero-dependency SDK build (no Maven download needed):
-./build-apk.sh
-# Output: TypewriterKeyboard-v2.2.5.apk
+# Full build with LiteRT-LM 0.20.0 (same command GitHub Actions CI runs):
+gradle assembleDebug --stacktrace --no-daemon
+# Output: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-You can also open the folder directly in **Android Studio** using the included `build.gradle.kts` files.
+*(Note: `./build-apk.sh` is the legacy pre-Gradle script for `v2.2.5`.)* You can also open the folder directly in **Android Studio** using the included `build.gradle.kts` files.
 
 ## Privacy & Security
-Typewriter Keyboard has **no developer-operated backend servers, ads, analytics, or telemetry**. Typing, 393,855-word dictionary predictions, explicit-word filtering, Glide typing, and Hinglish Flow voice post-processing run **100% offline on-device**.
+Typewriter Keyboard has **no developer-operated backend servers, ads, analytics, or telemetry**. Typing, 393,855-word dictionary predictions, explicit-word filtering, Glide typing, Hinglish Flow voice post-processing, and **Local AI inference** run **100% offline on-device**.
 
-Network access is used only by three optional features:
+Network access is used only by four optional features:
 - **Voice Dictation (`RECORD_AUDIO`)**: Uses your device's configured Android `SpeechRecognizer` (`EXTRA_PREFER_OFFLINE = false`), which may process audio on your speech provider's servers (on Android 13+, up to 100 biasing terms including local learned words are also passed).
 - **Online Translation** *(off by default)*: Sends up to 200 characters before the cursor over HTTPS to `translate.googleapis.com` **only** when toggled **ON** (disabled in password fields).
 - **Live GIF Search / Trending**: Connects to GIPHY (`api.giphy.com` + CDN) when you open or search the GIF drawer; the 12 built-in typewriter stickers stay offline.
+- **One-Tap AI Model Download** *(opt-in)*: Fetches ungated Apache 2.0 `.litertlm` files over HTTPS from `huggingface.co` only when you tap **Download** or **Resume** in the **AI** tab (zero typed text is ever sent).
 
-*Important notes:* Password fields pause suggestions, autocorrect, learning, double-space period, and live translation. **Incognito Mode** pauses personal-word learning and clipboard auto-capture (currently, the OS clipboard listener does not filter `EXTRA_IS_SENSITIVE` or password-field copies on its own, and `android:allowBackup="true"` is enabled). See **[PRIVACY.md](PRIVACY.md)** for full details, permissions, storage paths, and data deletion steps.
+*Important notes:* Password fields pause suggestions, autocorrect, learning, double-space period, live translation, and Local AI. **Incognito Mode** pauses personal-word learning and clipboard auto-capture (currently, the OS clipboard listener does not filter `EXTRA_IS_SENSITIVE` or password-field copies on its own, and `android:allowBackup="true"` is enabled). See **[PRIVACY.md](PRIVACY.md)** for full details, permissions, storage paths, and data deletion steps.
 
 ## Credits
 - Bundled offline frequency dictionaries sourced from [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords) (MIT / OpenSubtitles), [first20hours/google-10000-english](https://github.com/first20hours/google-10000-english), and [JackShannon/1000-most-common-words](https://github.com/JackShannon/1000-most-common-words).

@@ -3,7 +3,7 @@
 
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- Used for GIPHY live search & opt-in Online translation -->
+    <!-- Used for GIPHY live search, opt-in Online translation & opt-in AI model downloads -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Android 11+ (API 30-35) package visibility required for SpeechRecognizer discovery -->

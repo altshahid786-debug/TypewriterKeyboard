@@ -18,6 +18,8 @@ import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.SamplerConfig
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -58,6 +60,19 @@ class LocalAiEngine private constructor(context: Context) {
         fun onCancelled()
     }
 
+    data class CatalogModel(
+        val id: String,
+        val name: String,
+        val badge: String,
+        val sizeLabel: String,
+        val approxBytes: Long,
+        val fileName: String,
+        val downloadUrl: String,
+        val pageUrl: String,
+        val gated: Boolean,
+        val description: String
+    )
+
     private val appContext: Context = context.applicationContext
     private val prefs: Prefs = Prefs(appContext)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -83,6 +98,12 @@ class LocalAiEngine private constructor(context: Context) {
     @Volatile private var loading: Boolean = false
     @Volatile private var streaming: Boolean = false
     @Volatile private var importing: Boolean = false
+    @Volatile private var downloading: Boolean = false
+    @Volatile private var activeDownloadModelId: String = ""
+    @Volatile private var lastProgressBytes: Long = 0L
+    @Volatile private var lastProgressTotal: Long = -1L
+    @Volatile private var lastProgressPct: Int = -1
+    @Volatile private var activeImportListener: ImportCallback? = null
     @Volatile private var activeBackendLabel: String = "—"
     @Volatile private var loadedModelName: String = ""
     @Volatile private var lastError: String = ""
@@ -110,9 +131,35 @@ class LocalAiEngine private constructor(context: Context) {
     fun isBusy(): Boolean = loading || streaming
     fun isStreaming(): Boolean = streaming
     fun isImporting(): Boolean = importing
+    fun isDownloading(): Boolean = downloading
+    fun getActiveDownloadModelId(): String = activeDownloadModelId
+    fun getLastProgressBytes(): Long = lastProgressBytes
+    fun getLastProgressTotal(): Long = lastProgressTotal
+    fun getLastProgressPct(): Int = lastProgressPct
     fun getActiveBackendLabel(): String = activeBackendLabel
     fun getLoadedModelName(): String = loadedModelName
     fun getLastError(): String = lastError
+
+    fun setImportListener(listener: ImportCallback?) {
+        activeImportListener = listener
+    }
+
+    fun hasPartialDownload(modelId: String): Long {
+        val part = File(File(appContext.filesDir, MODELS_DIR), "dl_$modelId.part")
+        return if (part.exists() && part.isFile && part.length() > 0L) part.length() else 0L
+    }
+
+    fun clearPartialDownload(modelId: String) {
+        val part = File(File(appContext.filesDir, MODELS_DIR), "dl_$modelId.part")
+        if (part.exists()) {
+            try { part.delete() } catch (_: Throwable) {}
+        }
+    }
+
+    fun isCatalogModelInstalled(model: CatalogModel): Boolean {
+        val f = getImportedModelFile() ?: return false
+        return f.name.equals(model.fileName, ignoreCase = true)
+    }
 
     fun hasImportedModel(): Boolean {
         val path = prefs.aiModelPath
@@ -141,6 +188,7 @@ class LocalAiEngine private constructor(context: Context) {
 
     fun getStatusSummary(): String {
         return when {
+            downloading -> "Downloading…"
             importing -> "Importing model…"
             loading -> "Loading model…"
             streaming -> "Generating ($activeBackendLabel)…"
@@ -569,11 +617,17 @@ class LocalAiEngine private constructor(context: Context) {
 
     fun importModelFromUri(uri: Uri, callback: ImportCallback) {
         if (importing) {
-            post { callback.onError("An import is already running.") }
+            post { callback.onError("Another download or import is already running.") }
             return
         }
         cancelImportFlag.set(false)
         importing = true
+        downloading = false
+        activeDownloadModelId = ""
+        lastProgressBytes = 0L
+        lastProgressTotal = -1L
+        lastProgressPct = -1
+        activeImportListener = callback
         mainHandler.removeCallbacks(idleUnloadRunnable)
 
         importExecutor.execute {
@@ -640,9 +694,12 @@ class LocalAiEngine private constructor(context: Context) {
                             if (now - lastReportMs >= 120L || pct != lastPct) {
                                 lastReportMs = now
                                 lastPct = pct
+                                lastProgressBytes = copied
+                                lastProgressTotal = totalSize
+                                lastProgressPct = pct
                                 val cSnap = copied
                                 val tSnap = totalSize
-                                post { callback.onProgress(cSnap, tSnap, pct) }
+                                post { activeImportListener?.onProgress(cSnap, tSnap, pct) }
                             }
                         }
                         outs.fd.sync()
@@ -658,7 +715,7 @@ class LocalAiEngine private constructor(context: Context) {
 
                 // Unload existing engine cleanly before swapping files on disk so mmap isn't raced.
                 unloadAndAwait(4000L)
-                // Remove old imported models to avoid doubling multi-GB disk usage.
+                // Remove old imported models and partial downloads to avoid doubling multi-GB disk usage.
                 modelsDir.listFiles()?.forEach { f ->
                     if (f.absolutePath != tempFile?.absolutePath && f.absolutePath != destFile.absolutePath) {
                         try { f.delete() } catch (_: Throwable) {}
@@ -675,24 +732,286 @@ class LocalAiEngine private constructor(context: Context) {
                 prefs.aiModelSizeBytes = copied
                 loadedModelName = displayName
                 importing = false
+                downloading = false
+                activeDownloadModelId = ""
                 lastError = ""
                 val finalPath = destFile.absolutePath
                 val finalName = displayName
                 val finalSize = copied
-                post { callback.onComplete(finalPath, finalName, finalSize) }
+                post {
+                    activeImportListener?.onComplete(finalPath, finalName, finalSize)
+                    activeImportListener = null
+                }
             } catch (_: InterruptedException) {
                 tempFile?.delete()
                 importing = false
-                post { callback.onCancelled() }
+                downloading = false
+                activeDownloadModelId = ""
+                post {
+                    activeImportListener?.onCancelled()
+                    activeImportListener = null
+                }
             } catch (t: Throwable) {
                 Log.e(TAG, "Model import failed", t)
                 tempFile?.delete()
                 importing = false
+                downloading = false
+                activeDownloadModelId = ""
                 val msg = t.message?.take(200) ?: "Could not import .litertlm file."
                 lastError = msg
-                post { callback.onError(msg) }
+                post {
+                    activeImportListener?.onError(msg)
+                    activeImportListener = null
+                }
             }
         }
+    }
+
+    /**
+     * Resumable one-tap HTTPS downloader for ungated LiteRT-LM models hosted on Hugging Face.
+     * Supports HTTP 301/302/303/307/308 redirects (HTTPS-only) and Range resume on partial files.
+     */
+    fun downloadModel(model: CatalogModel, callback: ImportCallback) {
+        if (model.gated || model.downloadUrl.isBlank()) {
+            post { callback.onError("This model requires signing in on Hugging Face and importing manually.") }
+            return
+        }
+        if (importing) {
+            post { callback.onError("Another download or import is already running.") }
+            return
+        }
+        cancelImportFlag.set(false)
+        importing = true
+        downloading = true
+        activeDownloadModelId = model.id
+        lastError = ""
+        lastProgressBytes = hasPartialDownload(model.id)
+        lastProgressTotal = model.approxBytes
+        lastProgressPct = if (model.approxBytes > 0L) {
+            ((lastProgressBytes * 100L) / model.approxBytes).toInt().coerceIn(0, 99)
+        } else -1
+        activeImportListener = callback
+        mainHandler.removeCallbacks(idleUnloadRunnable)
+
+        importExecutor.execute {
+            var conn: HttpURLConnection? = null
+            try {
+                val modelsDir = File(appContext.filesDir, MODELS_DIR)
+                if (!modelsDir.exists() && !modelsDir.mkdirs()) {
+                    throw IllegalStateException("Could not create app models folder.")
+                }
+
+                val partFile = File(modelsDir, "dl_${model.id}.part")
+                var existingBytes = if (partFile.exists() && partFile.isFile) partFile.length() else 0L
+                if (existingBytes < 0L) existingBytes = 0L
+
+                var retriedRange = false
+                var totalSize = -1L
+                var hasServerLength = false
+                var append = false
+
+                while (true) {
+                    if (cancelImportFlag.get()) throw InterruptedException("Download cancelled")
+                    conn = openHttpsWithRedirects(model.downloadUrl, existingBytes)
+                    val code = conn.responseCode
+
+                    if (code == HttpURLConnection.HTTP_PARTIAL && existingBytes > 0L) {
+                        val contentRange = conn.getHeaderField("Content-Range") ?: ""
+                        if (contentRange.startsWith("bytes $existingBytes-")) {
+                            append = true
+                            val slashIdx = contentRange.indexOf('/')
+                            val parsedTotal = if (slashIdx >= 0) {
+                                contentRange.substring(slashIdx + 1).trim().toLongOrNull() ?: -1L
+                            } else -1L
+                            if (parsedTotal > 0L) {
+                                totalSize = parsedTotal
+                                hasServerLength = true
+                            } else {
+                                val rem = conn.contentLengthLong
+                                if (rem > 0L) {
+                                    totalSize = existingBytes + rem
+                                    hasServerLength = true
+                                } else {
+                                    totalSize = model.approxBytes
+                                    hasServerLength = false
+                                }
+                            }
+                            break
+                        } else {
+                            // Unexpected range offset: restart cleanly from byte 0.
+                            conn.disconnect()
+                            conn = null
+                            if (partFile.exists()) partFile.delete()
+                            existingBytes = 0L
+                            retriedRange = true
+                            continue
+                        }
+                    } else if (code == HttpURLConnection.HTTP_OK) {
+                        append = false
+                        existingBytes = 0L
+                        val len = conn.contentLengthLong
+                        if (len > 0L) {
+                            totalSize = len
+                            hasServerLength = true
+                        } else {
+                            totalSize = model.approxBytes
+                            hasServerLength = false
+                        }
+                        break
+                    } else if (code == 416 && !retriedRange) {
+                        // Partial file no longer aligns with remote asset; restart once.
+                        conn.disconnect()
+                        conn = null
+                        if (partFile.exists()) partFile.delete()
+                        existingBytes = 0L
+                        retriedRange = true
+                        continue
+                    } else if (code == 401 || code == 403) {
+                        throw IllegalStateException("Access denied (HTTP $code). This model may require Hugging Face login.")
+                    } else {
+                        throw IllegalStateException("Download server returned HTTP $code.")
+                    }
+                }
+
+                // Check free internal storage for the remaining bytes + 64 MB buffer.
+                val remainBytes = if (totalSize > existingBytes) (totalSize - existingBytes) else model.approxBytes
+                val freeBytes = StatFs(modelsDir.absolutePath).availableBytes
+                if (remainBytes > 0L && freeBytes < remainBytes + 64L * 1024L * 1024L) {
+                    val needMb = (remainBytes / (1024L * 1024L)) + 64L
+                    val haveMb = freeBytes / (1024L * 1024L)
+                    throw IllegalStateException("Not enough storage (need ~${needMb} MB free, have ${haveMb} MB).")
+                }
+
+                val activeConn = conn ?: throw IllegalStateException("Connection failed.")
+                var downloaded = existingBytes
+                var lastReportMs = 0L
+                var lastPct = -1
+                val buf = ByteArray(256 * 1024)
+
+                activeConn.inputStream.use { ins ->
+                    FileOutputStream(partFile, append).use { outs ->
+                        while (true) {
+                            if (cancelImportFlag.get()) {
+                                outs.fd.sync()
+                                throw InterruptedException("Download paused")
+                            }
+                            val n = ins.read(buf)
+                            if (n < 0) break
+                            outs.write(buf, 0, n)
+                            downloaded += n
+                            val now = System.currentTimeMillis()
+                            val pct = if (totalSize > 0L) ((downloaded * 100L) / totalSize).toInt().coerceIn(0, 100) else -1
+                            if (now - lastReportMs >= 150L || pct != lastPct) {
+                                lastReportMs = now
+                                lastPct = pct
+                                lastProgressBytes = downloaded
+                                lastProgressTotal = totalSize
+                                lastProgressPct = pct
+                                val dSnap = downloaded
+                                val tSnap = totalSize
+                                post { activeImportListener?.onProgress(dSnap, tSnap, pct) }
+                            }
+                        }
+                        outs.fd.sync()
+                    }
+                }
+
+                if (downloaded < 1024L) {
+                    throw IllegalStateException("Downloaded file is empty or corrupted.")
+                }
+                if (hasServerLength && totalSize > 0L && downloaded < totalSize) {
+                    throw IllegalStateException("Download interrupted (${formatBytes(downloaded)} / ${formatBytes(totalSize)}). Tap Resume to finish.")
+                }
+
+                val safeName = model.fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(80)
+                val destFile = File(modelsDir, if (safeName.isEmpty()) "model.litertlm" else safeName)
+
+                // Unload existing engine cleanly before swapping files on disk so mmap isn't raced.
+                unloadAndAwait(4000L)
+                // Remove old models and any other partial downloads so storage doesn't multiply.
+                modelsDir.listFiles()?.forEach { f ->
+                    if (f.absolutePath != partFile.absolutePath && f.absolutePath != destFile.absolutePath) {
+                        try { f.delete() } catch (_: Throwable) {}
+                    }
+                }
+                if (destFile.exists()) destFile.delete()
+                if (!partFile.renameTo(destFile)) {
+                    throw IllegalStateException("Failed to finalize downloaded model file.")
+                }
+
+                prefs.aiModelPath = destFile.absolutePath
+                prefs.aiModelName = model.name
+                prefs.aiModelSizeBytes = downloaded
+                loadedModelName = model.name
+                importing = false
+                downloading = false
+                activeDownloadModelId = ""
+                lastError = ""
+                val finalPath = destFile.absolutePath
+                val finalName = model.name
+                val finalSize = downloaded
+                post {
+                    activeImportListener?.onComplete(finalPath, finalName, finalSize)
+                    activeImportListener = null
+                }
+            } catch (_: InterruptedException) {
+                // Keep .part file so user can resume cleanly next tap.
+                importing = false
+                downloading = false
+                activeDownloadModelId = ""
+                post {
+                    activeImportListener?.onCancelled()
+                    activeImportListener = null
+                }
+            } catch (t: Throwable) {
+                Log.e(TAG, "Model download failed", t)
+                importing = false
+                downloading = false
+                activeDownloadModelId = ""
+                val msg = t.message?.take(220) ?: "Could not download model."
+                lastError = msg
+                post {
+                    activeImportListener?.onError(msg)
+                    activeImportListener = null
+                }
+            } finally {
+                try { conn?.disconnect() } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    private fun openHttpsWithRedirects(initialUrl: String, rangeStart: Long): HttpURLConnection {
+        var current = initialUrl
+        for (hop in 0..8) {
+            val url = URL(current)
+            if (!url.protocol.equals("https", ignoreCase = true)) {
+                throw SecurityException("Refused non-HTTPS redirect.")
+            }
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 20_000
+                readTimeout = 30_000
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "TypewriterKeyboard-Android/2.4.0")
+                setRequestProperty("Accept", "*/*")
+                if (rangeStart > 0L) {
+                    setRequestProperty("Range", "bytes=$rangeStart-")
+                }
+            }
+            conn.connect()
+            val code = conn.responseCode
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (loc.isNullOrBlank()) {
+                    throw IllegalStateException("Redirect missing Location header.")
+                }
+                current = URL(url, loc).toString()
+                continue
+            }
+            return conn
+        }
+        throw IllegalStateException("Too many redirects while contacting Hugging Face.")
     }
 
     private fun runPendingAfterStream() {
@@ -823,6 +1142,58 @@ class LocalAiEngine private constructor(context: Context) {
         private const val MAX_INPUT_CHARS = 480
         private const val CANCEL_TIMEOUT_MS = 2500L
         private val THINK_CLOSED_REGEX = Regex("<(think|thought)>[\\s\\S]*?</(think|thought)>", RegexOption.IGNORE_CASE)
+
+        @JvmField
+        val MODEL_CATALOG: List<CatalogModel> = listOf(
+            CatalogModel(
+                id = "gemma-4-e2b-it",
+                name = "Gemma 4 E2B IT",
+                badge = "Recommended · Best Quality",
+                sizeLabel = "2.48 GB",
+                approxBytes = 2_662_879_724L,
+                fileName = "gemma-4-E2B-it.litertlm",
+                downloadUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+                pageUrl = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm",
+                gated = false,
+                description = "Apache 2.0 · CPU & GPU · Strong English & Hinglish, 8+ GB RAM recommended."
+            ),
+            CatalogModel(
+                id = "qwen3-0.6b-int4",
+                name = "Qwen3 0.6B (INT4)",
+                badge = "Fast & Light",
+                sizeLabel = "345 MB",
+                approxBytes = 344_671_744L,
+                fileName = "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm",
+                downloadUrl = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm",
+                pageUrl = "https://huggingface.co/litert-community/Qwen3-0.6B",
+                gated = false,
+                description = "Apache 2.0 · GPU & CPU (LiteRT-LM 0.19+) · Quickest download & low RAM."
+            ),
+            CatalogModel(
+                id = "qwen3-0.6b-int8",
+                name = "Qwen3 0.6B (INT8)",
+                badge = "Balanced · 4K",
+                sizeLabel = "614 MB",
+                approxBytes = 613_722_264L,
+                fileName = "Qwen3-0.6B.litertlm",
+                downloadUrl = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm",
+                pageUrl = "https://huggingface.co/litert-community/Qwen3-0.6B",
+                gated = false,
+                description = "Apache 2.0 · CPU & GPU · Sharper precision than INT4, mid RAM."
+            ),
+            CatalogModel(
+                id = "gemma-3-270m-it",
+                name = "Gemma 3 270M IT",
+                badge = "HF Login Required",
+                sizeLabel = "~304 MB",
+                approxBytes = 318_767_104L,
+                fileName = "gemma3-270m-it-q8.litertlm",
+                downloadUrl = "",
+                pageUrl = "https://huggingface.co/litert-community/gemma-3-270m-it",
+                gated = true,
+                description = "Gated Gemma license · Accept terms on Hugging Face, download, then Import below."
+            )
+        )
 
         @Volatile
         private var INSTANCE: LocalAiEngine? = null
