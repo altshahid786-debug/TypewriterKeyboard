@@ -230,6 +230,31 @@ public class Prefs {
     public boolean isIncognitoMode() { return sp.getBoolean("incognito_mode", false); }
     public void setIncognitoMode(boolean v) { sp.edit().putBoolean("incognito_mode", v).apply(); }
 
+    // --- v2.1.0 Ergonomics, Clean Dictionary & Wispr-Style Hinglish Voice ---
+    public String getKeyShape() { return sp.getString("key_shape", "squircle"); } // round | squircle
+    public void setKeyShape(String v) { sp.edit().putString("key_shape", v).apply(); }
+
+    public String getKeySpacing() { return sp.getString("key_spacing", "wide"); } // normal | wide
+    public void setKeySpacing(String v) { sp.edit().putString("key_spacing", v).apply(); }
+
+    public boolean isSmartTapEnabled() { return sp.getBoolean("smart_tap", true); }
+    public void setSmartTapEnabled(boolean v) { sp.edit().putBoolean("smart_tap", v).apply(); }
+
+    public boolean isBlockExplicitEnabled() { return sp.getBoolean("block_explicit", true); }
+    public void setBlockExplicitEnabled(boolean v) { sp.edit().putBoolean("block_explicit", v).apply(); }
+
+    public String getVoiceLangMode() { return sp.getString("voice_lang_mode", "hinglish"); } // hinglish | hi | en | auto
+    public void setVoiceLangMode(String v) { sp.edit().putString("voice_lang_mode", v).apply(); }
+
+    public String getVoiceStyle() { return sp.getString("voice_style", "polish"); } // polish | chat | formal | bullets
+    public void setVoiceStyle(String v) { sp.edit().putString("voice_style", v).apply(); }
+
+    public boolean isVoiceAutoPunct() { return sp.getBoolean("voice_auto_punct", true); }
+    public void setVoiceAutoPunct(boolean v) { sp.edit().putBoolean("voice_auto_punct", v).apply(); }
+
+    public boolean isVoiceCleanFillers() { return sp.getBoolean("voice_clean_fillers", true); }
+    public void setVoiceCleanFillers(boolean v) { sp.edit().putBoolean("voice_clean_fillers", v).apply(); }
+
     public List<String> getSnippets() {
         String raw = sp.getString("snippets_json", null);
         if (raw == null || raw.isEmpty()) {

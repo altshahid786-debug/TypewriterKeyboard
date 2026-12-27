@@ -11,9 +11,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * High-accuracy word completion, keyboard-proximity Damerau-Levenshtein typo correction,
  * contraction fixer, personal user dictionary, and bigram next-word prediction engine.
  *
- * Loads 18 frequency-ranked offline dictionaries from assets/dict/<lang>.txt (118,890 total words):
- *  - English: 34,664 words (OpenSubtitles + Google 20k + Indian-English/Hinglish/chat/contractions)
- *  - 17 other languages: up to 6,000 words each
+ * Loads 18 frequency-ranked, explicit-filtered offline dictionaries from assets/dict/<lang>.txt (~394k words):
+ *  - English: 81,982 clean words (OpenSubtitles + English corpus + promoted Hinglish/Indian-English/contractions)
+ *  - 17 other languages: up to 25,000 clean words each
+ *  - Runtime explicit-word blocklist (explicit_block.txt) so suggestions/autocorrect/glide never emit profanity
  *
  * Zero network calls, instant prefix-bucketed lookup (<2ms), and zero tiny-word filler spam
  * when typing longer words.
@@ -88,7 +89,21 @@ public class PredictionEngine {
     private static final Map<String, Map<String, Integer>> PENDING_COUNTS = new ConcurrentHashMap<>();
     private static final Set<String> LOADING = Collections.newSetFromMap(new ConcurrentHashMap<>());
     private static final ThreadLocal<float[][]> DP_BUF = ThreadLocal.withInitial(() -> new float[44][44]);
+    private static final Set<String> EXPLICIT_SET = Collections.newSetFromMap(new ConcurrentHashMap<>());
+    public static volatile boolean blockExplicit = true;
     private static volatile Context appCtx = null;
+
+    public static boolean isExplicit(String word) {
+        if (!blockExplicit || word == null || word.isEmpty()) return false;
+        return EXPLICIT_SET.contains(word.toLowerCase(Locale.ROOT));
+    }
+
+    public static void injectExplicitForTest(Collection<String> words) {
+        EXPLICIT_SET.clear();
+        for (String w : words) {
+            if (w != null && !w.trim().isEmpty()) EXPLICIT_SET.add(w.trim().toLowerCase(Locale.ROOT));
+        }
+    }
 
     // Minimal inline fallback before async asset load completes (or for pure JVM unit tests)
     private static final String[] FALLBACK_EN = {
@@ -320,6 +335,89 @@ public class PredictionEngine {
         AUTOCORRECT.put("foriegn", "foreign");
         AUTOCORRECT.put("commitee", "committee");
         AUTOCORRECT.put("unbeliveable", "unbelievable");
+        AUTOCORRECT.put("helo", "hello");
+        AUTOCORRECT.put("hllo", "hello");
+        AUTOCORRECT.put("helllo", "hello");
+        AUTOCORRECT.put("tomorow", "tomorrow");
+        AUTOCORRECT.put("tommorow", "tomorrow");
+        AUTOCORRECT.put("tommorrow", "tomorrow");
+        AUTOCORRECT.put("hapy", "happy");
+        AUTOCORRECT.put("beleive", "believe");
+        AUTOCORRECT.put("recieve", "receive");
+        AUTOCORRECT.put("begining", "beginning");
+        AUTOCORRECT.put("writting", "writing");
+        AUTOCORRECT.put("speling", "spelling");
+        AUTOCORRECT.put("grammer", "grammar");
+        AUTOCORRECT.put("untill", "until");
+        AUTOCORRECT.put("seperate", "separate");
+        AUTOCORRECT.put("definately", "definitely");
+        AUTOCORRECT.put("definatly", "definitely");
+        AUTOCORRECT.put("wich", "which");
+        AUTOCORRECT.put("becuase", "because");
+        AUTOCORRECT.put("becoz", "because");
+        AUTOCORRECT.put("thier", "their");
+        AUTOCORRECT.put("freind", "friend");
+        AUTOCORRECT.put("frined", "friend");
+        AUTOCORRECT.put("beautifull", "beautiful");
+        AUTOCORRECT.put("beutiful", "beautiful");
+        AUTOCORRECT.put("occured", "occurred");
+        AUTOCORRECT.put("mornig", "morning");
+        AUTOCORRECT.put("morining", "morning");
+        AUTOCORRECT.put("thnaks", "thanks");
+        AUTOCORRECT.put("thnks", "thanks");
+        AUTOCORRECT.put("thanku", "thank you");
+        AUTOCORRECT.put("phoen", "phone");
+        AUTOCORRECT.put("tody", "today");
+        AUTOCORRECT.put("evry", "every");
+        AUTOCORRECT.put("alwys", "always");
+        AUTOCORRECT.put("alredy", "already");
+        AUTOCORRECT.put("togther", "together");
+        AUTOCORRECT.put("anothr", "another");
+        AUTOCORRECT.put("messege", "message");
+        AUTOCORRECT.put("msgage", "message");
+        AUTOCORRECT.put("pleae", "please");
+        AUTOCORRECT.put("plesae", "please");
+        AUTOCORRECT.put("sory", "sorry");
+        AUTOCORRECT.put("srry", "sorry");
+        AUTOCORRECT.put("wrking", "working");
+        AUTOCORRECT.put("comng", "coming");
+        AUTOCORRECT.put("goin", "going");
+        AUTOCORRECT.put("whta", "what");
+        AUTOCORRECT.put("waht", "what");
+        AUTOCORRECT.put("wher", "where");
+        AUTOCORRECT.put("wnat", "want");
+        AUTOCORRECT.put("konw", "know");
+        AUTOCORRECT.put("jsut", "just");
+        AUTOCORRECT.put("liek", "like");
+        AUTOCORRECT.put("yuo", "you");
+        AUTOCORRECT.put("wiht", "with");
+        AUTOCORRECT.put("ahve", "have");
+        AUTOCORRECT.put("hte", "the");
+        AUTOCORRECT.put("teh", "the");
+        AUTOCORRECT.put("adn", "and");
+        AUTOCORRECT.put("nad", "and");
+        AUTOCORRECT.put("fo", "of");
+        AUTOCORRECT.put("taht", "that");
+        AUTOCORRECT.put("thsi", "this");
+        AUTOCORRECT.put("fomr", "from");
+        AUTOCORRECT.put("gud", "good");
+        AUTOCORRECT.put("goood", "good");
+        AUTOCORRECT.put("achaa", "accha");
+        AUTOCORRECT.put("nahii", "nahi");
+        AUTOCORRECT.put("nhi", "nahi");
+        AUTOCORRECT.put("kyaa", "kya");
+        AUTOCORRECT.put("bhut", "bahut");
+        AUTOCORRECT.put("bht", "bahut");
+        AUTOCORRECT.put("hnn", "haan");
+        AUTOCORRECT.put("kyuki", "kyunki");
+        AUTOCORRECT.put("mtlb", "matlab");
+        AUTOCORRECT.put("thk", "theek");
+        AUTOCORRECT.put("bhiaya", "bhaiya");
+        AUTOCORRECT.put("shukrya", "shukriya");
+        AUTOCORRECT.put("namste", "namaste");
+        AUTOCORRECT.put("biryni", "biryani");
+        AUTOCORRECT.put("watsp", "WhatsApp");
+        AUTOCORRECT.put("whtsp", "WhatsApp");
     }
 
     // Expanded natural English bigram next-word predictions (used ONLY after whitespace!)
@@ -448,17 +546,36 @@ public class PredictionEngine {
         return ADJ_KEYS[ch - 'a'];
     }
 
+    private static volatile boolean explicitLoaded = false;
+
     public static void init(Context ctx, Prefs prefs) {
         appCtx = ctx.getApplicationContext();
         String active = prefs != null ? prefs.getActiveLang() : "en";
         if (prefs != null) {
+            blockExplicit = prefs.isBlockExplicitEnabled();
             USER_WORDS.put("en", Collections.synchronizedSet(new HashSet<>(lowerAll(prefs.getUserWords("en")))));
             if (!"en".equals(active)) {
                 USER_WORDS.put(active, Collections.synchronizedSet(new HashSet<>(lowerAll(prefs.getUserWords(active)))));
             }
         }
+        loadExplicitAsync();
         loadLangAsync("en");
         if (!"en".equals(active)) loadLangAsync(active);
+    }
+
+    private static void loadExplicitAsync() {
+        if (explicitLoaded || appCtx == null) return;
+        explicitLoaded = true;
+        new Thread(() -> {
+            try (InputStream is = appCtx.getAssets().open("dict/explicit_block.txt");
+                 BufferedReader br = new BufferedReader(new InputStreamReader(is, "UTF-8"))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    String w = line.trim().toLowerCase(Locale.ROOT);
+                    if (!w.isEmpty()) EXPLICIT_SET.add(w);
+                }
+            } catch (Exception ignored) {}
+        }, "dict-explicit").start();
     }
 
     public static void loadLangAsync(String langCode) {
@@ -481,7 +598,7 @@ public class PredictionEngine {
     }
 
     private static LangIndex loadFromAssets(Context ctx, String code) {
-        List<String> list = new ArrayList<>(code.equals("en") ? 36000 : 6200);
+        List<String> list = new ArrayList<>(code.equals("en") ? 84000 : 26000);
         try (InputStream is = ctx.getAssets().open("dict/" + code + ".txt");
              BufferedReader br = new BufferedReader(new InputStreamReader(is, "UTF-8"))) {
             String line;
@@ -505,6 +622,7 @@ public class PredictionEngine {
         String code = (lang == null || lang.isEmpty()) ? "en" : lang;
         if (word == null || word.length() < 3) return;
         String low = word.toLowerCase(Locale.ROOT);
+        if (isExplicit(low)) return;
         USER_WORDS.computeIfAbsent(code, k -> Collections.synchronizedSet(new HashSet<>())).add(low);
         if (prefs != null) prefs.addUserWord(code, word);
     }
@@ -513,6 +631,7 @@ public class PredictionEngine {
         String code = (lang == null || lang.isEmpty()) ? "en" : lang;
         if (word == null || word.length() < 3 || word.length() > 28) return;
         String low = word.toLowerCase(Locale.ROOT);
+        if (isExplicit(low)) return;
         LangIndex idx = CACHE.get(code);
         if (idx != null && idx.rankMap.containsKey(low)) return; // already in dictionary
         Map<String, Integer> pending = PENDING_COUNTS.computeIfAbsent(code, k -> new ConcurrentHashMap<>());
@@ -530,6 +649,46 @@ public class PredictionEngine {
     }
 
     /**
+     * Returns normalized [0..1] probability weight for each next letter 'a'..'z'
+     * given the current word prefix. Used by TypewriterKeyView Smart Tap Correction
+     * to softly bias ambiguous edge taps between neighboring keys.
+     */
+    public static float[] likelyNextLetters(String langCode, String prefix) {
+        if (prefix == null || prefix.isEmpty()) return null;
+        String code = (langCode == null || langCode.isEmpty()) ? "en" : langCode;
+        if (!isLatinScript(code)) return null;
+        LangIndex index = CACHE.get(code);
+        if (index == null) index = "en".equals(code) ? FALLBACK_EN_INDEX : null;
+        if (index == null) return null;
+
+        String low = prefix.toLowerCase(Locale.US);
+        int L = low.length();
+        char c0 = low.charAt(0);
+        if (c0 < 'a' || c0 > 'z') return null;
+        int[] bucket = L >= 2 ? index.byPrefix2.get(low.substring(0, 2)) : index.byFirst.get(c0);
+        if (bucket == null) return null;
+
+        float[] scores = new float[26];
+        float max = 0f;
+        int scanned = 0;
+        for (int i : bucket) {
+            if (++scanned > 260) break;
+            String wl = index.lowerWords[i];
+            if (wl.length() <= L || !wl.startsWith(low)) continue;
+            if (isExplicit(wl)) continue;
+            char nc = wl.charAt(L);
+            if (nc >= 'a' && nc <= 'z') {
+                float w = (float) (1.0 / (1.0 + Math.log1p(i)));
+                scores[nc - 'a'] += w;
+                if (scores[nc - 'a'] > max) max = scores[nc - 'a'];
+            }
+        }
+        if (max <= 0f) return null;
+        for (int k = 0; k < 26; k++) scores[k] /= max;
+        return scores;
+    }
+
+    /**
      * O(1) synchronous check for Space autocorrect (contractions / high-confidence typos)
      * so rapid Space taps never miss fixes or apply a stale background suggestion.
      */
@@ -542,7 +701,7 @@ public class PredictionEngine {
         if (uw != null && uw.contains(low) && !"i".equals(low)) return null;
         String fix = "en".equals(code) ? AUTOCORRECT.get(low)
             : (MultiLangPredictions.FIXES.get(code) != null ? MultiLangPredictions.FIXES.get(code).get(low) : null);
-        if (fix == null || fix.equalsIgnoreCase(cleanToken)) return null;
+        if (fix == null || fix.equalsIgnoreCase(cleanToken) || isExplicit(fix)) return null;
         boolean firstCap = Character.isUpperCase(cleanToken.charAt(0));
         boolean allCaps = cleanToken.length() > 1 && cleanToken.equals(cleanToken.toUpperCase(loc));
         return matchCase(fix, firstCap, allCaps, cleanToken, code);
@@ -633,8 +792,9 @@ public class PredictionEngine {
             int limit = Math.min(bucket.length, si == 0 ? 4500 : 1800);
             for (int bi = 0; bi < limit; bi++) {
                 int i = bucket[bi];
-                if (i > 12000) break;
+                if (i > 15000) break;
                 String wl = index.lowerWords[i];
+                if (isExplicit(wl)) continue;
                 int wLen = wl.length();
                 if (wLen < 2 || wLen > 20) continue;
                 char ec = wl.charAt(wLen - 1);
@@ -778,8 +938,9 @@ public class PredictionEngine {
         int maxRank = Math.min(bucket.length, 6000);
         for (int bi = 0; bi < maxRank; bi++) {
             int i = bucket[bi];
-            if (i > 12000) continue;
+            if (i > 15000) break;
             String wl = index.lowerWords[i];
+            if (isExplicit(wl)) continue;
             int wLen = wl.length();
             if (wLen < 2 || wLen > collapsed.length() + 3 || wLen < collapsed.length() - 4) continue;
             char wEnd = wl.charAt(wLen - 1);
@@ -928,11 +1089,14 @@ public class PredictionEngine {
         Integer exactRank = index.rankMap.get(low);
         boolean exactValid = (exactRank != null) || inUserDict;
 
-        // 1. Direct autocorrect / contraction hit
+        // 1. Direct autocorrect / contraction hit (allow rare obscure words > 55k rank to still auto-fix common typos!)
         String directFix = "en".equals(langCode)
             ? AUTOCORRECT.get(low)
             : (customFixes != null ? customFixes.get(low) : null);
-        if (directFix != null && directFix.equalsIgnoreCase(cleanToken)) directFix = null;
+        if (directFix != null && (directFix.equalsIgnoreCase(cleanToken) || isExplicit(directFix))) directFix = null;
+        if (exactRank != null && exactRank <= 55000 && directFix != null && !"i".equals(low) && !AUTOCORRECT.containsKey(low)) {
+            directFix = null;
+        }
         // Also don't auto-overwrite a word user explicitly taught!
         if (inUserDict && directFix != null && !"i".equals(low)) directFix = null;
 
@@ -946,6 +1110,7 @@ public class PredictionEngine {
                 if (++pScan > 1800) break;
                 String wl = index.lowerWords[i];
                 if (wl.length() <= L || !wl.startsWith(low)) continue;
+                if (isExplicit(wl)) continue;
                 int lenDiff = wl.length() - L;
                 // Keep completions reasonably close in length unless query is very short
                 if (L >= 5 && lenDiff > 9) continue;
@@ -960,20 +1125,20 @@ public class PredictionEngine {
             List<String> uwSnap;
             synchronized (userWords) { uwSnap = new ArrayList<>(userWords); }
             for (String uw : uwSnap) {
-                if (uw.length() > L && uw.startsWith(low)) {
+                if (uw.length() > L && uw.startsWith(low) && !isExplicit(uw)) {
                     prefixCands.add(0, new ScoredCand(uw, uw, 0, 0f, (uw.length() - L) * 90.0 - 200.0));
                 }
             }
         }
 
-        // 3. Fuzzy keyboard-proximity Damerau-Levenshtein matches (ONLY when NOT an exact valid word & L >= 3!)
-        // byFirst buckets are strictly disjoint, so a tiny bitmask/char list guarantees zero duplicates
-        // with ZERO HashSet<Integer> boxing allocations!
+        // 3. Fuzzy keyboard-proximity Damerau-Levenshtein matches (when NOT an exact common valid word & L >= 3!)
+        // byFirst buckets are strictly disjoint, so a tiny bitmask guarantees zero duplicates with zero HashSet allocations.
         List<ScoredCand> fuzzyCands = new ArrayList<>();
-        if (!exactValid && L >= 3) {
+        boolean treatAsTypoCandidate = !exactValid || (exactRank != null && exactRank > 55000 && !inUserDict);
+        if (treatAsTypoCandidate && L >= 3) {
             int maxDist = L <= 4 ? 1 : (L <= 7 ? 2 : 3);
-            float maxCost = L == 3 ? 1.15f : (L == 4 ? 1.28f : (L <= 7 ? 2.08f : 2.88f));
-            int rankLimit = L <= 4 ? 10000 : 24000;
+            float maxCost = L == 3 ? 1.15f : (L == 4 ? 1.32f : (L <= 7 ? 2.25f : 2.95f));
+            int rankLimit = L <= 4 ? 12000 : 28000;
 
             List<int[]> buckets = new ArrayList<>(8);
             List<Integer> bucketCaps = new ArrayList<>(8);
@@ -981,14 +1146,14 @@ public class PredictionEngine {
             char c0 = low.charAt(0);
             int[] b0 = index.byFirst.get(c0);
             if (b0 != null) {
-                buckets.add(b0); bucketCaps.add(3000);
+                buckets.add(b0); bucketCaps.add(3500);
                 if (c0 >= 'a' && c0 <= 'z') seenMask |= (1L << (c0 - 'a'));
             }
             char c1 = low.charAt(1);
             if (c1 != c0) {
                 int[] b1 = index.byFirst.get(c1);
                 if (b1 != null) {
-                    buckets.add(b1); bucketCaps.add(1500);
+                    buckets.add(b1); bucketCaps.add(1800);
                     if (c1 >= 'a' && c1 <= 'z') seenMask |= (1L << (c1 - 'a'));
                 }
             }
@@ -999,7 +1164,7 @@ public class PredictionEngine {
                     if (bit != 0 && (seenMask & bit) != 0) continue;
                     int[] bn = index.byFirst.get(nb);
                     if (bn != null) {
-                        buckets.add(bn); bucketCaps.add(900);
+                        buckets.add(bn); bucketCaps.add(1000);
                         seenMask |= bit;
                     }
                 }
@@ -1014,6 +1179,7 @@ public class PredictionEngine {
                     String wl = index.lowerWords[i];
                     int wLen = wl.length();
                     if (Math.abs(wLen - L) > maxDist) continue;
+                    if (isExplicit(wl)) continue;
 
                     float d = weightedDamerauLevenshtein(low, wl, maxCost, latinQwerty);
                     if (d <= 0f || d > maxCost) continue;
@@ -1053,7 +1219,7 @@ public class PredictionEngine {
             for (ScoredCand f : fuzzyCands) {
                 if (f.rank < 4500 && f.editCost <= 1.1f) extrasPool.add(f.word);
             }
-        } else if (exactValid) {
+        } else if (exactValid && !(exactRank != null && exactRank > 55000 && !inUserDict && !fuzzyCands.isEmpty() && fuzzyCands.get(0).rank < 2000 && fuzzyCands.get(0).editCost <= 0.75f)) {
             // User typed a valid complete word! Keep it in CENTER (do NOT overwrite on Space!)
             // Show only genuine LONGER extensions if available; leave unused slots EMPTY ("")!
             center = (exactRank != null && !firstCap && !allCaps && index.words[exactRank].equals("I"))
@@ -1067,13 +1233,15 @@ public class PredictionEngine {
             boolean preferFuzzy = false;
             if (bestPrefix == null) {
                 preferFuzzy = true;
-            } else if (bestFuzzy != null && bestFuzzy.rank < 4000) {
+            } else if (bestFuzzy != null) {
                 int pLenDiff = bestPrefix.lower.length() - L;
-                // Only prefer typo correction over a valid common prefix if it is a very tight
-                // transposition/adjacent-key slip (<= 0.65) AND the prefix is much longer or rare!
-                if (bestFuzzy.editCost <= 0.65f && (pLenDiff >= 4 || bestPrefix.rank > 8000)) {
+                if (bestFuzzy.editCost <= 1.25f && bestFuzzy.rank < 6000
+                        && (bestPrefix.rank > bestFuzzy.rank * 4 || pLenDiff >= 3)) {
                     preferFuzzy = true;
-                } else if (bestPrefix.rank > 10000 && bestFuzzy.editCost <= 1.15f) {
+                } else if (bestPrefix.rank > 12000 && bestFuzzy.rank < 2500 && bestFuzzy.editCost <= 1.0f) {
+                    preferFuzzy = true;
+                } else if (bestFuzzy.editCost <= 0.65f && bestFuzzy.rank < 4000
+                        && (pLenDiff >= 2 || bestPrefix.rank > 6000)) {
                     preferFuzzy = true;
                 }
             }
@@ -1081,15 +1249,16 @@ public class PredictionEngine {
             left = cleanToken;
             if (preferFuzzy) {
                 center = matchCase(bestFuzzy.word, firstCap, allCaps, cleanToken, langCode);
-                // Auto-correct on Space only when confident & similar length (never radically shrink/grow a word!)
-                if (bestFuzzy.editCost <= 2.2f
+                // Auto-correct on Space when confident & similar length (never emit explicit words!)
+                if (!isExplicit(bestFuzzy.lower)
+                    && bestFuzzy.editCost <= 2.4f
                     && Math.abs(bestFuzzy.lower.length() - L) <= 2
-                    && bestFuzzy.rank < 20000) {
+                    && bestFuzzy.rank < 28000) {
                     autoTarget = center;
                 }
                 for (int k = 1; k < fuzzyCands.size() && k < 5; k++) {
                     ScoredCand fc = fuzzyCands.get(k);
-                    if (fc.rank < 8000 && fc.editCost <= bestFuzzy.editCost + 0.85f) extrasPool.add(fc.word);
+                    if (fc.rank < 10000 && fc.editCost <= bestFuzzy.editCost + 0.85f) extrasPool.add(fc.word);
                 }
                 for (int k = 0; k < prefixCands.size() && k < 3; k++) {
                     if (prefixCands.get(k).rank < 6000) extrasPool.add(prefixCands.get(k).word);
@@ -1107,6 +1276,7 @@ public class PredictionEngine {
         // Fill right slot from extrasPool without duplicates (leave "" if nothing genuinely close!)
         if (!extrasPool.isEmpty()) {
             for (String cand : extrasPool) {
+                if (isExplicit(cand)) continue;
                 String mc = matchCase(cand, firstCap, allCaps, cleanToken, langCode);
                 if (!mc.equalsIgnoreCase(center) && !mc.equalsIgnoreCase(left)) {
                     right = mc;
@@ -1114,6 +1284,12 @@ public class PredictionEngine {
                 }
             }
         }
+
+        // Final safety guard: never recommend an explicit word in any chip slot or autoTarget
+        if (autoTarget != null && isExplicit(autoTarget)) autoTarget = null;
+        if (!left.equals(cleanToken) && isExplicit(left)) left = "";
+        if (!center.equals(cleanToken) && isExplicit(center)) center = cleanToken;
+        if (!right.equals(cleanToken) && isExplicit(right)) right = "";
 
         // Clean up duplicate left/center if e.g. directFix only differs in case
         if (left.equals(center)) left = "";

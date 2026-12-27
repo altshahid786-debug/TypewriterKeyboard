@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,10 +14,11 @@ import android.speech.SpeechRecognizer;
 import java.util.*;
 
 /**
- * Ultra-sensitive, continuous, whisper-friendly Voice Dictation engine.
+ * Ultra-sensitive, continuous, whisper-friendly Voice Dictation engine with Hinglish Flow.
  *
  * Tunes Android's SpeechRecognizer with:
- * - Active keyboard language locale mapping across all 18 layouts
+ * - Voice Language Modes: Hinglish (en-IN + biasing hints + Devanagari->Roman Flow), Hindi, English, Auto
+ * - Android 13+ (API 33) EXTRA_BIASING_STRINGS with Hinglish vocabulary + learned personal words
  * - Extended silence tolerances in Whisper Mode so soft/hesitant speech isn't cut off
  * - Live streaming partial results + boosted RMS level meter for visual hush feedback
  * - Multi-hypothesis top-5 candidates so users can tap an alternate if a quiet word is ambiguous
@@ -70,6 +72,13 @@ public class VoiceEngine {
     public static String localeFor(String langCode) {
         String loc = LOCALE_MAP.get(langCode);
         return loc != null ? loc : "en-US";
+    }
+
+    public static String modeLabel(String mode) {
+        if ("hi".equals(mode)) return "हिन्दी";
+        if ("en".equals(mode)) return "English";
+        if ("auto".equals(mode)) return "Auto";
+        return "Hinglish";
     }
 
     public boolean hasMicPermission() {
@@ -127,25 +136,54 @@ public class VoiceEngine {
                 recognizer.setRecognitionListener(recListener);
             }
             boolean whisper = prefs.isWhisperMode();
-            String locale = LOCALE_MAP.getOrDefault(prefs.getActiveLang(), "en-US");
+            String mode = prefs.getVoiceLangMode();
+            String locale;
+            if ("hinglish".equals(mode)) {
+                locale = "en-IN";
+            } else if ("hi".equals(mode)) {
+                locale = "hi-IN";
+            } else if ("en".equals(mode)) {
+                locale = "en-IN";
+            } else {
+                locale = LOCALE_MAP.getOrDefault(prefs.getActiveLang(), "en-US");
+            }
 
             Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, locale);
             intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, locale);
+            if ("hinglish".equals(mode)) {
+                intent.putExtra("android.speech.extra.EXTRA_ADDITIONAL_LANGUAGES", new String[]{"hi-IN", "en-IN"});
+            }
             intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, ctx.getPackageName());
             intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
             intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
-            // Allow cloud neural acoustic model (much stronger on hushed/quiet voices than tiny offline pack!)
+            // Allow cloud neural acoustic model (much stronger on hushed/quiet voices & Hinglish!)
             intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false);
             // Extended silence tolerances so whispered or slow words never get clipped prematurely
             intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, whisper ? 4000L : 2000L);
             intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, whisper ? 3200L : 1800L);
             intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, whisper ? 2800L : 1500L);
 
+            // Android 13+ (API 33): bias ASR toward Hinglish vocabulary + user's personal words
+            if (Build.VERSION.SDK_INT >= 33) {
+                ArrayList<String> bias = new ArrayList<>();
+                if ("hinglish".equals(mode) || "hi".equals(mode)) {
+                    Collections.addAll(bias, HinglishFlowEngine.BIAS_PHRASES);
+                }
+                for (String uw : prefs.getUserWords("en")) {
+                    if (bias.size() >= 100) break;
+                    if (!bias.contains(uw)) bias.add(uw);
+                }
+                if (!bias.isEmpty()) {
+                    intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, bias);
+                }
+            }
+
+            String badge = modeLabel(mode) + " · " + locale;
             listener.onStateChanged(true, whisper
-                ? "Whisper Boost ON · Listening (" + locale + ")…"
-                : "Listening (" + locale + ")…");
+                ? "Whisper + Flow ON · Listening (" + badge + ")…"
+                : "Listening (" + badge + ")…");
             recognizer.startListening(intent);
         } catch (Exception e) {
             isStarting = false;

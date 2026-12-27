@@ -48,19 +48,30 @@ public class TypewriterKeyView extends View {
     private static class KeySpec {
         final String id, label;
         final RectF rect;
+        final RectF hitRect;
+        final int rowIdx;
         final boolean isRound, isBackspace, isShift, isSpace, isEnter, isEmoji, isLayer, isSymToggle, isNumRow, isRail;
         final String railAction;
 
         KeySpec(String id, String label, RectF rect, boolean isRound,
                 boolean isBackspace, boolean isShift, boolean isSpace, boolean isEnter,
                 boolean isEmoji, boolean isLayer, boolean isSymToggle) {
-            this(id, label, rect, isRound, isBackspace, isShift, isSpace, isEnter, isEmoji, isLayer, isSymToggle, false, false, null);
+            this(id, label, rect, isRound, isBackspace, isShift, isSpace, isEnter, isEmoji, isLayer, isSymToggle, false, false, null, -1);
         }
 
         KeySpec(String id, String label, RectF rect, boolean isRound,
                 boolean isBackspace, boolean isShift, boolean isSpace, boolean isEnter,
                 boolean isEmoji, boolean isLayer, boolean isSymToggle, boolean isNumRow, boolean isRail, String railAction) {
-            this.id = id; this.label = label; this.rect = rect; this.isRound = isRound;
+            this(id, label, rect, isRound, isBackspace, isShift, isSpace, isEnter, isEmoji, isLayer, isSymToggle, isNumRow, isRail, railAction, -1);
+        }
+
+        KeySpec(String id, String label, RectF rect, boolean isRound,
+                boolean isBackspace, boolean isShift, boolean isSpace, boolean isEnter,
+                boolean isEmoji, boolean isLayer, boolean isSymToggle, boolean isNumRow, boolean isRail, String railAction, int rowIdx) {
+            this.id = id; this.label = label; this.rect = rect;
+            this.hitRect = new RectF(rect);
+            this.rowIdx = rowIdx;
+            this.isRound = isRound;
             this.isBackspace = isBackspace; this.isShift = isShift; this.isSpace = isSpace;
             this.isEnter = isEnter; this.isEmoji = isEmoji; this.isLayer = isLayer; this.isSymToggle = isSymToggle;
             this.isNumRow = isNumRow; this.isRail = isRail; this.railAction = railAction;
@@ -120,6 +131,14 @@ public class TypewriterKeyView extends View {
     private boolean cachedSplit = false;
     private int cachedEnabledLangCount = 1;
     private Locale cachedLocale = Locale.US;
+    private String cachedShape = "squircle";
+    private String cachedSpacing = "wide";
+    private boolean cachedSmartTap = true;
+    private float[] likelyNext = null;
+
+    public void setLikelyNext(float[] probs) {
+        this.likelyNext = probs;
+    }
 
     private final Map<Integer, KeySpec> activePointers = new HashMap<>();
     private boolean isLandscape = false;
@@ -263,6 +282,9 @@ public class TypewriterKeyView extends View {
         cachedSplit = !isPreview && prefs.isSplitLandscape();
         cachedEnabledLangCount = prefs.getEnabledLangs().size();
         cachedLocale = "en".equals(activeLayout.code) ? Locale.US : new Locale(activeLayout.code);
+        cachedShape = prefs.getKeyShape();
+        cachedSpacing = prefs.getKeySpacing();
+        cachedSmartTap = prefs.isSmartTapEnabled();
     }
 
     /** Computes ideal height in pixels for Portrait vs Landscape, Height preference, and Number Row. */
@@ -275,12 +297,12 @@ public class TypewriterKeyView extends View {
 
         float baseDp;
         if (land) {
-            baseDp = "compact".equals(hMode) ? 140f : ("tall".equals(hMode) ? 182f : 160f);
+            baseDp = "compact".equals(hMode) ? 146f : ("tall".equals(hMode) ? 190f : 168f);
             if (numRow) baseDp += 26f;
-            int maxAllowed = Math.max((int) (132f * d), (int) (screenH * 0.56f - 40f * d));
+            int maxAllowed = Math.max((int) (136f * d), (int) (screenH * 0.58f - 40f * d));
             return Math.min((int) (baseDp * d), maxAllowed);
         } else {
-            baseDp = "compact".equals(hMode) ? 222f : ("tall".equals(hMode) ? 290f : 256f);
+            baseDp = "compact".equals(hMode) ? 232f : ("tall".equals(hMode) ? 302f : 268f);
             if (numRow) baseDp += 38f;
             return (int) (baseDp * d);
         }
@@ -295,6 +317,7 @@ public class TypewriterKeyView extends View {
         activeLayout = next;
         layer = KeyboardLayer.ABC;
         shiftState = next.isCased ? ShiftState.ONCE : ShiftState.OFF;
+        likelyNext = null;
         refreshCachedPrefs();
         clearLongPress();
         clearGlide();
@@ -354,7 +377,7 @@ public class TypewriterKeyView extends View {
             + "|" + cachedLevers + "|" + cachedHints + "|" + cachedUpper
             + "|" + cachedNumRow + "|" + cachedOneHand + "|" + cachedSplit
             + "|" + cachedSpaceMode + "|" + cachedIncognito + "|" + cachedEnabledLangCount
-            + "|" + isLandscape + "|" + cachedFancyFont;
+            + "|" + isLandscape + "|" + cachedFancyFont + "|" + cachedShape + "|" + cachedSpacing;
     }
 
     private String[] getLongPressOptions(String keyId) {
@@ -431,14 +454,16 @@ public class TypewriterKeyView extends View {
 
         boolean showNumRow = !isPreview && prefs.isNumberRowEnabled() && layer == KeyboardLayer.ABC;
         boolean doSplit = !isPreview && isLandscape && prefs.isSplitLandscape() && deckWidth >= dp(520f);
+        boolean wide = "wide".equals(cachedSpacing);
+        boolean squircle = "squircle".equals(cachedShape);
 
-        float sidePad = isLandscape ? dp(10f) : dp(7f);
-        float topComb = isLandscape ? dp(12f) : (showNumRow ? dp(18f) : dp(26f));
-        float bottomHome = isLandscape ? dp(11f) : dp(24f);
+        float sidePad = isLandscape ? dp(wide ? 6f : 10f) : dp(wide ? 3f : 7f);
+        float topComb = isLandscape ? dp(10f) : (showNumRow ? dp(16f) : dp(22f));
+        float bottomHome = isLandscape ? dp(9f) : dp(20f);
         float usableW = deckWidth - sidePad * 2f;
         float usableH = h - topComb - bottomHome;
         int numRows = showNumRow ? 5 : 4;
-        float rowGap = isLandscape ? dp(4.5f) : (showNumRow ? dp(5.5f) : dp(8.5f));
+        float rowGap = isLandscape ? dp(wide ? 3.6f : 4.5f) : (showNumRow ? dp(4.8f) : dp(wide ? 7.2f : 8.5f));
         float rowH = (usableH - rowGap * (numRows - 1)) / numRows;
 
         boolean page2 = !activeLayout.isCased && shiftState != ShiftState.OFF;
@@ -451,41 +476,52 @@ public class TypewriterKeyView extends View {
 
         float curY = topComb;
         float splitGap = doSplit ? deckWidth * 0.14f : 0f;
+        int rIdx = 0;
 
         // Optional dedicated top Number Row (1-0)
         if (showNumRow) {
-            float nrGap = isLandscape ? dp(4f) : dp(3.5f);
-            float nrH = Math.min(rowH, isLandscape ? dp(28f) : dp(34f));
+            float nrGap = isLandscape ? dp(3.5f) : dp(wide ? 2.8f : 3.5f);
+            float nrH = Math.min(rowH, isLandscape ? dp(28f) : dp(35f));
             float nrY = curY + (rowH - nrH) / 2f;
-            addRowKeys(NUM_ROW_KEYS, deckLeft, deckWidth, usableW, nrY, nrH, nrGap, doSplit, splitGap, true);
+            addRowKeys(NUM_ROW_KEYS, deckLeft, deckWidth, usableW, nrY, nrH, nrGap, doSplit, splitGap, true, rIdx++, squircle);
             curY += rowH + rowGap;
         }
 
-        float r1Gap = r1.length >= 11 ? dp(2.6f) : (isLandscape ? dp(4.5f) : dp(4.2f));
-        float r2Gap = r2.length >= 11 ? dp(2.6f) : (isLandscape ? dp(4.5f) : dp(4.2f));
-        float r3Gap = r3.length >= 9  ? dp(2.6f) : (isLandscape ? dp(4.5f) : dp(4.2f));
-        float r4Gap = isLandscape ? dp(5f) : dp(4.5f);
+        float baseGap = isLandscape ? dp(wide ? 3.8f : 4.5f) : dp(wide ? 3.0f : 4.2f);
+        float denseGap = dp(wide ? 2.1f : 2.6f);
+        float r1Gap = r1.length >= 11 ? denseGap : baseGap;
+        float r2Gap = r2.length >= 11 ? denseGap : baseGap;
+        float r3Gap = r3.length >= 9  ? denseGap : baseGap;
+        float r4Gap = isLandscape ? dp(4.5f) : dp(wide ? 3.6f : 4.5f);
 
         // Row 1
-        float r1H = isLandscape ? rowH : Math.min(rowH, (usableW - r1Gap * (r1.length - 1)) / r1.length);
+        float r1CellW = (usableW - r1Gap * (r1.length - 1) - splitGap) / r1.length;
+        float r1H = (isLandscape || squircle) ? rowH : Math.min(rowH, r1CellW);
         float y1 = curY + (rowH - r1H) / 2f;
-        addRowKeys(r1, deckLeft, deckWidth, usableW, y1, r1H, r1Gap, doSplit, splitGap, false);
+        addRowKeys(r1, deckLeft, deckWidth, usableW, y1, r1H, r1Gap, doSplit, splitGap, false, rIdx++, squircle);
         curY += rowH + rowGap;
 
         // Row 2
-        float r2H = isLandscape ? rowH : Math.min(rowH, (usableW - r2Gap * (r2.length - 1)) / r2.length);
+        float r2CellW = (usableW - r2Gap * (r2.length - 1) - splitGap) / r2.length;
+        float r2H = (isLandscape || squircle) ? rowH : Math.min(rowH, r2CellW);
         float y2 = curY + (rowH - r2H) / 2f;
-        addRowKeys(r2, deckLeft, deckWidth, usableW, y2, r2H, r2Gap, doSplit, splitGap, false);
+        addRowKeys(r2, deckLeft, deckWidth, usableW, y2, r2H, r2Gap, doSplit, splitGap, false, rIdx++, squircle);
         curY += rowH + rowGap;
 
         // Row 3: Shift/Page2 + keys + Red Backspace
+        int r3RowIdx = rIdx++;
         float sideMin = isLandscape ? dp(60f) : dp(42f);
         float bsMin = isLandscape ? dp(66f) : dp(44f);
         float availMid = usableW - sideMin - bsMin - r3Gap * 2f - splitGap;
-        float r3KeyW = isLandscape ? (availMid - r3Gap * (r3.length - 1)) / r3.length
-            : Math.min(rowH, Math.min(r1H + dp(1.5f), (usableW - dp(92f) - r3Gap * (r3.length + 1)) / r3.length));
-        if (isLandscape) r3KeyW = Math.min(r3KeyW, rowH * 1.95f);
-        float r3H = isLandscape ? rowH : r3KeyW;
+        float r3KeyW;
+        if (isLandscape) {
+            r3KeyW = Math.min((availMid - r3Gap * (r3.length - 1)) / r3.length, rowH * 1.95f);
+        } else if (squircle) {
+            r3KeyW = Math.min(r1CellW + dp(1.2f), (usableW - dp(88f) - r3Gap * (r3.length + 1) - splitGap) / r3.length);
+        } else {
+            r3KeyW = Math.min(rowH, Math.min(r1H + dp(1.5f), (usableW - dp(92f) - r3Gap * (r3.length + 1)) / r3.length));
+        }
+        float r3H = (isLandscape || squircle) ? rowH : r3KeyW;
         float r3MidTotal = r3KeyW * r3.length + r3Gap * (r3.length - 1) + splitGap;
         float sideAvail = usableW - r3MidTotal - r3Gap * 2f;
         float shiftW = Math.max(sideMin, sideAvail * 0.48f);
@@ -498,52 +534,57 @@ public class TypewriterKeyView extends View {
         keys.add(new KeySpec(
             layer == KeyboardLayer.ABC ? "__shift__" : "__sym__", leftLbl,
             new RectF(startX, y3, startX + shiftW, y3 + r3H),
-            false, false, layer == KeyboardLayer.ABC, false, false, false, false, layer != KeyboardLayer.ABC
+            false, false, layer == KeyboardLayer.ABC, false, false, false, false, layer != KeyboardLayer.ABC,
+            false, false, null, r3RowIdx
         ));
         float x = startX + shiftW + r3Gap;
         int splitIdx = (r3.length + 1) / 2;
         for (int i = 0; i < r3.length; i++) {
             if (doSplit && i == splitIdx) x += splitGap;
             String ch = r3[i];
-            keys.add(new KeySpec(ch, ch, new RectF(x, y3, x + r3KeyW, y3 + r3H), true, false, false, false, false, false, false, false));
+            keys.add(new KeySpec(ch, ch, new RectF(x, y3, x + r3KeyW, y3 + r3H), true, false, false, false, false, false, false, false, false, false, null, r3RowIdx));
             x += r3KeyW + r3Gap;
         }
-        keys.add(new KeySpec("__bs__", "⌫", new RectF(x, y3, x + bsW, y3 + r3H), false, true, false, false, false, false, false, false));
+        keys.add(new KeySpec("__bs__", "⌫", new RectF(x, y3, x + bsW, y3 + r3H), false, true, false, false, false, false, false, false, false, false, null, r3RowIdx));
         curY += rowH + rowGap;
 
         // Row 4: [123/ABC] [Emoji] [Spacebar (or Split Spacebars)] [Period] [Return]
-        float pillH4 = isLandscape ? rowH : Math.min(rowH, dp(41f));
+        int r4RowIdx = rIdx;
+        float pillH4 = (isLandscape || squircle) ? Math.min(rowH, dp(45f)) : Math.min(rowH, dp(41f));
         float y4 = curY + (rowH - pillH4) / 2f;
         float numW = Math.max(dp(48f), usableW * (isLandscape ? 0.11f : 0.145f));
         float enterW = Math.max(dp(64f), usableW * (isLandscape ? 0.155f : 0.205f));
-        float dotW = isLandscape ? Math.max(pillH4 * 1.15f, usableW * 0.075f) : pillH4;
-        float emojiW = isLandscape ? Math.max(pillH4 * 1.15f, usableW * 0.075f) : pillH4;
+        float dotW = isLandscape ? Math.max(pillH4 * 1.15f, usableW * 0.075f) : Math.min(pillH4, dp(42f));
+        float emojiW = isLandscape ? Math.max(pillH4 * 1.15f, usableW * 0.075f) : Math.min(pillH4, dp(42f));
         float spaceTotal = usableW - numW - emojiW - dotW - enterW - r4Gap * 4f - splitGap;
         x = deckLeft + sidePad;
 
         keys.add(new KeySpec("__layer__", layer == KeyboardLayer.ABC ? "123" : activeLayout.shortCode,
-            new RectF(x, y4, x + numW, y4 + pillH4), false, false, false, false, false, false, true, false));
+            new RectF(x, y4, x + numW, y4 + pillH4), false, false, false, false, false, false, true, false, false, false, null, r4RowIdx));
         x += numW + r4Gap;
         keys.add(new KeySpec("__emoji__", "☺",
-            new RectF(x, y4, x + emojiW, y4 + pillH4), !isLandscape, false, false, false, false, true, false, false));
+            new RectF(x, y4, x + emojiW, y4 + pillH4), !isLandscape && !squircle, false, false, false, false, true, false, false, false, false, null, r4RowIdx));
         x += emojiW + r4Gap;
         if (doSplit) {
             float s1 = spaceTotal * 0.50f;
             float s2 = spaceTotal - s1;
-            keys.add(new KeySpec("__space__", "", new RectF(x, y4, x + s1, y4 + pillH4), false, false, false, true, false, false, false, false));
+            keys.add(new KeySpec("__space__", "", new RectF(x, y4, x + s1, y4 + pillH4), false, false, false, true, false, false, false, false, false, false, null, r4RowIdx));
             x += s1 + splitGap;
-            keys.add(new KeySpec("__space2__", "", new RectF(x, y4, x + s2, y4 + pillH4), false, false, false, true, false, false, false, false));
+            keys.add(new KeySpec("__space2__", "", new RectF(x, y4, x + s2, y4 + pillH4), false, false, false, true, false, false, false, false, false, false, null, r4RowIdx));
             x += s2 + r4Gap;
         } else {
-            keys.add(new KeySpec("__space__", "", new RectF(x, y4, x + spaceTotal, y4 + pillH4), false, false, false, true, false, false, false, false));
+            keys.add(new KeySpec("__space__", "", new RectF(x, y4, x + spaceTotal, y4 + pillH4), false, false, false, true, false, false, false, false, false, false, null, r4RowIdx));
             x += spaceTotal + r4Gap;
         }
         String dot = layer == KeyboardLayer.ABC ? activeLayout.periodChar : ".";
         keys.add(new KeySpec(dot, dot,
-            new RectF(x, y4, x + dotW, y4 + pillH4), !isLandscape, false, false, false, false, false, false, false));
+            new RectF(x, y4, x + dotW, y4 + pillH4), !isLandscape && !squircle, false, false, false, false, false, false, false, false, false, null, r4RowIdx));
         x += dotW + r4Gap;
         keys.add(new KeySpec("__enter__", "↵",
-            new RectF(x, y4, x + enterW, y4 + pillH4), false, false, false, false, true, false, false, false));
+            new RectF(x, y4, x + enterW, y4 + pillH4), false, false, false, false, true, false, false, false, false, false, null, r4RowIdx));
+
+        // Compute contiguous non-overlapping Voronoi hitRect cells per row (zero dead gaps between keys!)
+        computeContiguousHitRects(r3RowIdx, r4RowIdx, deckLeft, deckLeft + deckWidth, h);
 
         // Build live letter center coordinate map for SHARK2 geometric glide decoding!
         letterCoords.clear();
@@ -563,13 +604,51 @@ public class TypewriterKeyView extends View {
         avgKeyUnit = cntW > 0 ? (sumW / cntW) : dp(34f);
     }
 
-    private void addRowKeys(String[] chars, float areaLeft, float areaW, float usableW, float y, float keyH, float gap, boolean doSplit, float splitGap, boolean isNumRow) {
+    private void computeContiguousHitRects(int r3RowIdx, int r4RowIdx, float leftBound, float rightBound, float viewH) {
+        List<List<KeySpec>> rows = new ArrayList<>();
+        for (int i = 0; i <= r4RowIdx; i++) rows.add(new ArrayList<>());
+        for (KeySpec k : keys) {
+            if (k.isRail || k.rowIdx < 0 || k.rowIdx > r4RowIdx) continue;
+            rows.get(k.rowIdx).add(k);
+        }
+        float[] rowTops = new float[r4RowIdx + 1];
+        float[] rowBots = new float[r4RowIdx + 1];
+        for (int r = 0; r <= r4RowIdx; r++) {
+            List<KeySpec> rk = rows.get(r);
+            if (rk.isEmpty()) continue;
+            rk.sort(Comparator.comparingDouble(a -> a.rect.left));
+            float mn = Float.MAX_VALUE, mx = -Float.MAX_VALUE;
+            for (KeySpec k : rk) {
+                mn = Math.min(mn, k.rect.top);
+                mx = Math.max(mx, k.rect.bottom);
+            }
+            rowTops[r] = mn;
+            rowBots[r] = mx;
+        }
+        for (int r = 0; r <= r4RowIdx; r++) {
+            List<KeySpec> rk = rows.get(r);
+            if (rk.isEmpty()) continue;
+            float hitTop = (r == 0) ? Math.max(0f, rowTops[r] - dp(6f)) : (rowBots[r - 1] + rowTops[r]) * 0.5f;
+            float hitBot = (r == r4RowIdx) ? viewH : (rowBots[r] + rowTops[r + 1]) * 0.5f;
+            // Slightly protect Row 3 (b/n/m) from accidental Spacebar edge hits
+            if (r == r3RowIdx && r4RowIdx > r3RowIdx) hitBot = Math.min(rowTops[r4RowIdx] - dp(1f), hitBot + dp(3f));
+            if (r == r4RowIdx && r3RowIdx >= 0) hitTop = Math.max(hitTop + dp(3f), rowBots[r3RowIdx] + dp(1f));
+            for (int i = 0; i < rk.size(); i++) {
+                KeySpec k = rk.get(i);
+                float hl = (i == 0) ? leftBound : (rk.get(i - 1).rect.right + k.rect.left) * 0.5f;
+                float hr = (i == rk.size() - 1) ? rightBound : (k.rect.right + rk.get(i + 1).rect.left) * 0.5f;
+                k.hitRect.set(hl, hitTop, hr, hitBot);
+            }
+        }
+    }
+
+    private void addRowKeys(String[] chars, float areaLeft, float areaW, float usableW, float y, float keyH, float gap, boolean doSplit, float splitGap, boolean isNumRow, int rowIdx, boolean squircle) {
         int n = chars.length;
         float availW = usableW - gap * (n - 1) - splitGap;
         float keyW = availW / n;
-        if (!isLandscape) {
+        if (!isLandscape && !squircle) {
             keyW = Math.min(keyH, keyW);
-        } else {
+        } else if (isLandscape) {
             keyW = Math.min(keyW, keyH * 2.05f);
         }
         float totalW = keyW * n + gap * (n - 1) + splitGap;
@@ -578,7 +657,7 @@ public class TypewriterKeyView extends View {
         for (int i = 0; i < n; i++) {
             if (doSplit && i == splitIdx) x += splitGap;
             String ch = chars[i];
-            keys.add(new KeySpec(ch, ch, new RectF(x, y, x + keyW, y + keyH), true, false, false, false, false, false, false, false, isNumRow, false, null));
+            keys.add(new KeySpec(ch, ch, new RectF(x, y, x + keyW, y + keyH), true, false, false, false, false, false, false, false, isNumRow, false, null, rowIdx));
             x += keyW + gap;
         }
     }
@@ -822,7 +901,11 @@ public class TypewriterKeyView extends View {
             tmpRect.inset(dp(1.0f), dp(1.0f));
             tmpRect.offset(0f, drop);
         }
-        float rad = (isLandscape && k.isRound) ? dp(10f) : (k.isRail ? dp(12f) : tmpRect.height() / 2f);
+        boolean useSquircle = "squircle".equals(cachedShape);
+        float maxRad = tmpRect.height() / 2f;
+        float rad = k.isRail ? dp(12f)
+            : (k.isRound ? (useSquircle ? Math.min(maxRad, dp(isLandscape ? 8.5f : 11f)) : (isLandscape ? dp(10f) : maxRad))
+            : (useSquircle ? Math.min(maxRad, dp(isLandscape ? 9f : 12f)) : maxRad));
 
         // Rail buttons (One-Handed mode)
         if (k.isRail) {
@@ -857,9 +940,12 @@ public class TypewriterKeyView extends View {
             canvas.drawRoundRect(tmpRect, rad, rad, paint);
         }
 
-        float rim = isLandscape ? dp(2.0f) : dp(2.5f);
+        float rim = isLandscape ? dp(1.9f) : dp(2.2f);
         tmpInner.set(tmpRect.left + rim, tmpRect.top + rim, tmpRect.right - rim, tmpRect.bottom - rim);
-        float inRad = (isLandscape && k.isRound) ? dp(8.2f) : tmpInner.height() / 2f;
+        float inMax = tmpInner.height() / 2f;
+        float inRad = k.isRound
+            ? (useSquircle ? Math.min(inMax, dp(isLandscape ? 6.8f : 9f)) : (isLandscape ? dp(8.2f) : inMax))
+            : (useSquircle ? Math.min(inMax, dp(isLandscape ? 7.2f : 9.8f)) : inMax);
 
         ShiftState effShift = forceShiftOff ? ShiftState.OFF : shiftState;
         if (k.isBackspace) {
@@ -1104,7 +1190,51 @@ public class TypewriterKeyView extends View {
     }
 
     private KeySpec findKeyAt(float x, float y) {
-        for (KeySpec k : keys) if (k.rect.contains(x, y)) return k;
+        KeySpec hit = null;
+        for (KeySpec k : keys) {
+            if (k.hitRect.contains(x, y)) { hit = k; break; }
+        }
+        // Smart Tap Correction: gently bias outer 18% seam taps between adjacent ABC letters
+        // toward whichever letter is much more likely to continue the current word prefix.
+        if (hit != null && cachedSmartTap && layer == KeyboardLayer.ABC && activeLayout.isCased
+                && likelyNext != null && hit.isRound && !hit.isNumRow && !hit.isRail && hit.label.length() == 1) {
+            char hc = Character.toLowerCase(hit.label.charAt(0));
+            if (hc >= 'a' && hc <= 'z') {
+                float hw = hit.hitRect.width();
+                float edgeBand = hw * 0.18f;
+                float distL = x - hit.hitRect.left;
+                float distR = hit.hitRect.right - x;
+                int dir = 0;
+                if (distL <= edgeBand && distL < distR) dir = -1;
+                else if (distR <= edgeBand && distR < distL) dir = 1;
+                if (dir != 0) {
+                    KeySpec nb = null;
+                    float bestGap = Float.MAX_VALUE;
+                    for (KeySpec k : keys) {
+                        if (k == hit || k.rowIdx != hit.rowIdx || !k.isRound || k.isNumRow || k.isRail || k.label.length() != 1) continue;
+                        if (dir < 0 && k.rect.centerX() < hit.rect.centerX()) {
+                            float g = hit.rect.centerX() - k.rect.centerX();
+                            if (g < bestGap) { bestGap = g; nb = k; }
+                        } else if (dir > 0 && k.rect.centerX() > hit.rect.centerX()) {
+                            float g = k.rect.centerX() - hit.rect.centerX();
+                            if (g < bestGap) { bestGap = g; nb = k; }
+                        }
+                    }
+                    if (nb != null) {
+                        char nc = Character.toLowerCase(nb.label.charAt(0));
+                        if (nc >= 'a' && nc <= 'z') {
+                            float curScore = likelyNext[hc - 'a'];
+                            float nbScore = likelyNext[nc - 'a'];
+                            if (nbScore > curScore + 0.25f && curScore < 0.35f) {
+                                hit = nb;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (hit != null) return hit;
+
         KeySpec best = null;
         float bestScore = Float.MAX_VALUE;
         float maxDx = dp(16f), maxDy = dp(14f);

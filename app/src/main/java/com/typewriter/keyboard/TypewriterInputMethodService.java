@@ -118,6 +118,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         cachedHapticEnabled = prefs.isHapticEnabled();
         cachedKeyFeel = prefs.getKeyFeel();
         Haptics.init(this);
+        PredictionEngine.blockExplicit = prefs.isBlockExplicitEnabled();
         PredictionEngine.init(this, prefs);
         sound = new SoundEngine(this, prefs);
         voiceEngine = new VoiceEngine(this, prefs, new VoiceEngine.Listener() {
@@ -133,14 +134,35 @@ public class TypewriterInputMethodService extends InputMethodService {
                 });
             }
             @Override public void onPartialText(String partial) {
+                final String polished = HinglishFlowEngine.process(
+                    partial, prefs.getVoiceLangMode(), prefs.getVoiceStyle(),
+                    prefs.isVoiceCleanFillers(), false);
                 uiHandler.post(() -> {
-                    if (voiceDrawer != null) voiceDrawer.setPartial(partial);
+                    if (voiceDrawer != null) voiceDrawer.setPartial(polished.isEmpty() ? partial : polished);
                 });
             }
             @Override public void onFinalText(String best, List<String> alternatives) {
+                final String mode = prefs.getVoiceLangMode();
+                final String style = prefs.getVoiceStyle();
+                final boolean cleanFillers = prefs.isVoiceCleanFillers();
+                final boolean autoPunct = prefs.isVoiceAutoPunct();
+                final String polished = HinglishFlowEngine.process(best, mode, style, cleanFillers, autoPunct);
+                final String finalBest = polished.isEmpty() ? best : polished;
+                final List<String> polishedAlts = new java.util.ArrayList<>();
+                if (alternatives != null) {
+                    for (String alt : alternatives) {
+                        String pa = HinglishFlowEngine.process(alt, mode, style, cleanFillers, autoPunct);
+                        if (!pa.isEmpty() && !pa.equals(finalBest) && !polishedAlts.contains(pa)) {
+                            polishedAlts.add(pa);
+                        }
+                    }
+                }
+                if (best != null && !best.trim().isEmpty() && !best.trim().equals(finalBest) && !polishedAlts.contains(best.trim())) {
+                    polishedAlts.add(best.trim());
+                }
                 uiHandler.post(() -> {
-                    commitVoiceText(best, false);
-                    if (voiceDrawer != null) voiceDrawer.setFinalResult(best, alternatives);
+                    commitVoiceText(finalBest, false);
+                    if (voiceDrawer != null) voiceDrawer.setFinalResult(finalBest, polishedAlts);
                 });
             }
             @Override public void onError(String message, boolean needsPermission) {
@@ -484,6 +506,21 @@ public class TypewriterInputMethodService extends InputMethodService {
             alt -> {
                 playFeedback("key");
                 commitVoiceText(alt, true);
+            },
+            () -> {
+                playFeedback("back");
+                InputConnection ic = getCurrentInputConnection();
+                if (ic != null && lastVoiceInsertedLen > 0) {
+                    markSelfEdit();
+                    ic.deleteSurroundingText(lastVoiceInsertedLen, 0);
+                    trimBufferEnd(lastVoiceInsertedLen);
+                    lastVoiceInsertedLen = 0;
+                    autoUpdateShift();
+                    updateSuggestions();
+                    if (voiceDrawer != null) voiceDrawer.setFinalResult("", java.util.Collections.emptyList());
+                } else {
+                    Toast.makeText(this, "Nothing to undo", Toast.LENGTH_SHORT).show();
+                }
             },
             () -> showDrawer("keys")
         );
@@ -1123,6 +1160,7 @@ public class TypewriterInputMethodService extends InputMethodService {
     private void applyAllThemes() {
         cachedHapticEnabled = prefs.isHapticEnabled();
         cachedKeyFeel = prefs.getKeyFeel();
+        PredictionEngine.blockExplicit = prefs.isBlockExplicitEnabled();
         if (sound != null) sound.refreshPrefs();
         if (root != null) root.setBackgroundColor(prefs.getTheme().deckBottom);
         toolbar.setIncognito(prefs.isIncognitoMode());
@@ -1238,6 +1276,7 @@ public class TypewriterInputMethodService extends InputMethodService {
             predGen.incrementAndGet();
             lastResult = new PredictionEngine.Result(Arrays.asList("", "", ""), 1, null);
             lastResultToken = "";
+            if (keyView != null) keyView.setLikelyNext(null);
             toolbar.setSuggestions(lastResult.suggestions, false, 1);
             return;
         }
@@ -1249,6 +1288,7 @@ public class TypewriterInputMethodService extends InputMethodService {
                 : Arrays.asList("@", ".com", "/");
             lastResult = new PredictionEngine.Result(chips, 1, null);
             lastResultToken = "";
+            if (keyView != null) keyView.setLikelyNext(null);
             toolbar.setSuggestions(chips, false, 1);
             return;
         }
@@ -1264,6 +1304,7 @@ public class TypewriterInputMethodService extends InputMethodService {
             PredictionEngine.Result res = PredictionEngine.analyze(before, lang);
             lastResult = res;
             lastResultToken = "";
+            if (keyView != null) keyView.setLikelyNext(null);
             toolbar.setSuggestions(res.suggestions, false, res.primaryIndex);
             return;
         }
@@ -1273,10 +1314,11 @@ public class TypewriterInputMethodService extends InputMethodService {
         final String cleanTok = rawTok.replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
         final int gen = predGen.incrementAndGet();
 
-        // Offload prefix + Damerau-Levenshtein fuzzy search off the main UI thread so typing is locked 120fps!
+        // Offload prefix + Damerau-Levenshtein fuzzy search + Smart Tap probabilities off the UI thread!
         predExec.execute(() -> {
             if (gen != predGen.get()) return;
             PredictionEngine.Result res = PredictionEngine.analyze(before, lang);
+            final float[] nextProbs = cleanTok.isEmpty() ? null : PredictionEngine.likelyNextLetters(lang, cleanTok);
             if (gen != predGen.get()) return;
             final List<String> show = new java.util.ArrayList<>(res.suggestions);
             if (emojiHints && !cleanTok.isEmpty()) {
@@ -1290,6 +1332,7 @@ public class TypewriterInputMethodService extends InputMethodService {
                 if (gen != predGen.get() || toolbar == null) return;
                 lastResult = res;
                 lastResultToken = cleanTok;
+                if (keyView != null) keyView.setLikelyNext(nextProbs);
                 boolean highlight = autoCorrectOn && res.autoCorrectTarget != null;
                 toolbar.setSuggestions(show, highlight, res.primaryIndex);
             });

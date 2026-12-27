@@ -1,9 +1,25 @@
 # Typewriter Keyboard (Android APK)
 
-A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **5 synthesized mechanical switch sound packs**, **Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **18 universal layouts & scripts**, **118,890-word offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **whisper-tuned continuous Voice Dictation**, **36-language live translation + Auto-Detect**, and **26 color themes + 12 backspace accents**.
+A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **5 synthesized mechanical switch sound packs**, **SHARK² Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **Squircle / Wide Ergonomic Spacing + Smart Tap Border Correction**, **18 universal layouts & scripts**, **393,855-word clean explicit-filtered offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **Wispr Flow–style Hinglish Voice Dictation**, **36-language live translation + Auto-Detect**, and **26 color themes + 12 backspace accents**.
 
 ## Download APK
-Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v2.0.1.apk`), or download the latest build from **Actions → Build Android APK**.
+Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v2.1.0.apk`), or download the latest build from **Actions → Build Android APK**.
+
+## What's New in v2.1.0 (394k Clean Dicts, Smart Tap Spacing & Wispr-Style Hinglish Voice)
+- **Expanded 393,855-Word Clean Dictionaries (Up from 118,890)**:
+  - **English (`81,982` words)** merging OpenSubtitles frequency words, broad English vocabulary, and **~278 promoted Hinglish & Indian-English words** (`haan`, `nahi`, `bhai`, `yaar`, `biryani`, `diwali`, `whatsapp`, etc. at high priority ranks) with stray contraction fragments stripped.
+  - Expanded 14 multilingual dictionaries (`es`, `fr`, `de`, `pt`, `it`, `tr`, `id`, `ru`, `ar`: `25,000` each; `bn`: `22,000`; `hi`: `20,628`; `ta`: `19,188`; `te`: `12,754`; `ur`: `9,577`).
+- **Explicit-Word Filter (Offline + Runtime)**:
+  - Bundled `explicit_block.txt` (`855` filtered terms) scrubbed from all dictionaries at build time and enforced at runtime in `PredictionEngine` (with an on/off **No Explicit / Block Explicit** toggle in Settings). Suggestions, autocorrect, glide, and learned words never recommend explicit words.
+- **Stronger Autocorrect**:
+  - Added **83+ everyday English & Hinglish typo fixes** (`helo`, `tomorow`, `hapy`, `beleive`, `recieve`, `freind`, `mornig`, `thnaks`, `biryni`, `nhi`, `bht`, `achaa`, `watsp`, etc.) and smarter `preferFuzzy` / `autoTarget` thresholds so common misspellings still auto-correct on Space even when obscure words exist as prefixes.
+- **Roomier Buttons, Contiguous Hit Zones & Smart Tap Correction**:
+  - New **Squircle** keycap shape (default; classic **Round** still selectable) and **Wide** ergonomic spacing (`3dp` portrait side padding + taller `268dp` portrait / `168dp` landscape comfort heights).
+  - Full-cell contiguous per-row Voronoi `hitRect` touch zones eliminate dead gaps between keys and protect Row 3 (`b/n/m`) from accidental Spacebar edge hits.
+  - **Smart Tap Border Correction**: Gently biases outer `18%` horizontal seam taps toward the more likely next letter predicted by `PredictionEngine.likelyNextLetters()`.
+- **Wispr Flow–Style Hinglish Voice Dictation (`HinglishFlowEngine`)**:
+  - **100% offline, zero-key post-processor** turning raw speech transcripts into polished text: Devanagari → natural Roman Hinglish (`280+` curated conversational words + rule-based phonetic fallback with word-final schwa deletion), filler & stutter removal (protecting intentional Hindi reduplications like `dheere dheere`), self-correction backtrack cleanup (`"5 actually 6 pm"` → `"6 pm"`, `"5 baje nahi 6 baje"` → `"6 baje"`), spoken punctuation/newline voice commands, `₹`/time normalization (`five pm` → `5 pm`, `500 rupees` → `₹500`), smart auto-punctuation with English & Hinglish question detection, and **4 output styles** (`Polish`, `Chat`, `Formal`, `Bullets`).
+  - Uses Android 13+ `EXTRA_BIASING_STRINGS` with Hinglish vocabulary + learned personal words, plus mode selector (`Hinglish` / `हिन्दी` / `English` / `Auto`) and **↶ Undo** inside the Voice drawer. *(Note: Raw acoustic recognition still relies on Android's installed `SpeechRecognizer` service, e.g., Google app; unlike cloud-paid Wispr Flow, all Flow polishing runs offline on-device.)*
 
 ## What's Fixed in v2.0.1 (Zero-Lag Typing, SHARK² Glide & Multi-Touch Fixes)
 - **Eliminated Typing Lag**:
@@ -60,19 +76,19 @@ Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid
 ## Core Features
 - **Crisp Mechanical Haptic Feedback**: Dedicated `Haptics` engine using Android 13+ `VibrationAttributes.USAGE_TOUCH`, Android 10+ hardware effects (`EFFECT_TICK` / `EFFECT_CLICK` / `EFFECT_HEAVY_CLICK`) verified via `areEffectsSupported()` with tuned ERM amplitude fallbacks, **Soft / Crisp / Heavy** feel depth, and slide ticks.
 - **Built-In Live GIPHY Search & Stickers (No Key Setup)**: Live GIPHY Trending & Search works straight out of the box with zero API key setup — plus **12 offline animated 4-frame GIF89a typewriter stickers** (`Stickers` tag). Sends real GIFs via `InputConnection.commitContent()` (with automatic link fallback).
-- **118,890-Word Offline Dictionaries & QWERTY-Weighted Auto-Correct**:
-  - **English (`34,664` words)** merging everyday spoken frequency words, web/tech vocabulary, contractions, Indian-English & Hinglish chat terms.
-  - **17 Multilingual Dictionaries**: `es`, `fr`, `de`, `pt`, `it`, `tr`, `id`, `ru`, `ar`, `bn` (`6,000` each), `hi`, `ta`, `te` (`5,500` each), `ur` (`5,000`), and `mr`, `gu`, `pa` (`891–941` each).
-  - Weighted Damerau-Levenshtein scoring, zero tiny filler spam after long words, personal learned dictionary, and Unicode-safe Space autocorrect with instant Backspace undo.
+- **393,855-Word Clean Offline Dictionaries & QWERTY-Weighted Auto-Correct**:
+  - **English (`81,982` words)** merging everyday spoken frequency words, broad English vocabulary, contractions, Indian-English & promoted Hinglish chat terms.
+  - **17 Multilingual Dictionaries**: `es`, `fr`, `de`, `pt`, `it`, `tr`, `id`, `ru`, `ar` (`25,000` each), `bn` (`22,000`), `hi` (`20,628`), `ta` (`19,188`), `te` (`12,754`), `ur` (`9,577`), and `mr`, `gu`, `pa` (`891–941` each).
+  - Weighted Damerau-Levenshtein scoring, explicit-word filtering (`explicit_block.txt`), zero tiny filler spam after long words, personal learned dictionary, and Unicode-safe Space autocorrect with instant Backspace undo.
 - **1,064 Unique Emojis + Quick Mood Filters**: 9 categories, 6 skin tones, quick mood filters, and one-tap `GIF ▸` shortcut. *(Uses Android's native system color emoji font.)*
-- **Whisper-Tuned Continuous Voice Dictation**: Dictate in any of the 18 keyboard locales (`en-IN`, `hi-IN`, `ur-PK`, `ar-SA`, etc.) with extended whisper silence windows, top-5 alternate chips, auto-restart, and live RMS VU meter. *(Raw mic preamp gain is controlled internally by Android's `SpeechRecognizer`.)*
+- **Wispr Flow–Style Hinglish Voice Dictation**: Dictate in **Hinglish**, **हिन्दी**, **English**, or **Auto** (18 locales) with offline Devanagari → Roman Hinglish conversion, filler/stutter cleanup, backtrack self-corrections, spoken punctuation commands, ₹/time formatting, 4 output styles (`Polish`/`Chat`/`Formal`/`Bullets`), Android 13+ biasing hints, whisper silence windows, top-5 alternate chips, Undo, and live RMS VU meter.
 - **18 Universal Keyboard Layouts & Scripts**: `en`, `es`, `fr` (`AZERTY`), `de` (`QWERTZ`), `pt`, `it`, `tr`, `id`, `ru` (`ЙЦУКЕН`), `hi`, `mr`, `bn`, `ta`, `gu`, `pa`, `te`, `ur` (RTL), `ar` (RTL).
 - **36-Language Translation Bar + Auto-Detect**: Offline glossary + opt-in Online mode covering 36 world languages with RTL output support.
 - **Clipboard Manager**: Auto-capture (paused in Incognito/password fields), pin/unpin favorites, `+ Pin Text`, delete/clear, and smart-spaced tap-to-insert.
-- **Companion Setup & Test App**: 2-step **Enable → Switch** setup, live interactive preview keyboard, 18-language manager, 26-theme gallery, 12 backspace colors, Voice/Mic permission controls, and full Layout/Landscape/Pro Tools settings.
+- **Companion Setup & Test App**: 2-step **Enable → Switch** setup, live interactive preview keyboard, 18-language manager, 26-theme gallery, 12 backspace colors, Flow Voice / Mic permission controls, Key Shape/Spacing/Smart Tap/Explicit Filter toggles, and full Layout/Landscape/Pro Tools settings.
 
 ## Install on Android
-1. Download `TypewriterKeyboard-v2.0.1.apk` from Releases.
+1. Download `TypewriterKeyboard-v2.1.0.apk` from Releases.
 2. Open the APK on your Android phone (allow *Install unknown apps* if prompted). Updates install cleanly over prior builds (same signing key).
 3. Launch **Typewriter Keyboard**, tap **1. Enable Keyboard**, then **2. Switch Keyboard**.
 4. *(Optional)* Tap **Grant Mic** in the app for Voice Dictation.
@@ -83,7 +99,7 @@ Requires JDK 17+ and Android SDK (API 35).
 ```bash
 # Fast zero-dependency SDK build (no Maven download needed):
 ./build-apk.sh
-# Output: TypewriterKeyboard-v2.0.1.apk
+# Output: TypewriterKeyboard-v2.1.0.apk
 ```
 
 You can also open the folder directly in **Android Studio** using the included `build.gradle.kts` files.

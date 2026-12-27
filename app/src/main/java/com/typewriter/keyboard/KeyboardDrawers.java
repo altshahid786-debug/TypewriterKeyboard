@@ -905,6 +905,25 @@ public class KeyboardDrawers {
                     () -> prefs.setIncognitoMode(!prefs.isIncognitoMode())
                 }, onChanged, this::refresh);
 
+            addSecHdr(ctx, body, t, "KEY SPACING, ACCURACY & SAFETY");
+            addChoiceRow(ctx, body, t, new String[]{"squircle","round"}, new String[]{"Shape: Squircle","Shape: Round"}, prefs.getKeyShape(), id -> {
+                prefs.setKeyShape(id); onChanged.run(); refresh();
+            }, 10f);
+            addChoiceRow(ctx, body, t, new String[]{"wide","normal"}, new String[]{"Spacing: Wide","Spacing: Normal"}, prefs.getKeySpacing(), id -> {
+                prefs.setKeySpacing(id); onChanged.run(); refresh();
+            }, 10f);
+            addBoolRow(ctx, body, t,
+                new String[]{"Smart Tap", "No Explicit"},
+                new boolean[]{prefs.isSmartTapEnabled(), prefs.isBlockExplicitEnabled()},
+                new Runnable[]{
+                    () -> prefs.setSmartTapEnabled(!prefs.isSmartTapEnabled()),
+                    () -> {
+                        boolean next = !prefs.isBlockExplicitEnabled();
+                        prefs.setBlockExplicitEnabled(next);
+                        PredictionEngine.blockExplicit = next;
+                    }
+                }, onChanged, this::refresh);
+
             TextView resetDict = new TextView(ctx);
             resetDict.setText("Reset Personal Learned Words");
             resetDict.setTextSize(10.5f); resetDict.setTypeface(Typeface.DEFAULT_BOLD); resetDict.setGravity(Gravity.CENTER);
@@ -1536,11 +1555,20 @@ public class KeyboardDrawers {
         private final Runnable onToggleListen;
         private final Runnable onRequestPermission;
         private final StringCallback onPickAlternative;
+        private final Runnable onUndoLast;
 
-        private final TextView backBtn, titleTv, localeTv, whisperPill, contPill, statusTv, transcriptTv, altsLabel, actionBtn, permBtn, hintTv;
-        private final LinearLayout transcriptBox, altsWrap, altsRow;
+        private final TextView backBtn, titleTv, localeTv, statusTv, transcriptTv, altsLabel, actionBtn, undoBtn, permBtn, hintTv;
+        private final TextView whisperPill, contPill, fillersPill, punctPill;
+        private final TextView[] modePills = new TextView[4];
+        private final TextView[] stylePills = new TextView[4];
+        private final LinearLayout flowBar, styleRow, transcriptBox, altsWrap, altsRow;
         private final HorizontalScrollView altsScroll;
         private final RmsMeterView meter;
+
+        private static final String[] MODE_IDS = {"hinglish", "hi", "en", "auto"};
+        private static final String[] MODE_LBLS = {"Hinglish", "हिन्दी", "English", "Auto"};
+        private static final String[] STYLE_IDS = {"polish", "chat", "formal", "bullets"};
+        private static final String[] STYLE_LBLS = {"Polish", "Chat", "Formal", "Bullets"};
 
         private boolean listening = false;
         private boolean hasPermission = true;
@@ -1548,30 +1576,32 @@ public class KeyboardDrawers {
         private String transcriptText = "";
         private List<String> alternatives = Collections.emptyList();
 
-        public VoiceDrawerView(Context ctx, Prefs prefs, Runnable onToggleListen, Runnable onRequestPermission, StringCallback onPickAlternative, Runnable onClose) {
+        public VoiceDrawerView(Context ctx, Prefs prefs, Runnable onToggleListen, Runnable onRequestPermission,
+                               StringCallback onPickAlternative, Runnable onUndoLast, Runnable onClose) {
             super(ctx);
             this.prefs = prefs;
             this.onToggleListen = onToggleListen;
             this.onRequestPermission = onRequestPermission;
             this.onPickAlternative = onPickAlternative;
+            this.onUndoLast = onUndoLast;
             setOrientation(VERTICAL);
             setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, drawerHeightPx(ctx, prefs)));
 
             LinearLayout header = new LinearLayout(ctx);
             header.setOrientation(HORIZONTAL); header.setGravity(Gravity.CENTER_VERTICAL);
-            header.setPadding(dp(ctx, 10), dp(ctx, 7), dp(ctx, 10), dp(ctx, 4));
+            header.setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 3));
 
             backBtn = new TextView(ctx);
-            backBtn.setText("← Keys"); backBtn.setTextSize(12f); backBtn.setTypeface(Typeface.DEFAULT_BOLD);
-            backBtn.setPadding(dp(ctx, 9), dp(ctx, 4), dp(ctx, 9), dp(ctx, 4));
+            backBtn.setText("← Keys"); backBtn.setTextSize(11.5f); backBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            backBtn.setPadding(dp(ctx, 8), dp(ctx, 4), dp(ctx, 8), dp(ctx, 4));
             backBtn.setOnClickListener(v -> onClose.run());
 
             titleTv = new TextView(ctx);
-            titleTv.setText("Voice Dictation"); titleTv.setTextSize(13f); titleTv.setTypeface(Typeface.DEFAULT_BOLD);
-            titleTv.setPadding(dp(ctx, 9), 0, 0, 0);
+            titleTv.setText("Flow Voice"); titleTv.setTextSize(13f); titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+            titleTv.setPadding(dp(ctx, 8), 0, 0, 0);
 
             localeTv = new TextView(ctx);
-            localeTv.setTextSize(11f); localeTv.setTypeface(Typeface.DEFAULT_BOLD);
+            localeTv.setTextSize(10.5f); localeTv.setTypeface(Typeface.DEFAULT_BOLD);
             localeTv.setPadding(dp(ctx, 8), dp(ctx, 3), dp(ctx, 8), dp(ctx, 3));
 
             header.addView(backBtn);
@@ -1579,61 +1609,85 @@ public class KeyboardDrawers {
             header.addView(localeTv);
             addView(header);
 
+            // Language Mode row: Hinglish / हिन्दी / English / Auto
+            flowBar = new LinearLayout(ctx);
+            flowBar.setOrientation(HORIZONTAL);
+            flowBar.setPadding(dp(ctx, 10), dp(ctx, 1), dp(ctx, 10), dp(ctx, 3));
+            for (int i = 0; i < 4; i++) {
+                final String mid = MODE_IDS[i];
+                TextView p = new TextView(ctx);
+                p.setText(MODE_LBLS[i]); p.setTextSize(10.5f); p.setTypeface(Typeface.DEFAULT_BOLD);
+                p.setGravity(Gravity.CENTER); p.setPadding(dp(ctx, 4), dp(ctx, 4), dp(ctx, 4), dp(ctx, 4));
+                p.setOnClickListener(v -> { prefs.setVoiceLangMode(mid); refresh(); });
+                modePills[i] = p;
+                LayoutParams lp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+                if (i < 3) lp.setMarginEnd(dp(ctx, 4));
+                flowBar.addView(p, lp);
+            }
+            addView(flowBar);
+
+            // Style row: Polish / Chat / Formal / Bullets
+            styleRow = new LinearLayout(ctx);
+            styleRow.setOrientation(HORIZONTAL);
+            styleRow.setPadding(dp(ctx, 10), dp(ctx, 0), dp(ctx, 10), dp(ctx, 3));
+            for (int i = 0; i < 4; i++) {
+                final String sid = STYLE_IDS[i];
+                TextView p = new TextView(ctx);
+                p.setText(STYLE_LBLS[i]); p.setTextSize(10f); p.setTypeface(Typeface.DEFAULT_BOLD);
+                p.setGravity(Gravity.CENTER); p.setPadding(dp(ctx, 4), dp(ctx, 3.5f), dp(ctx, 4), dp(ctx, 3.5f));
+                p.setOnClickListener(v -> { prefs.setVoiceStyle(sid); refresh(); });
+                stylePills[i] = p;
+                LayoutParams lp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+                if (i < 3) lp.setMarginEnd(dp(ctx, 4));
+                styleRow.addView(p, lp);
+            }
+            addView(styleRow);
+
+            // Compact toggle row: Whisper / Cont / Fillers / Punct
             LinearLayout toggles = new LinearLayout(ctx);
             toggles.setOrientation(HORIZONTAL);
-            toggles.setPadding(dp(ctx, 10), dp(ctx, 1), dp(ctx, 10), dp(ctx, 5));
+            toggles.setPadding(dp(ctx, 10), dp(ctx, 0), dp(ctx, 10), dp(ctx, 4));
 
-            whisperPill = new TextView(ctx);
-            whisperPill.setTextSize(11f); whisperPill.setTypeface(Typeface.DEFAULT_BOLD);
-            whisperPill.setGravity(Gravity.CENTER);
-            whisperPill.setPadding(dp(ctx, 8), dp(ctx, 5), dp(ctx, 8), dp(ctx, 5));
-            whisperPill.setOnClickListener(v -> {
-                prefs.setWhisperMode(!prefs.isWhisperMode());
-                refresh();
-            });
+            whisperPill = makeMiniPill(ctx, () -> { prefs.setWhisperMode(!prefs.isWhisperMode()); refresh(); });
+            contPill = makeMiniPill(ctx, () -> { prefs.setContinuousVoice(!prefs.isContinuousVoice()); refresh(); });
+            fillersPill = makeMiniPill(ctx, () -> { prefs.setVoiceCleanFillers(!prefs.isVoiceCleanFillers()); refresh(); });
+            punctPill = makeMiniPill(ctx, () -> { prefs.setVoiceAutoPunct(!prefs.isVoiceAutoPunct()); refresh(); });
 
-            contPill = new TextView(ctx);
-            contPill.setTextSize(11f); contPill.setTypeface(Typeface.DEFAULT_BOLD);
-            contPill.setGravity(Gravity.CENTER);
-            contPill.setPadding(dp(ctx, 8), dp(ctx, 5), dp(ctx, 8), dp(ctx, 5));
-            contPill.setOnClickListener(v -> {
-                prefs.setContinuousVoice(!prefs.isContinuousVoice());
-                refresh();
-            });
-
-            LayoutParams wLp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
-            wLp.setMarginEnd(dp(ctx, 6));
-            toggles.addView(whisperPill, wLp);
-            toggles.addView(contPill, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            TextView[] mini = {whisperPill, contPill, fillersPill, punctPill};
+            for (int i = 0; i < 4; i++) {
+                LayoutParams lp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+                if (i < 3) lp.setMarginEnd(dp(ctx, 4));
+                toggles.addView(mini[i], lp);
+            }
             addView(toggles);
 
             meter = new RmsMeterView(ctx);
-            LayoutParams mLp = new LayoutParams(LayoutParams.MATCH_PARENT, dp(ctx, 34));
-            mLp.setMargins(dp(ctx, 14), dp(ctx, 0), dp(ctx, 14), dp(ctx, 5));
+            LayoutParams mLp = new LayoutParams(LayoutParams.MATCH_PARENT, dp(ctx, 26));
+            mLp.setMargins(dp(ctx, 14), dp(ctx, 0), dp(ctx, 14), dp(ctx, 4));
             addView(meter, mLp);
 
             transcriptBox = new LinearLayout(ctx);
             transcriptBox.setOrientation(VERTICAL);
-            transcriptBox.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
+            transcriptBox.setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6));
             statusTv = new TextView(ctx);
-            statusTv.setTextSize(10.5f); statusTv.setSingleLine(true); statusTv.setEllipsize(TextUtils.TruncateAt.END);
+            statusTv.setTextSize(10f); statusTv.setSingleLine(true); statusTv.setEllipsize(TextUtils.TruncateAt.END);
             transcriptTv = new TextView(ctx);
-            transcriptTv.setTextSize(13.5f); transcriptTv.setTypeface(Typeface.DEFAULT_BOLD);
+            transcriptTv.setTextSize(13f); transcriptTv.setTypeface(Typeface.DEFAULT_BOLD);
             transcriptTv.setMaxLines(2); transcriptTv.setEllipsize(TextUtils.TruncateAt.END);
             transcriptBox.addView(statusTv);
             LayoutParams ttLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
             ttLp.topMargin = dp(ctx, 2);
             transcriptBox.addView(transcriptTv, ttLp);
             LayoutParams tbLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            tbLp.setMargins(dp(ctx, 10), 0, dp(ctx, 10), dp(ctx, 5));
+            tbLp.setMargins(dp(ctx, 10), 0, dp(ctx, 10), dp(ctx, 4));
             addView(transcriptBox, tbLp);
 
             altsWrap = new LinearLayout(ctx);
             altsWrap.setOrientation(HORIZONTAL);
             altsWrap.setGravity(Gravity.CENTER_VERTICAL);
-            altsWrap.setPadding(dp(ctx, 10), 0, dp(ctx, 10), dp(ctx, 5));
+            altsWrap.setPadding(dp(ctx, 10), 0, dp(ctx, 10), dp(ctx, 4));
             altsLabel = new TextView(ctx);
-            altsLabel.setText("Or:"); altsLabel.setTextSize(10.5f); altsLabel.setTypeface(Typeface.DEFAULT_BOLD);
+            altsLabel.setText("Or:"); altsLabel.setTextSize(10f); altsLabel.setTypeface(Typeface.DEFAULT_BOLD);
             altsLabel.setPadding(0, 0, dp(ctx, 5), 0);
             altsScroll = new HorizontalScrollView(ctx);
             altsScroll.setHorizontalScrollBarEnabled(false);
@@ -1648,33 +1702,51 @@ public class KeyboardDrawers {
             LinearLayout btnRow = new LinearLayout(ctx);
             btnRow.setOrientation(HORIZONTAL);
             btnRow.setGravity(Gravity.CENTER);
-            btnRow.setPadding(dp(ctx, 10), dp(ctx, 2), dp(ctx, 10), dp(ctx, 3));
+            btnRow.setPadding(dp(ctx, 10), dp(ctx, 1), dp(ctx, 10), dp(ctx, 3));
 
             actionBtn = new TextView(ctx);
-            actionBtn.setTextSize(13f); actionBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            actionBtn.setTextSize(12.5f); actionBtn.setTypeface(Typeface.DEFAULT_BOLD);
             actionBtn.setGravity(Gravity.CENTER); actionBtn.setTextColor(Color.WHITE);
-            actionBtn.setPadding(dp(ctx, 18), dp(ctx, 10), dp(ctx, 18), dp(ctx, 10));
+            actionBtn.setPadding(dp(ctx, 14), dp(ctx, 9), dp(ctx, 14), dp(ctx, 9));
             actionBtn.setOnClickListener(v -> { if (onToggleListen != null) onToggleListen.run(); });
 
+            undoBtn = new TextView(ctx);
+            undoBtn.setText("↶ Undo"); undoBtn.setTextSize(11.5f); undoBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            undoBtn.setGravity(Gravity.CENTER);
+            undoBtn.setPadding(dp(ctx, 11), dp(ctx, 9), dp(ctx, 11), dp(ctx, 9));
+            undoBtn.setOnClickListener(v -> { if (onUndoLast != null) onUndoLast.run(); });
+
             permBtn = new TextView(ctx);
-            permBtn.setText("Grant Mic"); permBtn.setTextSize(12f); permBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            permBtn.setText("Grant Mic"); permBtn.setTextSize(11.5f); permBtn.setTypeface(Typeface.DEFAULT_BOLD);
             permBtn.setGravity(Gravity.CENTER);
-            permBtn.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10));
+            permBtn.setPadding(dp(ctx, 10), dp(ctx, 9), dp(ctx, 10), dp(ctx, 9));
             permBtn.setOnClickListener(v -> { if (onRequestPermission != null) onRequestPermission.run(); });
 
             btnRow.addView(actionBtn, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            LayoutParams uLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            uLp.setMarginStart(dp(ctx, 6));
+            btnRow.addView(undoBtn, uLp);
             LayoutParams pLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-            pLp.setMarginStart(dp(ctx, 8));
+            pLp.setMarginStart(dp(ctx, 6));
             btnRow.addView(permBtn, pLp);
             addView(btnRow);
 
             hintTv = new TextView(ctx);
-            hintTv.setText("Extended whisper silence windows + continuous retry. Raw mic gain is managed by Android's speech service.");
-            hintTv.setTextSize(9.5f); hintTv.setGravity(Gravity.CENTER);
-            hintTv.setPadding(dp(ctx, 12), dp(ctx, 1), dp(ctx, 12), dp(ctx, 4));
+            hintTv.setText("Offline Flow cleans fillers, backtracks, Hinglish script & punctuation. Zero keys needed.");
+            hintTv.setTextSize(9f); hintTv.setGravity(Gravity.CENTER);
+            hintTv.setPadding(dp(ctx, 12), dp(ctx, 0), dp(ctx, 12), dp(ctx, 3));
             addView(hintTv);
 
             refresh();
+        }
+
+        private TextView makeMiniPill(Context ctx, Runnable onTap) {
+            TextView p = new TextView(ctx);
+            p.setTextSize(9.5f); p.setTypeface(Typeface.DEFAULT_BOLD);
+            p.setGravity(Gravity.CENTER); p.setSingleLine(true);
+            p.setPadding(dp(ctx, 3), dp(ctx, 3.5f), dp(ctx, 3), dp(ctx, 3.5f));
+            p.setOnClickListener(v -> onTap.run());
+            return p;
         }
 
         public void setPermissionGranted(boolean granted) {
@@ -1707,37 +1779,49 @@ public class KeyboardDrawers {
             syncDrawerHeight(this, prefs);
             Context ctx = getContext();
             TypewriterTheme t = prefs.getTheme();
+            boolean land = isLand(ctx);
             setBackgroundColor(t.drawerBg);
             backBtn.setTextColor(t.text);
             backBtn.setBackground(roundBg(t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 8)));
             titleTv.setTextColor(t.text);
-            localeTv.setText("🌐 " + VoiceEngine.localeFor(prefs.getActiveLang()));
+
+            String mode = prefs.getVoiceLangMode();
+            String locLbl = "auto".equals(mode) ? VoiceEngine.localeFor(prefs.getActiveLang())
+                : ("hi".equals(mode) ? "hi-IN" : "en-IN");
+            localeTv.setText("🌐 " + VoiceEngine.modeLabel(mode) + " · " + locLbl);
             localeTv.setTextColor(t.accentInk);
             localeTv.setBackground(roundBg(t.accentSoft, 0, 0, dpf(ctx, 10)));
 
-            boolean whisper = prefs.isWhisperMode();
-            whisperPill.setText("Whisper Boost: " + (whisper ? "ON" : "OFF"));
-            whisperPill.setTextColor(whisper ? Color.WHITE : t.muted);
-            whisperPill.setBackground(roundBg(whisper ? t.accent : t.drawerCard, whisper ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 12)));
+            for (int i = 0; i < 4; i++) {
+                boolean sel = MODE_IDS[i].equals(mode);
+                modePills[i].setTextColor(sel ? Color.WHITE : t.muted);
+                modePills[i].setBackground(roundBg(sel ? t.accent : t.drawerCard, sel ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 10)));
+            }
+            String st = prefs.getVoiceStyle();
+            styleRow.setVisibility(land ? GONE : VISIBLE);
+            for (int i = 0; i < 4; i++) {
+                boolean sel = STYLE_IDS[i].equals(st);
+                stylePills[i].setTextColor(sel ? t.accentInk : t.muted);
+                stylePills[i].setBackground(roundBg(sel ? t.accentSoft : t.drawerCard, sel ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 9)));
+            }
 
-            boolean cont = prefs.isContinuousVoice();
-            contPill.setText("Continuous: " + (cont ? "ON" : "OFF"));
-            contPill.setTextColor(cont ? Color.WHITE : t.muted);
-            contPill.setBackground(roundBg(cont ? t.accent : t.drawerCard, cont ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 12)));
+            styleMiniPill(ctx, whisperPill, t, "Whisper", prefs.isWhisperMode());
+            styleMiniPill(ctx, contPill, t, "Cont", prefs.isContinuousVoice());
+            styleMiniPill(ctx, fillersPill, t, "Fillers", prefs.isVoiceCleanFillers());
+            styleMiniPill(ctx, punctPill, t, "Punct", prefs.isVoiceAutoPunct());
 
-            boolean land = isLand(ctx);
             android.view.ViewGroup.LayoutParams mLp = meter.getLayoutParams();
             if (mLp != null) {
-                int targetMh = dp(ctx, land ? 20 : 34);
+                int targetMh = dp(ctx, land ? 14 : 24);
                 if (mLp.height != targetMh) { mLp.height = targetMh; meter.setLayoutParams(mLp); }
             }
             meter.setColors(t.drawerBorder, listening ? t.accent : t.muted, Color.parseColor("#EF4444"));
-            transcriptBox.setPadding(dp(ctx, 10), dp(ctx, land ? 4 : 8), dp(ctx, 10), dp(ctx, land ? 4 : 8));
-            transcriptBox.setBackground(roundBg(t.drawerCard, listening ? t.accent : t.drawerBorder, dp(ctx, listening ? 1.5f : 1f), dpf(ctx, 11)));
+            transcriptBox.setPadding(dp(ctx, 10), dp(ctx, land ? 3 : 6), dp(ctx, 10), dp(ctx, land ? 3 : 6));
+            transcriptBox.setBackground(roundBg(t.drawerCard, listening ? t.accent : t.drawerBorder, dp(ctx, listening ? 1.5f : 1f), dpf(ctx, 10)));
             statusTv.setText(statusText);
             statusTv.setTextColor(listening ? t.accentInk : t.muted);
             transcriptTv.setMaxLines(land ? 1 : 2);
-            transcriptTv.setText(transcriptText.isEmpty() ? (listening ? "Listening closely for even a quiet hush…" : "Say or whisper a word or sentence") : transcriptText);
+            transcriptTv.setText(transcriptText.isEmpty() ? (listening ? "Speak Hinglish, Hindi or English…" : "Speak or whisper — Flow polishes it live") : transcriptText);
             transcriptTv.setTextColor(transcriptText.isEmpty() ? t.muted : t.text);
 
             altsLabel.setTextColor(t.muted);
@@ -1748,9 +1832,9 @@ public class KeyboardDrawers {
                 altsWrap.setVisibility(VISIBLE);
                 for (String alt : alternatives) {
                     TextView chip = new TextView(ctx);
-                    chip.setText(alt); chip.setTextSize(11f); chip.setTextColor(t.accentInk);
-                    chip.setBackground(roundBg(t.accentSoft, t.accent, dp(ctx, 1), dpf(ctx, 11)));
-                    chip.setPadding(dp(ctx, 9), dp(ctx, 4), dp(ctx, 9), dp(ctx, 4));
+                    chip.setText(alt); chip.setTextSize(10.5f); chip.setTextColor(t.accentInk);
+                    chip.setBackground(roundBg(t.accentSoft, t.accent, dp(ctx, 1), dpf(ctx, 10)));
+                    chip.setPadding(dp(ctx, 8), dp(ctx, 3.5f), dp(ctx, 8), dp(ctx, 3.5f));
                     chip.setOnClickListener(v -> { if (onPickAlternative != null) onPickAlternative.accept(alt); });
                     LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
                     lp.setMarginEnd(dp(ctx, 5));
@@ -1758,14 +1842,23 @@ public class KeyboardDrawers {
                 }
             }
 
-            actionBtn.setPadding(dp(ctx, 18), dp(ctx, land ? 6 : 10), dp(ctx, 18), dp(ctx, land ? 6 : 10));
-            actionBtn.setText(listening ? "⏹ Stop Listening" : "🎤 Speak / Whisper");
-            actionBtn.setBackground(roundBg(listening ? Color.parseColor("#DC2626") : t.accent, 0, 0, dpf(ctx, 14)));
+            actionBtn.setPadding(dp(ctx, 14), dp(ctx, land ? 5 : 9), dp(ctx, 14), dp(ctx, land ? 5 : 9));
+            actionBtn.setText(listening ? "⏹ Stop" : "🎤 Speak / Whisper");
+            actionBtn.setBackground(roundBg(listening ? Color.parseColor("#DC2626") : t.accent, 0, 0, dpf(ctx, 12)));
+            undoBtn.setPadding(dp(ctx, 11), dp(ctx, land ? 5 : 9), dp(ctx, 11), dp(ctx, land ? 5 : 9));
+            undoBtn.setTextColor(t.text);
+            undoBtn.setBackground(roundBg(t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 12)));
             permBtn.setVisibility(hasPermission ? GONE : VISIBLE);
             permBtn.setTextColor(t.accentInk);
-            permBtn.setBackground(roundBg(t.accentSoft, t.accent, dp(ctx, 1), dpf(ctx, 14)));
+            permBtn.setBackground(roundBg(t.accentSoft, t.accent, dp(ctx, 1), dpf(ctx, 12)));
             hintTv.setVisibility(land ? GONE : VISIBLE);
             hintTv.setTextColor(t.muted);
+        }
+
+        private void styleMiniPill(Context ctx, TextView tv, TypewriterTheme t, String label, boolean on) {
+            tv.setText(label + (on ? " ✓" : ""));
+            tv.setTextColor(on ? t.accentInk : t.muted);
+            tv.setBackground(roundBg(on ? t.accentSoft : t.drawerCard, on ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 9)));
         }
     }
 }

@@ -27,7 +27,7 @@ public class MainActivity extends Activity {
     private TextView statusTv, bsTitle, micPermBtn;
     private EditText testBox;
     private LinearLayout themesWrap, bsWrap, togglesWrap, feelRow, langsWrap, voiceTogglesWrap;
-    private LinearLayout proTogglesWrap, heightRow, packRow, volRow, spaceRow, oneHandRow;
+    private LinearLayout proTogglesWrap, heightRow, packRow, volRow, spaceRow, oneHandRow, shapeRow, spacingRow;
 
     private int dp(float v) { return (int) (v * getResources().getDisplayMetrics().density); }
     private float dpf(float v) { return v * getResources().getDisplayMetrics().density; }
@@ -39,6 +39,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         prefs = new Prefs(this);
+        PredictionEngine.blockExplicit = prefs.isBlockExplicitEnabled();
         PredictionEngine.init(this, prefs);
         sound = new SoundEngine(this, prefs);
 
@@ -68,7 +69,7 @@ public class MainActivity extends Activity {
         TextView t1 = new TextView(this);
         t1.setText("Typewriter Keyboard"); t1.setTextSize(18f); t1.setTypeface(Typeface.DEFAULT_BOLD); t1.setTextColor(Color.WHITE);
         TextView t2 = new TextView(this);
-        t2.setText("Universal mechanical keyboard · v2.0.1"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
+        t2.setText("Universal mechanical keyboard · v2.1.0"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
         titleCol.addView(t1); titleCol.addView(t2);
 
         TextView dingBtn = new TextView(this);
@@ -326,7 +327,7 @@ public class MainActivity extends Activity {
         vgCard.addView(voiceTogglesWrap);
 
         TextView vNote = new TextView(this);
-        vNote.setText("Whisper Boost uses extended silence tolerances, cloud neural recognition, top-5 alternates, continuous auto-restart, and a boosted RMS VU meter. Raw microphone preamp gain is controlled by Android's SpeechRecognizer service.");
+        vNote.setText("Flow Voice runs 100% offline with zero API keys — converting Devanagari to Roman Hinglish, cleaning fillers & backtracks, normalizing ₹/times, and adding smart punctuation. Raw speech acoustics use Android's SpeechRecognizer (Google app) with Android 13+ biasing hints.");
         vNote.setTextSize(11f); vNote.setTextColor(Color.parseColor("#6B7280"));
         vNote.setPadding(0, dp(2), 0, dp(10));
         vgCard.addView(vNote);
@@ -370,16 +371,18 @@ public class MainActivity extends Activity {
         prefCard.addView(pfTitle); prefCard.addView(togglesWrap); prefCard.addView(flTitle); prefCard.addView(feelRow);
         addCard(content, prefCard, 12);
 
-        // 5b. Layout, Landscape & Pro Tools Card (v2.0.0)
+        // 5b. Layout, Landscape & Pro Tools Card (v2.1.0)
         LinearLayout proCard = new LinearLayout(this);
         proCard.setOrientation(LinearLayout.VERTICAL);
         proCard.setBackground(cardBg(Color.WHITE, 0x18000000, 1, 16));
         proCard.setPadding(dp(14), dp(14), dp(14), dp(14));
         TextView prTitle = new TextView(this);
-        prTitle.setText("Layout, Landscape & Pro Tools"); prTitle.setTextSize(14.5f); prTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        prTitle.setText("Layout, Spacing & Pro Tools"); prTitle.setTextSize(14.5f); prTitle.setTypeface(Typeface.DEFAULT_BOLD);
         prTitle.setTextColor(Color.parseColor("#1C2026"));
         proCard.addView(prTitle);
 
+        shapeRow = addChoiceSection(proCard, "Keycap Shape");
+        spacingRow = addChoiceSection(proCard, "Key Spacing & Margin");
         heightRow = addChoiceSection(proCard, "Keyboard Height");
         packRow = addChoiceSection(proCard, "Mechanical Switch Sound Pack");
         volRow = addChoiceSection(proCard, "Sound Volume");
@@ -650,14 +653,48 @@ public class MainActivity extends Activity {
 
     private void renderVoiceToggles() {
         voiceTogglesWrap.removeAllViews();
+
+        TextView mLbl = new TextView(this);
+        mLbl.setText("Voice Language Mode"); mLbl.setTextSize(12f); mLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        mLbl.setTextColor(Color.parseColor("#4B5563")); mLbl.setPadding(0, dp(2), 0, dp(5));
+        voiceTogglesWrap.addView(mLbl);
+        LinearLayout mRow = new LinearLayout(this); mRow.setOrientation(LinearLayout.HORIZONTAL);
+        renderChoiceRow(mRow,
+            new String[]{"hinglish", "hi", "en", "auto"},
+            new String[]{"Hinglish", "हिन्दी", "English", "Auto"},
+            prefs.getVoiceLangMode(),
+            id -> { prefs.setVoiceLangMode(id); renderVoiceToggles(); }, 11f);
+        voiceTogglesWrap.addView(mRow);
+
+        TextView sLbl = new TextView(this);
+        sLbl.setText("Flow Output Style"); sLbl.setTextSize(12f); sLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        sLbl.setTextColor(Color.parseColor("#4B5563")); sLbl.setPadding(0, dp(8), 0, dp(5));
+        voiceTogglesWrap.addView(sLbl);
+        LinearLayout sRow = new LinearLayout(this); sRow.setOrientation(LinearLayout.HORIZONTAL);
+        renderChoiceRow(sRow,
+            new String[]{"polish", "chat", "formal", "bullets"},
+            new String[]{"Polish", "Chat", "Formal", "Bullets"},
+            prefs.getVoiceStyle(),
+            id -> { prefs.setVoiceStyle(id); renderVoiceToggles(); }, 11f);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sLp.bottomMargin = dp(6);
+        voiceTogglesWrap.addView(sRow, sLp);
+
         String[] labels = {
             "Whisper Boost (extended hush windows)",
-            "Continuous Auto-Listen (auto-restart)"
+            "Continuous Auto-Listen (auto-restart)",
+            "Remove Fillers & Stutters (um, uh, matlab)",
+            "Smart Auto-Punctuation & Questions"
         };
-        boolean[] vals = { prefs.isWhisperMode(), prefs.isContinuousVoice() };
+        boolean[] vals = {
+            prefs.isWhisperMode(), prefs.isContinuousVoice(),
+            prefs.isVoiceCleanFillers(), prefs.isVoiceAutoPunct()
+        };
         Runnable[] acts = {
             () -> prefs.setWhisperMode(!prefs.isWhisperMode()),
-            () -> prefs.setContinuousVoice(!prefs.isContinuousVoice())
+            () -> prefs.setContinuousVoice(!prefs.isContinuousVoice()),
+            () -> prefs.setVoiceCleanFillers(!prefs.isVoiceCleanFillers()),
+            () -> prefs.setVoiceAutoPunct(!prefs.isVoiceAutoPunct())
         };
         for (int i = 0; i < labels.length; i++) {
             final Runnable act = acts[i];
@@ -794,6 +831,18 @@ public class MainActivity extends Activity {
 
     private void renderProSettings() {
         if (heightRow == null) return;
+        renderChoiceRow(shapeRow,
+            new String[]{"squircle", "round"},
+            new String[]{"Squircle (Wider Tap)", "Classic Round"},
+            prefs.getKeyShape(),
+            id -> { prefs.setKeyShape(id); refreshAll(); }, 11.5f);
+
+        renderChoiceRow(spacingRow,
+            new String[]{"wide", "normal"},
+            new String[]{"Wide (Roomier Keys)", "Normal"},
+            prefs.getKeySpacing(),
+            id -> { prefs.setKeySpacing(id); refreshAll(); }, 11.5f);
+
         renderChoiceRow(heightRow,
             new String[]{"compact", "normal", "tall"},
             new String[]{"Compact", "Normal", "Tall"},
@@ -832,6 +881,8 @@ public class MainActivity extends Activity {
 
         proTogglesWrap.removeAllViews();
         String[] labels = {
+            "Smart Tap Border Correction (fewer mis-taps)",
+            "Block Explicit Words in Suggestions",
             "Dedicated Top Number Row (1–0)",
             "Split Keyboard in Landscape",
             "Fullscreen Text Box in Landscape",
@@ -843,11 +894,18 @@ public class MainActivity extends Activity {
             "Incognito Mode (pause learning & clips)"
         };
         boolean[] vals = {
+            prefs.isSmartTapEnabled(), prefs.isBlockExplicitEnabled(),
             prefs.isNumberRowEnabled(), prefs.isSplitLandscape(), prefs.isLandscapeFullscreen(),
             prefs.isGlideTypeEnabled(), prefs.isDoubleSpacePeriod(), prefs.isSmartPunctuation(),
             prefs.isEmojiSuggestEnabled(), prefs.isAutoDarkTheme(), prefs.isIncognitoMode()
         };
         Runnable[] acts = {
+            () -> prefs.setSmartTapEnabled(!prefs.isSmartTapEnabled()),
+            () -> {
+                boolean next = !prefs.isBlockExplicitEnabled();
+                prefs.setBlockExplicitEnabled(next);
+                PredictionEngine.blockExplicit = next;
+            },
             () -> prefs.setNumberRowEnabled(!prefs.isNumberRowEnabled()),
             () -> prefs.setSplitLandscape(!prefs.isSplitLandscape()),
             () -> prefs.setLandscapeFullscreen(!prefs.isLandscapeFullscreen()),
