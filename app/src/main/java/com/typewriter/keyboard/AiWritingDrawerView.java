@@ -37,6 +37,9 @@ public class AiWritingDrawerView extends LinearLayout {
         {"rewrite", "Rewrite"},
         {"professional", "Pro"},
         {"friendly", "Friendly"},
+        {"simplify", "Simplify"},
+        {"complete", "Complete"},
+        {"bullets", "Bullets"},
         {"hinglish", "Hinglish"},
         {"summarize", "Summary"}
     };
@@ -326,6 +329,15 @@ public class AiWritingDrawerView extends LinearLayout {
             LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             if (i < ACTIONS.length - 1) lp.setMarginEnd(dp(ctx, 6));
             actionRow.addView(chip, lp);
+        }
+    }
+
+    public void triggerAction(String actionId) {
+        if (actionId == null || actionId.isEmpty()) return;
+        selectedAction = actionId;
+        refresh();
+        if (!host.isPasswordField() && engine.hasImportedModel()) {
+            runAction(actionId);
         }
     }
 

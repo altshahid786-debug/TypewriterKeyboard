@@ -22,6 +22,7 @@ import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -29,7 +30,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 /**
- * Clean tabbed companion app for Typewriter Keyboard (v2.3.0).
+ * Clean tabbed companion app for Typewriter Keyboard (v2.3.1).
  * Organizes Setup/Preview, Themes, Languages, Local AI, and Settings into 5 focused tabs
  * with crisp capsule switches, balanced whitespace, and zero clutter.
  */
@@ -80,7 +81,7 @@ public class MainActivity extends Activity {
     private LinearLayout aiProgressWrap, aiModelActionsRow, aiBackendRow, aiUnloadRow;
     private ProgressBar aiProgressBar;
     private TextView aiProgressTv, aiCancelImportBtn;
-    private EditText aiSandboxInput;
+    private EditText aiSandboxInput, aiCustomPromptInput;
     private TextView aiSandboxOutput, aiSandboxStopBtn;
     private boolean aiSandboxRunning = false;
 
@@ -319,7 +320,7 @@ public class MainActivity extends Activity {
         ft.setGravity(Gravity.CENTER);
 
         TextView fs = new TextView(this);
-        fs.setText("Developed by Md Shahid · v2.3.0");
+        fs.setText("Developed by Md Shahid · v2.3.1");
         fs.setTextSize(11f);
         fs.setTextColor(INK_SOFT);
         fs.setGravity(Gravity.CENTER);
@@ -862,33 +863,59 @@ public class MainActivity extends Activity {
         aiSandboxInput.setPadding(dp(12), dp(10), dp(12), dp(10));
         sbCard.addView(aiSandboxInput);
 
+        LinearLayout customRow = new LinearLayout(this);
+        customRow.setOrientation(LinearLayout.HORIZONTAL);
+        customRow.setGravity(Gravity.CENTER_VERTICAL);
+        customRow.setPadding(0, dp(8), 0, 0);
+        aiCustomPromptInput = new EditText(this);
+        aiCustomPromptInput.setHint("Custom instruction (optional), e.g. Translate to Hindi");
+        aiCustomPromptInput.setSingleLine(true);
+        aiCustomPromptInput.setTextSize(12f);
+        aiCustomPromptInput.setTextColor(INK_DARK);
+        aiCustomPromptInput.setHintTextColor(INK_SOFT);
+        aiCustomPromptInput.setBackground(roundBg(BG_PAGE, 0, 0, 10));
+        aiCustomPromptInput.setPadding(dp(10), dp(8), dp(10), dp(8));
+        TextView askBtn = makeAiActionBtn("Ask AI", false, () -> runAiSandbox("custom"));
+        askBtn.setTextColor(Color.WHITE);
+        askBtn.setBackground(roundBg(ACCENT, 0, 0, 10));
+        askBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        cpLp.setMarginEnd(dp(6));
+        customRow.addView(aiCustomPromptInput, cpLp);
+        customRow.addView(askBtn);
+        sbCard.addView(customRow);
+
+        HorizontalScrollView sbScroll = new HorizontalScrollView(this);
+        sbScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout sbBtns = new LinearLayout(this);
         sbBtns.setOrientation(LinearLayout.HORIZONTAL);
         sbBtns.setPadding(0, dp(10), 0, dp(8));
 
-        TextView sbFix = makeAiActionBtn("Fix", false, () -> runAiSandbox("fix"));
-        TextView sbRewrite = makeAiActionBtn("Rewrite", false, () -> runAiSandbox("rewrite"));
-        TextView sbHinglish = makeAiActionBtn("Hinglish", false, () -> runAiSandbox("hinglish"));
-        aiSandboxStopBtn = makeAiActionBtn("Stop", true, () -> {
+        String[][] sbActions = {
+            {"fix", "Fix"}, {"rewrite", "Rewrite"}, {"professional", "Pro"},
+            {"friendly", "Friendly"}, {"simplify", "Simplify"}, {"complete", "Complete"},
+            {"bullets", "Bullets"}, {"hinglish", "Hinglish"}, {"summarize", "Summary"}
+        };
+        for (int i = 0; i < sbActions.length; i++) {
+            final String aid = sbActions[i][0];
+            TextView b = makeAiActionBtn(sbActions[i][1], false, () -> runAiSandbox(aid));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            blp.setMarginEnd(dp(5));
+            sbBtns.addView(b, blp);
+        }
+        aiSandboxStopBtn = makeAiActionBtn("■ Stop", true, () -> {
             aiEngine.cancel();
             aiSandboxRunning = false;
             renderAiTab();
         });
         aiSandboxStopBtn.setVisibility(View.GONE);
-
-        LinearLayout.LayoutParams s1 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        s1.setMarginEnd(dp(4));
-        LinearLayout.LayoutParams s2 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        s2.setMarginEnd(dp(4));
-        LinearLayout.LayoutParams s3 = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        sbBtns.addView(sbFix, s1);
-        sbBtns.addView(sbRewrite, s2);
-        sbBtns.addView(sbHinglish, s3);
-        sbBtns.addView(aiSandboxStopBtn, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        sbCard.addView(sbBtns);
+        sbBtns.addView(aiSandboxStopBtn);
+        sbScroll.addView(sbBtns);
+        sbCard.addView(sbScroll);
 
         aiSandboxOutput = new TextView(this);
-        aiSandboxOutput.setText("Import a .litertlm model above, then tap Fix, Rewrite, or Hinglish to test streaming output.");
+        aiSandboxOutput.setText("Import a .litertlm model above, then tap any action (Fix, Simplify, Complete, Bullets, Hinglish…) or enter a custom instruction.");
         aiSandboxOutput.setTextSize(12.5f);
         aiSandboxOutput.setTextColor(INK_MUTED);
         aiSandboxOutput.setBackground(roundBg(BG_SUBTLE, BORDER_CARD, dp(1), 12));
@@ -949,7 +976,16 @@ public class MainActivity extends Activity {
 
     private void runAiSandbox(String action) {
         String txt = aiSandboxInput.getText() != null ? aiSandboxInput.getText().toString().trim() : "";
-        if (txt.isEmpty()) {
+        String payload = txt;
+        if ("custom".equals(action)) {
+            String instr = aiCustomPromptInput != null && aiCustomPromptInput.getText() != null
+                ? aiCustomPromptInput.getText().toString().trim() : "";
+            if (instr.isEmpty()) {
+                Toast.makeText(this, "Enter a custom instruction first", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            payload = txt.isEmpty() ? instr : (instr + "\n\nText:\n" + txt);
+        } else if (txt.isEmpty()) {
             Toast.makeText(this, "Type something in the sandbox first", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -962,7 +998,7 @@ public class MainActivity extends Activity {
         aiSandboxOutput.setText("Starting…");
         renderAiTab();
 
-        aiEngine.generate(action, txt, new LocalAiEngine.GenerateCallback() {
+        aiEngine.generate(action, payload, new LocalAiEngine.GenerateCallback() {
             @Override public void onStatus(String status) {
                 aiSandboxOutput.setTextColor(INK_MUTED);
                 aiSandboxOutput.setText(status);

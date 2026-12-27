@@ -537,6 +537,11 @@ public class TypewriterInputMethodService extends InputMethodService {
             },
             () -> showDrawer("keys")
         );
+        voiceDrawer.onAiPolish = () -> {
+            playFeedback("key");
+            showDrawer("ai");
+            if (aiDrawer != null) aiDrawer.triggerAction("fix");
+        };
         voiceDrawer.setVisibility(View.GONE);
 
         // v2.0.0 Pro Tools Drawers

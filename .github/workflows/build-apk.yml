@@ -3,7 +3,11 @@ name: Build Android APK
 on:
   push:
     branches: [ main, ai-litertlm ]
+    tags: [ 'v*' ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -28,12 +32,42 @@ jobs:
 
       - name: Build Debug APK with LiteRT-LM 0.20.0
         run: |
+          TAG_VER="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_REF_TYPE}" != "tag" ]]; then
+            TAG_VER="v2.3.1"
+          fi
+          echo "APK_FILE=TypewriterKeyboard-${TAG_VER}.apk" >> "${GITHUB_ENV}"
+          echo "ARTIFACT_NAME=TypewriterKeyboard-${TAG_VER}" >> "${GITHUB_ENV}"
           gradle assembleDebug --stacktrace --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk TypewriterKeyboard-v2.3.0.apk
-          ls -lh TypewriterKeyboard-v2.3.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk "TypewriterKeyboard-${TAG_VER}.apk"
+          ls -lh "TypewriterKeyboard-${TAG_VER}.apk"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: TypewriterKeyboard-v2.3.0
-          path: TypewriterKeyboard-v2.3.0.apk
+          name: ${{ env.ARTIFACT_NAME }}
+          path: ${{ env.APK_FILE }}
+
+      - name: Publish GitHub Release on version tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat << 'EOF' > release-notes.md
+          Full Android APK build with integrated **Google AI Edge LiteRT-LM 0.20.0** BYO `.litertlm` AI writing assistant!
+
+          ### What's New
+          - **Dedicated Toolbar `✨ AI` Button** with live teal ready-dot whenever a model is loaded in RAM.
+          - **9 Offline AI Actions** inside `AiWritingDrawerView`: `Fix`, `Rewrite`, `Pro`, `Friendly`, `Simplify`, `Complete`, `Bullets`, `Hinglish`, and `Summary`.
+          - **Custom AI Instruction Sandbox** inside the companion app's **AI** tab (plus 9 one-tap chips, progress bar importer, backend selector, and idle auto-unload).
+          - **`✨ AI` Voice Polish** button inside the Flow Voice drawer (shown automatically when a model is imported).
+          - **Home 2×2 Overview Grid** with a live `Local AI` status tile.
+
+          ### Model & Rollback Notes
+          - No `.litertlm` model is bundled — import **Gemma 4 E2B**, **Qwen3 0.6B**, or **Gemma 3 270M IT** privately via **AI tab → Import .litertlm Model**.
+          - Lightweight `v2.2.5` (1.9 MB, no AI runtime) remains available on Releases for easy rollback.
+          EOF
+          gh release create "${GITHUB_REF_NAME}" "${APK_FILE}" \
+            --title "Typewriter Keyboard ${GITHUB_REF_NAME} — On-Device LiteRT-LM AI" \
+            --notes-file release-notes.md \
+            --latest

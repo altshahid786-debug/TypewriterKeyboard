@@ -751,8 +751,11 @@ class LocalAiEngine private constructor(context: Context) {
             "fix" -> 0.15
             "hinglish" -> 0.25
             "summarize" -> 0.2
+            "bullets" -> 0.25
+            "simplify" -> 0.3
             "professional" -> 0.35
             "friendly" -> 0.5
+            "complete" -> 0.55
             else -> 0.4
         }
     }
@@ -764,8 +767,12 @@ class LocalAiEngine private constructor(context: Context) {
             "rewrite" -> "You are an offline keyboard writing assistant. Rewrite the text clearly and concisely while keeping its original meaning and language. $common"
             "professional" -> "You are an offline keyboard writing assistant. Rewrite the text in a polite, clear, professional tone suitable for work messages or emails. $common"
             "friendly" -> "You are an offline keyboard writing assistant. Rewrite the text in a warm, natural, friendly tone without overdoing emojis. $common"
+            "simplify" -> "You are an offline keyboard writing assistant. Simplify the text into clear, plain, easy-to-read words while keeping the original meaning and language. $common"
+            "complete" -> "You are an offline keyboard writing assistant. Naturally continue and complete the user's partial sentence or message in the same language and tone. Output the completed text seamlessly without explaining it. $common"
+            "bullets" -> "You are an offline keyboard writing assistant. Format the text into short, crisp bullet points starting each line with '• ' while preserving key details. $common"
             "hinglish" -> "You are an offline keyboard writing assistant fluent in Roman Hinglish (Hindi + English mix written in Latin letters). Fix spelling, grammar, punctuation, and flow while keeping it in natural Roman Hinglish (do NOT translate into Devanagari or pure English). $common"
             "summarize" -> "You are an offline keyboard writing assistant. Summarize the text briefly in 1 to 2 crisp sentences. $common"
+            "custom" -> "You are an offline keyboard writing assistant. Follow the user's instruction accurately on the provided text. $common"
             else -> "You are an offline keyboard writing assistant. Improve the text clearly and naturally. $common"
         }
     }
@@ -776,8 +783,12 @@ class LocalAiEngine private constructor(context: Context) {
             "rewrite" -> "Rewrite cleanly:\n$text"
             "professional" -> "Make professional:\n$text"
             "friendly" -> "Make friendly:\n$text"
+            "simplify" -> "Simplify this text:\n$text"
+            "complete" -> "Complete this text naturally:\n$text"
+            "bullets" -> "Turn into crisp bullet points:\n$text"
             "hinglish" -> "Fix and polish this Hinglish text:\n$text"
             "summarize" -> "Summarize concisely:\n$text"
+            "custom" -> text
             else -> text
         }
     }

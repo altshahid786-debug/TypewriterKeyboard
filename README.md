@@ -1,10 +1,20 @@
 # Typewriter Keyboard (Android APK)
 
-A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (✨ Local AI Write, Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **optional on-device LiteRT-LM AI (`v2.3.0`, BYO `.litertlm`)**, **5 synthesized mechanical switch sound packs**, **SHARK² Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **Squircle / Wide Ergonomic Spacing + Smart Tap Border Correction**, **18 universal layouts & scripts**, **393,855-word clean explicit-filtered offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **Wispr Flow–style Hinglish Voice Dictation**, **36-language live translation + Auto-Detect**, and **26 color themes + 12 backspace accents**.
+A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (✨ Local AI Write, Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **optional on-device LiteRT-LM AI (`v2.3.1`, BYO `.litertlm`)**, **5 synthesized mechanical switch sound packs**, **SHARK² Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **Squircle / Wide Ergonomic Spacing + Smart Tap Border Correction**, **18 universal layouts & scripts**, **393,855-word clean explicit-filtered offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **Wispr Flow–style Hinglish Voice Dictation**, **36-language live translation + Auto-Detect**, and **26 color themes + 12 backspace accents**.
 
 ## Download APK
-- **Latest (`v2.3.0`, with on-device LiteRT-LM `0.20.0` AI):** Download the `TypewriterKeyboard-v2.3.0` artifact from **Actions → Build Android APK**. *(57 MB APK; no `.litertlm` model is bundled.)*
-- **Previous lightweight build (`v2.2.5`, `1.9 MB`, no AI runtime):** Available on the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v2.2.5.apk`) for easy rollback if needed.
+- **Latest (`v2.3.1`, with on-device LiteRT-LM `0.20.0` AI):** Grab **`TypewriterKeyboard-v2.3.1.apk`** directly from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (automatically attached by GitHub Actions CI; ~57 MB APK, no `.litertlm` model bundled).
+- **Previous lightweight build (`v2.2.5`, `1.9 MB`, no AI runtime):** Still available on **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** (`TypewriterKeyboard-v2.2.5.apk`) for easy rollback if needed.
+
+## What's New in v2.3.1 (Full Roadmap Offline AI Upgrade + Release Publishing)
+- **9 Offline AI Actions (`LocalAiEngine.kt` & `AiWritingDrawerView.java`)**:
+  - Added **`Simplify`**, **`Complete`**, and **`Bullets`** alongside **`Fix`**, **`Rewrite`**, **`Pro`**, **`Friendly`**, **`Hinglish`**, and **`Summary`** — all streaming live on-device with atomic **Replace**, **Insert**, **Copy**, **Stop**, and **Unload**.
+- **Custom AI Instruction Sandbox (`MainActivity.java`)**:
+  - Added an optional **Custom instruction** input + **`Ask AI`** button (e.g., *"Translate to Hindi"*, *"Reply politely saying I'll call at 7"*) and a scrollable 9-action chip bar inside the **AI** tab.
+- **`✨ AI` Voice Polish (`KeyboardDrawers.java`)**:
+  - Added a 1-tap **`✨ AI`** button inside the **Flow Voice** drawer (visible whenever a `.litertlm` model is imported and a transcript is ready) to jump straight into AI proofreading of dictated text.
+- **Automated GitHub Releases (`.github/workflows/build-apk.yml`)**:
+  - Pushing a `v*` tag now builds the APK with Gradle `9.4.1` / AGP `9.2.1` and publishes it directly to GitHub Releases.
 
 ## What's New in v2.3.0 (Integrated On-Device LiteRT-LM AI)
 - **Keyboard Toolbar `✨ AI` Quick Button (`KeyboardToolbarView.java`)**:
@@ -16,9 +26,7 @@ A real system-wide Android `InputMethodService` mechanical typewriter keyboard �
   - Powered by **Google AI Edge LiteRT-LM `0.20.0`** (`Gradle 9.4.1`, `AGP 9.2.1`, `Kotlin 2.4.21`, `android.useAndroidX=true`). No `.litertlm` model is ever bundled in git, `assets/`, or the APK.
   - Supports any text `.litertlm` model you import privately into `filesDir/models/` — e.g., **Gemma 3 270M IT** (~250 MB, fastest), **Qwen3 0.6B** (~0.6 GB, balanced), or **Gemma 4 E2B** (~2.58 GB, best quality; 8+ GB RAM recommended).
   - Dedicated single-owner `tw-litertlm` executor, automatic **GPU (OpenCL) → CPU fallback**, configurable **Idle Auto-Unload** (`30s` / `60s` / `2m` / `5m`), streaming `MessageCallback`, and `<think>`/`<thought>` output cleanup.
-- **In-Keyboard AI Writing Drawer (`AiWritingDrawerView.java`)**:
-  - 6 one-tap actions: **Fix**, **Rewrite**, **Pro**, **Friendly**, **Hinglish**, and **Summary** with live streaming output and atomic **Replace**, **Insert**, **Copy**, **Stop**, and **Unload** controls — automatically paused inside password fields.
-- **Easy Rollback:** If any runtime issue appears on your device, `v2.2.5` remains untouched at commit `86e45dc` and on GitHub Releases. *(Note: `./build-apk.sh` is legacy pre-Gradle; `main` builds via GitHub Actions Gradle CI.)*
+- **Easy Rollback:** `v2.2.5` remains untouched at commit `86e45dc` and on GitHub Releases. *(Note: `./build-apk.sh` is legacy pre-Gradle; `main` builds via GitHub Actions Gradle CI.)*
 
 ## What's New in v2.2.5 (Clean Tabbed Companion App)
 - **Removed Replay Intro Button**: Clean minimalist footer showing **`Typewriter Keyboard`** and **`Developed by Md Shahid · v2.2.5`** (the animated intro still plays automatically on fresh launch).

@@ -1557,7 +1557,8 @@ public class KeyboardDrawers {
         private final StringCallback onPickAlternative;
         private final Runnable onUndoLast;
 
-        private final TextView backBtn, titleTv, localeTv, statusTv, transcriptTv, altsLabel, actionBtn, undoBtn, permBtn, hintTv;
+        private final TextView backBtn, titleTv, localeTv, statusTv, transcriptTv, altsLabel, actionBtn, aiBtn, undoBtn, permBtn, hintTv;
+        public Runnable onAiPolish;
         private final TextView whisperPill, contPill, fillersPill, punctPill;
         private final TextView[] modePills = new TextView[4];
         private final TextView[] stylePills = new TextView[4];
@@ -1710,6 +1711,13 @@ public class KeyboardDrawers {
             actionBtn.setPadding(dp(ctx, 14), dp(ctx, 9), dp(ctx, 14), dp(ctx, 9));
             actionBtn.setOnClickListener(v -> { if (onToggleListen != null) onToggleListen.run(); });
 
+            aiBtn = new TextView(ctx);
+            aiBtn.setText("✨ AI"); aiBtn.setTextSize(11.5f); aiBtn.setTypeface(Typeface.DEFAULT_BOLD);
+            aiBtn.setGravity(Gravity.CENTER);
+            aiBtn.setPadding(dp(ctx, 10), dp(ctx, 9), dp(ctx, 10), dp(ctx, 9));
+            aiBtn.setOnClickListener(v -> { if (onAiPolish != null) onAiPolish.run(); });
+            aiBtn.setVisibility(GONE);
+
             undoBtn = new TextView(ctx);
             undoBtn.setText("↶ Undo"); undoBtn.setTextSize(11.5f); undoBtn.setTypeface(Typeface.DEFAULT_BOLD);
             undoBtn.setGravity(Gravity.CENTER);
@@ -1723,6 +1731,9 @@ public class KeyboardDrawers {
             permBtn.setOnClickListener(v -> { if (onRequestPermission != null) onRequestPermission.run(); });
 
             btnRow.addView(actionBtn, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+            LayoutParams aLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+            aLp.setMarginStart(dp(ctx, 6));
+            btnRow.addView(aiBtn, aLp);
             LayoutParams uLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             uLp.setMarginStart(dp(ctx, 6));
             btnRow.addView(undoBtn, uLp);
@@ -1845,6 +1856,11 @@ public class KeyboardDrawers {
             actionBtn.setPadding(dp(ctx, 14), dp(ctx, land ? 5 : 9), dp(ctx, 14), dp(ctx, land ? 5 : 9));
             actionBtn.setText(listening ? "⏹ Stop" : "🎤 Speak / Whisper");
             actionBtn.setBackground(roundBg(listening ? Color.parseColor("#DC2626") : t.accent, 0, 0, dpf(ctx, 12)));
+            boolean showAi = !listening && !transcriptText.trim().isEmpty() && LocalAiEngine.getInstance(ctx).hasImportedModel();
+            aiBtn.setVisibility(showAi ? VISIBLE : GONE);
+            aiBtn.setPadding(dp(ctx, 10), dp(ctx, land ? 5 : 9), dp(ctx, 10), dp(ctx, land ? 5 : 9));
+            aiBtn.setTextColor(t.accentInk);
+            aiBtn.setBackground(roundBg(t.accentSoft, t.accent, dp(ctx, 1), dpf(ctx, 12)));
             undoBtn.setPadding(dp(ctx, 11), dp(ctx, land ? 5 : 9), dp(ctx, 11), dp(ctx, land ? 5 : 9));
             undoBtn.setTextColor(t.text);
             undoBtn.setBackground(roundBg(t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 12)));
