@@ -3,7 +3,14 @@
 A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **5 synthesized mechanical switch sound packs**, **SHARK² Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **Squircle / Wide Ergonomic Spacing + Smart Tap Border Correction**, **18 universal layouts & scripts**, **393,855-word clean explicit-filtered offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **Wispr Flow–style Hinglish Voice Dictation**, **36-language live translation + Auto-Detect**, and **26 color themes + 12 backspace accents**.
 
 ## Download APK
-Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v2.2.0.apk`), or download the latest build from **Actions → Build Android APK**.
+Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (`TypewriterKeyboard-v2.2.1.apk`), or download the latest build from **Actions → Build Android APK**.
+
+## What's Fixed in v2.2.1 (Fix First-Letter Cutoff & Suggestion Spacing, Restore Classic Style, Remove Animations)
+- **Fixed First-Letter Cutoff Bug**: Removed `InputConnection.setComposingRegion()` active-word underlining — in v2.2.0 it caused the next `commitText()` to overwrite the first letter of the word and desync the internal typing buffer.
+- **Fixed Suggestion-Click Spacing Disappearing**: Suggestion taps now always read the live editor text via `getTextBeforeCursor(60)` (never a stale buffer) before replacing the current word and committing `word + " "`, so spaces between words are preserved reliably.
+- **Restored Classic v2.1.0 Visual Style & Toolbar**: Brought back the classic `KeyboardToolbarView` (always-visible suggestions alongside quick icons, zero auto-collapsing/padding shifts) and classic `TypewriterKeyView` styling (gleaming `2.2dp` chrome rims, curved 19-slot comb, fanned steel rods, and 5-turn coiled springs).
+- **Removed Non-Effective Animations & Related Toggles**: Removed `releaseAnims`, hammer flicks, spring compression, **Moving Typewriter Mechanism / Anim Levers**, and **Active-Word Underline** settings.
+- **Kept the Useful Fixes**: `ExtractedText` + `setSelection()` cursor movement (`16dp`/`10dp` Spacebar scrubbing + minimal live trackpad overlay shown only while dragging), 2D Touch Trackpad in `Cursor & Edit`, proper-noun/contraction/abbreviation auto-fixes (`india`→`India`, `whatsapp`→`WhatsApp`, `iphone`→`iPhone`, `monday`→`Monday`, `mr`→`Mr.`, `etc`→`etc.`, `eg`→`e.g.`, `couldve`→`could've`, `i`→`I`), fast rollover letter flushing, tightened Glide/Smart Tap thresholds, and the squircle pressed-key eraser fix.
 
 ## What's New in v2.2.0 (Animated Typewriter Mechanism, Reliable Cursor & Trackpad, Annotated Words & Clean Layout)
 - **Animated Typewriter Mechanism (Toggleable ON/OFF)**:
@@ -103,7 +110,7 @@ Grab the ready-to-install APK from the **[Releases](https://github.com/altshahid
 - **Companion Setup & Test App**: 2-step **Enable → Switch** setup, live interactive preview keyboard, 18-language manager, 26-theme gallery, 12 backspace colors, Flow Voice / Mic permission controls, Key Shape/Spacing/Smart Tap/Explicit Filter toggles, and full Layout/Landscape/Pro Tools settings.
 
 ## Install on Android
-1. Download `TypewriterKeyboard-v2.2.0.apk` from Releases.
+1. Download `TypewriterKeyboard-v2.2.1.apk` from Releases.
 2. Open the APK on your Android phone (allow *Install unknown apps* if prompted). Updates install cleanly over prior builds (same signing key).
 3. Launch **Typewriter Keyboard**, tap **1. Enable Keyboard**, then **2. Switch Keyboard**.
 4. *(Optional)* Tap **Grant Mic** in the app for Voice Dictation.
@@ -114,7 +121,7 @@ Requires JDK 17+ and Android SDK (API 35).
 ```bash
 # Fast zero-dependency SDK build (no Maven download needed):
 ./build-apk.sh
-# Output: TypewriterKeyboard-v2.2.0.apk
+# Output: TypewriterKeyboard-v2.2.1.apk
 ```
 
 You can also open the folder directly in **Android Studio** using the included `build.gradle.kts` files.

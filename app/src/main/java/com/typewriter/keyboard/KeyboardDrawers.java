@@ -923,13 +923,6 @@ public class KeyboardDrawers {
                         PredictionEngine.blockExplicit = next;
                     }
                 }, onChanged, this::refresh);
-            addBoolRow(ctx, body, t,
-                new String[]{"Anim Levers", "Underline"},
-                new boolean[]{prefs.isAnimatedLevers(), prefs.isComposeUnderline()},
-                new Runnable[]{
-                    () -> prefs.setAnimatedLevers(!prefs.isAnimatedLevers()),
-                    () -> prefs.setComposeUnderline(!prefs.isComposeUnderline())
-                }, onChanged, this::refresh);
 
             TextView resetDict = new TextView(ctx);
             resetDict.setText("Reset Personal Learned Words");

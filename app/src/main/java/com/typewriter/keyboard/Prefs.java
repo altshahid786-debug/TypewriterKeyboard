@@ -255,13 +255,6 @@ public class Prefs {
     public boolean isVoiceCleanFillers() { return sp.getBoolean("voice_clean_fillers", true); }
     public void setVoiceCleanFillers(boolean v) { sp.edit().putBoolean("voice_clean_fillers", v).apply(); }
 
-    // --- v2.2.0 Animated Typewriter Mechanism & Active Word Annotations ---
-    public boolean isAnimatedLevers() { return sp.getBoolean("animated_levers", true); }
-    public void setAnimatedLevers(boolean v) { sp.edit().putBoolean("animated_levers", v).apply(); }
-
-    public boolean isComposeUnderline() { return sp.getBoolean("compose_underline", true); }
-    public void setComposeUnderline(boolean v) { sp.edit().putBoolean("compose_underline", v).apply(); }
-
     public List<String> getSnippets() {
         String raw = sp.getString("snippets_json", null);
         if (raw == null || raw.isEmpty()) {

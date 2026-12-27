@@ -262,7 +262,6 @@ public class TypewriterInputMethodService extends InputMethodService {
         toolbar = new KeyboardToolbarView(this, prefs);
         toolbar.listener = new KeyboardToolbarView.Listener() {
             @Override public void onThemesClick() { playFeedback("key"); showDrawer("themes".equals(activeDrawer) ? "keys" : "themes"); }
-            @Override public void onCursorClick() { playFeedback("key"); showDrawer("textedit".equals(activeDrawer) ? "keys" : "textedit"); }
             @Override public void onVoiceClick() {
                 playFeedback("key");
                 if ("voice".equals(activeDrawer)) {
@@ -728,8 +727,9 @@ public class TypewriterInputMethodService extends InputMethodService {
             return;
         }
 
-        String before = typedBuffer.toString();
-        if (before.isEmpty()) before = textBefore(60);
+        // Always read live text before cursor so suggestion spacing never desyncs from the editor!
+        String liveBefore = textBefore(60);
+        String before = (liveBefore != null && !liveBefore.isEmpty()) ? liveBefore : typedBuffer.toString();
         String activeClean = "";
         if (!before.isEmpty() && !Character.isWhitespace(before.charAt(before.length() - 1))) {
             String[] pts = before.split("\\s+");
@@ -741,18 +741,21 @@ public class TypewriterInputMethodService extends InputMethodService {
             activeClean = rawTok.replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
             int n = 0;
             for (int i = before.length() - 1; i >= 0 && !Character.isWhitespace(before.charAt(i)); i--) n++;
-            markSelfEdit();
-            ic.deleteSurroundingText(n, 0);
-            trimBufferEnd(n);
+            if (n > 0) {
+                markSelfEdit();
+                ic.deleteSurroundingText(n, 0);
+                trimBufferEnd(n);
+            }
         }
         // Explicitly keeping a verbatim word teaches it to the personal dictionary (unless incognito/password)
         if (!prefs.isIncognitoMode() && !isPasswordField && !activeClean.isEmpty() && word.equals(activeClean)
             && lastResult.suggestions.size() > 1 && !word.equalsIgnoreCase(lastResult.suggestions.get(1))) {
             PredictionEngine.learnWordExplicit(prefs, prefs.getActiveLang(), activeClean);
         }
+        String out = word + " ";
         markSelfEdit();
-        ic.commitText(word + " ", 1);
-        appendBuffer(word + " ");
+        ic.commitText(out, 1);
+        appendBuffer(out);
         lastWasSuggestionSpace = true;
         clearAutoUndo();
         if (keyView.shiftState == TypewriterKeyView.ShiftState.ONCE) keyView.setShiftState(TypewriterKeyView.ShiftState.OFF);
@@ -1012,26 +1015,6 @@ public class TypewriterInputMethodService extends InputMethodService {
         for (int i = 0; i < count; i++) {
             sendNavKey(ic, keyCode, extendSelection);
         }
-    }
-
-    private void applyComposingAnnotation(String cleanTok) {
-        if (isPasswordField || isEmailOrUri || isNumericField || hasSelection || !prefs.isComposeUnderline()) return;
-        InputConnection ic = getCurrentInputConnection();
-        if (ic == null) return;
-        try {
-            if (cleanTok == null || cleanTok.isEmpty()) {
-                ic.finishComposingText();
-                return;
-            }
-            ExtractedText et = ic.getExtractedText(new ExtractedTextRequest(), 0);
-            if (et != null && et.text != null && et.selectionStart >= 0 && et.selectionStart == et.selectionEnd) {
-                int end = et.selectionStart;
-                int start = end - cleanTok.length();
-                if (start >= 0 && end <= et.text.length() && et.text.subSequence(start, end).toString().equals(cleanTok)) {
-                    ic.setComposingRegion(start, end);
-                }
-            }
-        } catch (Exception ignored) {}
     }
 
     private void sendNavKey(InputConnection ic, int keyCode, boolean withShift) {
@@ -1340,7 +1323,7 @@ public class TypewriterInputMethodService extends InputMethodService {
             lastResult = new PredictionEngine.Result(Arrays.asList("", "", ""), 1, null);
             lastResultToken = "";
             if (keyView != null) keyView.setLikelyNext(null);
-            toolbar.setSuggestions(lastResult.suggestions, false, 1, null, false);
+            toolbar.setSuggestions(lastResult.suggestions, false, 1);
             return;
         }
         if (isEmailOrUri) {
@@ -1352,7 +1335,7 @@ public class TypewriterInputMethodService extends InputMethodService {
             lastResult = new PredictionEngine.Result(chips, 1, null);
             lastResultToken = "";
             if (keyView != null) keyView.setLikelyNext(null);
-            toolbar.setSuggestions(chips, false, 1, null, true);
+            toolbar.setSuggestions(chips, false, 1);
             return;
         }
 
@@ -1361,15 +1344,14 @@ public class TypewriterInputMethodService extends InputMethodService {
         final boolean emojiHints = prefs.isEmojiSuggestEnabled();
         final boolean autoCorrectOn = prefs.isAutoCorrectEnabled();
 
-        // Instant O(1) path for empty / whitespace (zero thread hop!) — shows sleek full toolbar rail!
+        // Instant O(1) path for empty / whitespace (zero thread hop!)
         if (before.isEmpty() || Character.isWhitespace(before.charAt(before.length() - 1))) {
             predGen.incrementAndGet();
             PredictionEngine.Result res = PredictionEngine.analyze(before, lang);
             lastResult = res;
             lastResultToken = "";
-            applyComposingAnnotation("");
             if (keyView != null) keyView.setLikelyNext(null);
-            toolbar.setSuggestions(res.suggestions, false, res.primaryIndex, null, false);
+            toolbar.setSuggestions(res.suggestions, false, res.primaryIndex);
             return;
         }
 
@@ -1377,7 +1359,6 @@ public class TypewriterInputMethodService extends InputMethodService {
         final String rawTok = pts[pts.length - 1];
         final String cleanTok = rawTok.replaceAll("^[^\\p{L}\\p{M}']+|[^\\p{L}\\p{M}']+$", "");
         final int gen = predGen.incrementAndGet();
-        applyComposingAnnotation(cleanTok);
 
         // Offload prefix + Damerau-Levenshtein fuzzy search + Smart Tap probabilities off the UI thread!
         predExec.execute(() -> {
@@ -1399,7 +1380,7 @@ public class TypewriterInputMethodService extends InputMethodService {
                 lastResultToken = cleanTok;
                 if (keyView != null) keyView.setLikelyNext(nextProbs);
                 boolean highlight = autoCorrectOn && res.autoCorrectTarget != null;
-                toolbar.setSuggestions(show, highlight, res.primaryIndex, res.tags, !cleanTok.isEmpty());
+                toolbar.setSuggestions(show, highlight, res.primaryIndex);
             });
         });
     }

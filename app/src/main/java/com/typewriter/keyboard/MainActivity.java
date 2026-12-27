@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         TextView t1 = new TextView(this);
         t1.setText("Typewriter Keyboard"); t1.setTextSize(18f); t1.setTypeface(Typeface.DEFAULT_BOLD); t1.setTextColor(Color.WHITE);
         TextView t2 = new TextView(this);
-        t2.setText("Universal mechanical keyboard · v2.2.0"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
+        t2.setText("Universal mechanical keyboard · v2.2.1"); t2.setTextSize(12f); t2.setTextColor(Color.parseColor("#9BA4B2"));
         titleCol.addView(t1); titleCol.addView(t2);
 
         TextView dingBtn = new TextView(this);
@@ -881,8 +881,6 @@ public class MainActivity extends Activity {
 
         proTogglesWrap.removeAllViews();
         String[] labels = {
-            "Moving Typewriter Mechanism (animate with keys)",
-            "Active-Word Underline Annotation",
             "Smart Tap Border Correction (fewer mis-taps)",
             "Block Explicit Words in Suggestions",
             "Dedicated Top Number Row (1–0)",
@@ -896,15 +894,12 @@ public class MainActivity extends Activity {
             "Incognito Mode (pause learning & clips)"
         };
         boolean[] vals = {
-            prefs.isAnimatedLevers(), prefs.isComposeUnderline(),
             prefs.isSmartTapEnabled(), prefs.isBlockExplicitEnabled(),
             prefs.isNumberRowEnabled(), prefs.isSplitLandscape(), prefs.isLandscapeFullscreen(),
             prefs.isGlideTypeEnabled(), prefs.isDoubleSpacePeriod(), prefs.isSmartPunctuation(),
             prefs.isEmojiSuggestEnabled(), prefs.isAutoDarkTheme(), prefs.isIncognitoMode()
         };
         Runnable[] acts = {
-            () -> prefs.setAnimatedLevers(!prefs.isAnimatedLevers()),
-            () -> prefs.setComposeUnderline(!prefs.isComposeUnderline()),
             () -> prefs.setSmartTapEnabled(!prefs.isSmartTapEnabled()),
             () -> {
                 boolean next = !prefs.isBlockExplicitEnabled();

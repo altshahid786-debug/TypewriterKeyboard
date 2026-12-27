@@ -156,7 +156,7 @@ public class KeyboardToolsDrawers {
                 badgeTv.setTextColor(Color.WHITE);
                 badgeTv.setBackground(KeyboardDrawers.roundBg(Color.parseColor("#4F46E5"), 0, 0, dpf(ctx, 10)));
             } else {
-                badgeTv.setText("v2.2 Pro");
+                badgeTv.setText("v2.2.1");
                 badgeTv.setTextColor(t.accentInk);
                 badgeTv.setBackground(KeyboardDrawers.roundBg(t.accentSoft, t.accent, dp(ctx, 1), dpf(ctx, 10)));
             }
