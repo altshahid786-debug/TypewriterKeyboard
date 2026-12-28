@@ -41,7 +41,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Clean tabbed companion app for Typewriter Keyboard (v2.8.0).
+ * Clean tabbed companion app for Typewriter Keyboard (v2.8.1).
  * Organizes Setup/Preview, Themes, Languages, Local AI, and Settings into 5 focused tabs
  * with crisp capsule switches, balanced whitespace, and zero clutter.
  */
@@ -336,7 +336,7 @@ public class MainActivity extends Activity {
         ft.setGravity(Gravity.CENTER);
 
         TextView fs = new TextView(this);
-        fs.setText("Developed by Md Shahid · v2.8.0");
+        fs.setText("Developed by Md Shahid · v2.8.1");
         fs.setTextSize(11f);
         fs.setTextColor(INK_SOFT);
         fs.setGravity(Gravity.CENTER);
@@ -2034,7 +2034,7 @@ public class MainActivity extends Activity {
     }
 
     private void showLicensesDialog() {
-        String msg = "Typewriter Keyboard v2.8.0\n"
+        String msg = "Typewriter Keyboard v2.8.1\n"
             + "Copyright © 2026 Md Shahid\n\n"
             + "• App License (v2.5.0+): GNU GPL v3.0 or later (GPL-3.0-or-later).\n"
             + "• Historical Releases (v1.0.0–v2.4.0): MIT License (permissions remain intact).\n"

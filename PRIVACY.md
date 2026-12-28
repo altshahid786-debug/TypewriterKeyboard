@@ -84,7 +84,7 @@ No contacts, location, camera, SMS, call log, or external storage permissions ar
 
 ### 4. One-Tap AI Model Download (`LocalAiEngine.kt`) *(opt-in)*
 - No network request is made unless you explicitly tap **Download** (or **Resume**) on a model in the companion app's **AI** tab.
-- Downloads fetch ungated Apache 2.0 `.litertlm` files strictly over HTTPS from `huggingface.co` (and its HTTPS CDN redirects) directly into private app storage (`files/models/`). Only standard HTTP metadata (`User-Agent: TypewriterKeyboard-Android/2.8.0`, IP address, optional `Range` resume header) is sent — **never** typed text, clipboard contents, or device identifiers.
+- Downloads fetch ungated Apache 2.0 `.litertlm` files strictly over HTTPS from `huggingface.co` (and its HTTPS CDN redirects) directly into private app storage (`files/models/`). Only standard HTTP metadata (`User-Agent: TypewriterKeyboard-Android/2.8.1`, IP address, optional `Range` resume header) is sent — **never** typed text, clipboard contents, or device identifiers.
 - Once downloaded, all AI inference runs **100% offline on-device** with LiteRT-LM `0.20.0`.
 
 ---
@@ -98,7 +98,7 @@ No contacts, location, camera, SMS, call log, or external storage permissions ar
 
 ## Backups & Current Limitations
 
-To be transparent about how the current codebase behaves (`v2.8.0`):
+To be transparent about how the current codebase behaves (`v2.8.1`):
 
 1. **Android Auto Backup Disabled (`android:allowBackup="false"`):** Starting in `v2.5.0`, `AndroidManifest.xml` disables cloud Auto Backup so `typewriter_kb_prefs` (clipboard history, snippets, and learned words) stay strictly on your device.
 2. **Optional Local Backup & Restore (`v2.6.0`):** Companion app → **Settings → Backup & Restore** lets you export/restore settings, custom theme colors, text expansions, personal dictionaries, snippets, and pinned clips as a local `.json` file via Android's document picker. API keys (`giphy_api_key`) and device-local model paths are excluded.

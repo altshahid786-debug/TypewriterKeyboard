@@ -469,15 +469,15 @@ public class TypewriterKeyView extends View {
         boolean wide = "wide".equals(cachedSpacing);
         boolean squircle = "squircle".equals(cachedShape);
 
-        float sidePad = isLandscape ? dp(wide ? 6f : 10f) : dp(wide ? 3f : 7f);
-        float topComb = isLandscape ? dp(10f) : (showNumRow ? dp(16f) : dp(22f));
+        float sidePad = isLandscape ? dp(wide ? 4f : 7f) : dp(wide ? 3f : 7f);
+        float topComb = isLandscape ? dp(6f) : (showNumRow ? dp(16f) : dp(22f));
         float bottomHome = isLandscape
-            ? dp(9f + (isPreview ? 0f : cachedBottomPadDp * 0.5f))
+            ? dp(5f + (isPreview ? 0f : cachedBottomPadDp * 0.5f))
             : dp(20f + (isPreview ? 0f : cachedBottomPadDp));
         float usableW = deckWidth - sidePad * 2f;
         float usableH = h - topComb - bottomHome;
         int numRows = showNumRow ? 5 : 4;
-        float rowGap = isLandscape ? dp(wide ? 3.6f : 4.5f) : (showNumRow ? dp(4.8f) : dp(wide ? 7.2f : 8.5f));
+        float rowGap = isLandscape ? dp(showNumRow ? 3.2f : 4.0f) : (showNumRow ? dp(4.8f) : dp(wide ? 7.2f : 8.5f));
         float rowH = (usableH - rowGap * (numRows - 1)) / numRows;
 
         boolean page2 = !activeLayout.isCased && shiftState != ShiftState.OFF;
@@ -495,18 +495,18 @@ public class TypewriterKeyView extends View {
         // Optional dedicated top Number Row (1-0)
         if (showNumRow) {
             float nrGap = isLandscape ? dp(3.5f) : dp(wide ? 2.8f : 3.5f);
-            float nrH = Math.min(rowH, isLandscape ? dp(28f) : dp(35f));
+            float nrH = isLandscape ? rowH : Math.min(rowH, dp(35f));
             float nrY = curY + (rowH - nrH) / 2f;
             addRowKeys(NUM_ROW_KEYS, deckLeft, deckWidth, usableW, nrY, nrH, nrGap, doSplit, splitGap, true, rIdx++, squircle);
             curY += rowH + rowGap;
         }
 
-        float baseGap = isLandscape ? dp(wide ? 3.8f : 4.5f) : dp(wide ? 3.0f : 4.2f);
+        float baseGap = isLandscape ? dp(wide ? 3.6f : 4.4f) : dp(wide ? 3.0f : 4.2f);
         float denseGap = dp(wide ? 2.1f : 2.6f);
         float r1Gap = r1.length >= 11 ? denseGap : baseGap;
         float r2Gap = r2.length >= 11 ? denseGap : baseGap;
         float r3Gap = r3.length >= 9  ? denseGap : baseGap;
-        float r4Gap = isLandscape ? dp(4.5f) : dp(wide ? 3.6f : 4.5f);
+        float r4Gap = isLandscape ? dp(4.2f) : dp(wide ? 3.6f : 4.5f);
 
         // Row 1
         float r1CellW = (usableW - r1Gap * (r1.length - 1) - splitGap) / r1.length;
@@ -515,32 +515,44 @@ public class TypewriterKeyView extends View {
         addRowKeys(r1, deckLeft, deckWidth, usableW, y1, r1H, r1Gap, doSplit, splitGap, false, rIdx++, squircle);
         curY += rowH + rowGap;
 
-        // Row 2
-        float r2CellW = (usableW - r2Gap * (r2.length - 1) - splitGap) / r2.length;
+        // Row 2 (in non-split landscape, gently stagger 9-key A-L rows to match Q-P key widths!)
+        float r2UsableW = (isLandscape && !doSplit && r2.length < r1.length && r1.length - r2.length == 1)
+            ? (usableW - r1CellW - r2Gap)
+            : usableW;
+        float r2CellW = (r2UsableW - r2Gap * (r2.length - 1) - splitGap) / r2.length;
         float r2H = (isLandscape || squircle) ? rowH : Math.min(rowH, r2CellW);
         float y2 = curY + (rowH - r2H) / 2f;
-        addRowKeys(r2, deckLeft, deckWidth, usableW, y2, r2H, r2Gap, doSplit, splitGap, false, rIdx++, squircle);
+        addRowKeys(r2, deckLeft, deckWidth, r2UsableW, y2, r2H, r2Gap, doSplit, splitGap, false, rIdx++, squircle);
         curY += rowH + rowGap;
 
         // Row 3: Shift/Page2 + keys + Red Backspace
         int r3RowIdx = rIdx++;
-        float sideMin = isLandscape ? dp(60f) : dp(42f);
-        float bsMin = isLandscape ? dp(66f) : dp(44f);
-        float availMid = usableW - sideMin - bsMin - r3Gap * 2f - splitGap;
-        float r3KeyW;
+        float r3KeyW, shiftW, bsW, r3MidTotal, r3H, startX;
         if (isLandscape) {
-            r3KeyW = Math.min((availMid - r3Gap * (r3.length - 1)) / r3.length, rowH * 1.95f);
-        } else if (squircle) {
-            r3KeyW = Math.min(r1CellW + dp(1.2f), (usableW - dp(88f) - r3Gap * (r3.length + 1) - splitGap) / r3.length);
+            // Balanced Shift & Backspace proportions so Z-M expands cleanly across the full landscape width!
+            float sideFrac = r3.length >= 9 ? 0.105f : 0.135f;
+            shiftW = Math.max(dp(58f), Math.min(dp(120f), usableW * sideFrac));
+            bsW = Math.max(dp(62f), Math.min(dp(124f), usableW * sideFrac));
+            float availMid = usableW - shiftW - bsW - r3Gap * 2f - splitGap;
+            r3KeyW = (availMid - r3Gap * (r3.length - 1)) / r3.length;
+            r3H = rowH;
+            r3MidTotal = r3KeyW * r3.length + r3Gap * (r3.length - 1) + splitGap;
+            startX = deckLeft + sidePad;
         } else {
-            r3KeyW = Math.min(rowH, Math.min(r1H + dp(1.5f), (usableW - dp(92f) - r3Gap * (r3.length + 1)) / r3.length));
+            float sideMin = dp(42f);
+            float bsMin = dp(44f);
+            if (squircle) {
+                r3KeyW = Math.min(r1CellW + dp(1.2f), (usableW - dp(88f) - r3Gap * (r3.length + 1) - splitGap) / r3.length);
+            } else {
+                r3KeyW = Math.min(rowH, Math.min(r1H + dp(1.5f), (usableW - dp(92f) - r3Gap * (r3.length + 1)) / r3.length));
+            }
+            r3H = squircle ? rowH : r3KeyW;
+            r3MidTotal = r3KeyW * r3.length + r3Gap * (r3.length - 1) + splitGap;
+            float sideAvail = usableW - r3MidTotal - r3Gap * 2f;
+            shiftW = Math.max(sideMin, sideAvail * 0.48f);
+            bsW = Math.max(bsMin, sideAvail * 0.52f);
+            startX = deckLeft + (deckWidth - (shiftW + r3Gap + r3MidTotal + r3Gap + bsW)) / 2f;
         }
-        float r3H = (isLandscape || squircle) ? rowH : r3KeyW;
-        float r3MidTotal = r3KeyW * r3.length + r3Gap * (r3.length - 1) + splitGap;
-        float sideAvail = usableW - r3MidTotal - r3Gap * 2f;
-        float shiftW = Math.max(sideMin, sideAvail * 0.48f);
-        float bsW = Math.max(bsMin, sideAvail * 0.52f);
-        float startX = deckLeft + (deckWidth - (shiftW + r3Gap + r3MidTotal + r3Gap + bsW)) / 2f;
         float y3 = curY + (rowH - r3H) / 2f;
 
         String leftLbl = layer == KeyboardLayer.ABC ? (activeLayout.isCased ? "⇧" : activeLayout.page2Label)
@@ -564,12 +576,12 @@ public class TypewriterKeyView extends View {
 
         // Row 4: [123/ABC] [Emoji] [Spacebar (or Split Spacebars)] [Period] [Return]
         int r4RowIdx = rIdx;
-        float pillH4 = (isLandscape || squircle) ? Math.min(rowH, dp(45f)) : Math.min(rowH, dp(41f));
+        float pillH4 = isLandscape ? rowH : (squircle ? Math.min(rowH, dp(45f)) : Math.min(rowH, dp(41f)));
         float y4 = curY + (rowH - pillH4) / 2f;
         float numW = Math.max(dp(48f), usableW * (isLandscape ? 0.11f : 0.145f));
-        float enterW = Math.max(dp(64f), usableW * (isLandscape ? 0.155f : 0.205f));
-        float dotW = isLandscape ? Math.max(pillH4 * 1.15f, usableW * 0.075f) : Math.min(pillH4, dp(42f));
-        float emojiW = isLandscape ? Math.max(pillH4 * 1.15f, usableW * 0.075f) : Math.min(pillH4, dp(42f));
+        float enterW = Math.max(dp(64f), usableW * (isLandscape ? 0.14f : 0.205f));
+        float dotW = isLandscape ? Math.max(dp(46f), usableW * 0.075f) : Math.min(pillH4, dp(42f));
+        float emojiW = isLandscape ? Math.max(dp(46f), usableW * 0.075f) : Math.min(pillH4, dp(42f));
         float spaceTotal = usableW - numW - emojiW - dotW - enterW - r4Gap * 4f - splitGap;
         x = deckLeft + sidePad;
 
@@ -662,8 +674,6 @@ public class TypewriterKeyView extends View {
         float keyW = availW / n;
         if (!isLandscape && !squircle) {
             keyW = Math.min(keyH, keyW);
-        } else if (isLandscape) {
-            keyW = Math.min(keyW, keyH * 2.05f);
         }
         float totalW = keyW * n + gap * (n - 1) + splitGap;
         float x = areaLeft + (areaW - totalW) / 2f;
@@ -872,10 +882,11 @@ public class TypewriterKeyView extends View {
 
         float spaceBot = space1 != null ? space1.rect.bottom : h - dp(20f);
         float centerX = deckLeft + deckWidth / 2f;
-        float rodThick = isLandscape ? dp(2.2f) : dp(2.8f);
-        float rTopRef = Math.max(dp(6f), topRowY - (isLandscape ? dp(8f) : dp(14f)));
+        float rodThick = isLandscape ? dp(1.8f) : dp(2.8f);
+        float rTopRef = Math.max(dp(6f), topRowY - (isLandscape ? dp(6f) : dp(14f)));
 
         strokePaint.setStrokeCap(Paint.Cap.ROUND);
+        int rodAlpha = isLandscape ? 145 : 255;
         for (KeySpec k : keys) {
             if (!k.isRound || k.isEmoji || k.isNumRow || k.isRail || activeLayout.periodChar.equals(k.id) || ".".equals(k.id)) continue;
             float u = (k.rect.centerX() - minKeyX) / Math.max(1f, maxKeyX - minKeyX);
@@ -883,21 +894,24 @@ public class TypewriterKeyView extends View {
             float norm = (u - 0.5f) * 2f;
             float sy = rTopRef + norm * norm * (isLandscape ? dp(3f) : dp(6.5f));
             float bx = k.rect.centerX() + (centerX - k.rect.centerX()) * 0.08f;
-            float by = Math.min(h - dp(isLandscape ? 12f : 26f), Math.max(k.rect.centerY() + dp(14f), spaceBot - dp(12f)));
+            float by = Math.min(h - dp(isLandscape ? 8f : 26f), Math.max(k.rect.centerY() + dp(14f), spaceBot - dp(12f)));
 
             strokePaint.setShader(null);
             strokePaint.setColor(t.leverShadow);
-            strokePaint.setStrokeWidth(rodThick + dp(1.2f));
-            canvas.drawLine(k.rect.centerX() + dp(1.5f), sy + dp(1.5f), bx + dp(2f), by + dp(1.5f), strokePaint);
+            strokePaint.setAlpha(rodAlpha);
+            strokePaint.setStrokeWidth(rodThick + dp(1.0f));
+            canvas.drawLine(k.rect.centerX() + dp(1.3f), sy + dp(1.3f), bx + dp(1.8f), by + dp(1.3f), strokePaint);
 
             strokePaint.setShader(new LinearGradient(
                 k.rect.centerX() - rodThick, 0f, k.rect.centerX() + rodThick, 0f,
                 new int[]{t.leverDark, t.leverLight, t.leverMid, t.leverDark},
                 new float[]{0f, 0.35f, 0.65f, 1f}, Shader.TileMode.CLAMP));
+            strokePaint.setAlpha(rodAlpha);
             strokePaint.setStrokeWidth(rodThick);
             canvas.drawLine(k.rect.centerX(), sy, bx, by, strokePaint);
             strokePaint.setShader(null);
         }
+        strokePaint.setAlpha(255);
 
         if (space1 != null && !isLandscape) {
             float lx = space1.rect.left + space1.rect.width() * 0.22f;
@@ -1084,9 +1098,9 @@ public class TypewriterKeyView extends View {
             if (hasHint) {
                 hintPaint.setColor(t.muted);
                 hintPaint.setAlpha(t.isDark ? 185 : 165);
-                hintPaint.setTextSize(dp(isLandscape ? 6.6f : 7.2f));
+                hintPaint.setTextSize(dp(isLandscape ? 7.4f : 7.2f));
                 float hx = isLandscape ? (tmpInner.right - dp(7f)) : (cx + tmpInner.width() * 0.14f);
-                canvas.drawText(lpArr[0], hx, tmpInner.top + dp(isLandscape ? 7f : 8.5f), hintPaint);
+                canvas.drawText(lpArr[0], hx, tmpInner.top + dp(isLandscape ? 7.5f : 8.5f), hintPaint);
                 hintPaint.setAlpha(255);
             }
 
@@ -1101,10 +1115,10 @@ public class TypewriterKeyView extends View {
             }
             textPaint.setTypeface(activeLayout.useSerif || k.isLayer || k.isSymToggle || k.isNumRow ? serifFace : scriptFace);
             textPaint.setColor(t.keyInk);
-            float baseSz = k.isNumRow ? dp(isLandscape ? 12.5f : 14.5f)
-                : (k.isLayer || k.isSymToggle ? dp(isLandscape ? 11.5f : 12f)
-                : (activeLayout.periodChar.equals(k.id) || ".".equals(k.id) ? dp(isLandscape ? 17f : 19f)
-                : (isLandscape ? dp(14.5f) : (tmpInner.width() < dp(27f) ? dp(13.8f) : dp(16f)))));
+            float baseSz = k.isNumRow ? dp(isLandscape ? 13.2f : 14.5f)
+                : (k.isLayer || k.isSymToggle ? dp(isLandscape ? 11.8f : 12f)
+                : (activeLayout.periodChar.equals(k.id) || ".".equals(k.id) ? dp(isLandscape ? 17.5f : 19f)
+                : (isLandscape ? dp(15.5f) : (tmpInner.width() < dp(27f) ? dp(13.8f) : dp(16f)))));
             textPaint.setTextSize(baseSz);
             Paint.FontMetrics fm = textPaint.getFontMetrics();
             canvas.drawText(txt, cx, cy + legendOffY - (fm.ascent + fm.descent) / 2f, textPaint);

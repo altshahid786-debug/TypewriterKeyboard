@@ -39,7 +39,7 @@ jobs:
         run: |
           TAG_VER="${GITHUB_REF_NAME}"
           if [[ "${GITHUB_REF_TYPE}" != "tag" ]]; then
-            TAG_VER="v2.8.0"
+            TAG_VER="v2.8.1"
           fi
           echo "APK_FILE=TypewriterKeyboard-${TAG_VER}.apk" >> "${GITHUB_ENV}"
           echo "ARTIFACT_NAME=TypewriterKeyboard-${TAG_VER}" >> "${GITHUB_ENV}"
@@ -77,26 +77,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat << 'EOF' > release-notes.md
-          Typewriter Keyboard **`v2.8.0`** — **Voice 2.1 Reliability Fixes**, **Grammar & Clean Global/Hinglish Slangs**, **Continuous Key Volume Slider**, **Mechanical FX 2.0**, **Geometry Sliders**, **Scientific Calculator**, and **In-Place Updates** over `v2.6.0` / `v2.7.0`!
+          Typewriter Keyboard **`v2.8.1`** — **Full-Width Landscape Mode Fix** (plus everything from `v2.8.0`: Voice 2.1, Grammar & Clean Slangs, Continuous Key Volume Slider, Mechanical FX 2.0, Geometry Sliders & Scientific Calculator)!
 
-          ### What's New in v2.8.0
-          - **In-Place Update (Same RSA-4096 Signing Certificate as `v2.6.0` & `v2.7.0`)**:
-            - Signed with our persistent RSA-4096 keystore (`SHA-256: AC:5D:37:4A:10:DB:03:3D:56:30:CF:98:AC:64:B5:F7:ED:17:92:41:60:28:83:28:9F:B7:A4:82:EF:C8:31:8A`). **Installs right over `v2.6.0` / `v2.7.0`** with zero conflict — all settings, dictionary, clips, custom theme, and imported `.litertlm` model stay intact!
-          - **Voice Engine 2.1 — Reliability & Noise-Cancel Fixes (`VoiceEngine.java`)**:
-            - **Native OS Mic Default (`voice_dsp_nc = false`):** Uses your phone's native OS/Google beamforming & neural noise cancellation instead of forced `VOICE_COMMUNICATION` telephony band-limiting (which lowered mic gain and clipped words on several Android 13–15 devices). **`DSP NC`** remains available as an opt-in pill for loud fans/streets.
-            - **Upgraded Opt-in `DSP NC` Pipe (API 33+):** Switched to `VOICE_RECOGNITION` primary source, gentler **80 Hz Butterworth HPF**, **true 120 ms zero-duplication lookahead FIFO** (protects soft word onsets without repeating audio), gentler `0.45f` noise-floor attenuation, and EOF-only close on `onEndOfSpeech()` so tail PCM drains cleanly.
-            - **Recognizer Reuse & `sessionToken` Race Protection:** Reuses `SpeechRecognizer` across normal `onResults()` / short timeouts (eliminating dead mic gaps) and drops late callbacks from cancelled/restarted sessions.
-          - **Grammar Fixes & Clean Global/Hinglish Slangs (`HinglishFlowEngine.java`, `PredictionEngine.java`)**:
-            - Fixed intro-comma false positives on slang/idioms (`"No cap bro."`, `"No way man."`, `"Well done bro."`, `"Okay cool thanks."`), fixed `₹` currency backtracking (`"500 actually 600 rupees"` → `"₹600"`), expanded `a`→`an` acronyms (`OTP`, `SMS`, `MBA`, `FAQ`, `HTML`, `HTTP`, `LED`, `NGO`, `XML`, `SQL`, `SSD`, `HDD`), and added `most best`→`best`, `we/they/you was`→`were`, `i seen`→`I saw`, `i done`→`I did`, `childs`→`children`, `peoples`→`people`, `informations`→`information`, `feedbacks`→`feedback`, `today night`→`tonight`, `yesterday night`→`last night`, `cope up with`→`cope with`, `their going`→`they're going`, `they're house`→`their house`, `its too/so/very...`→`it's`, and `thankyou`→`thank you`.
-            - Added `contextualCurrWordFix()` for live keyboard typing (`he don't`→`doesn't`, `didn't went`→`go`, `could of`→`have`, `i is`→`am`, `everyone are`→`is`, `we was`→`were`, `has went`→`gone`).
-            - Added clean (zero-profanity) **global + Indian/Hinglish `SLANG_WORDS`** (`bruh`, `lowkey`, `highkey`, `fr`, `ngl`, `tbh`, `rizz`, `slay`, `vibe`, `jugaad`, `bindaas`, `mast`, `jhakaas`, `bawaal`, `gazab`, `timepass`, `macha`, etc.) protected from autocorrect overwrites, surfaced in prefix suggestions, and added to `BIAS_PHRASES` (`97` total).
-          - **Continuous Key Volume Slider & Mechanical FX 2.0 (`SoundEngine.java`, `Haptics.java`, `MainActivity.java`, `KeyboardDrawers.java`)**:
-            - Smooth **`0%–100%` Key Sound Volume `SeekBar`** with live `%` readout and click preview on release in **both** Settings and the keyboard **`Themes & Feel`** drawer.
-            - Added **Haptic Strength (`0%–100%`) `SeekBar`**, **Pitch Variation per Key**, and **Enter Carriage Bell** toggles.
-          - **Roadmap Additions (`TypewriterKeyView.java`, `CalcEngine.java`, `KeyboardToolsDrawers.java`)**:
-            - **Keyboard Geometry Sliders:** Height Scale (`85%–130%`), Key Corner Radius (`4–22 dp`), and Bottom Margin (`0–24 dp`).
-            - **Scientific Calculator:** `√`/`sqrt`, `π`/`pi`, `sin`, `cos`, `tan` (degrees), `log`, `ln`, and implicit multiplication (`2π`, `2√9`, `2sin(30)`).
-            - **Quick Date/Time Chips:** 1-tap `📅 Date`, `🕒 Time`, `🗓 Now`, and `ISO` insertion in the **Snippets** drawer.
+          ### What's Fixed in v2.8.1
+          - **In-Place Update (Same RSA-4096 Signing Certificate as `v2.6.0` / `v2.7.0` / `v2.8.0`)**:
+            - Signed with our persistent RSA-4096 keystore (`SHA-256: AC:5D:37:4A:10:DB:03:3D:56:30:CF:98:AC:64:B5:F7:ED:17:92:41:60:28:83:28:9F:B7:A4:82:EF:C8:31:8A`). **Installs right over `v2.6.0`–`v2.8.0`** with zero conflict!
+          - **Full-Width Landscape Layout (`TypewriterKeyView.java`)**:
+            - Removed the artificial `keyH * 2.05f` and `rowH * 1.95f` width caps that bunched **`1–0`**, **`Q–P`**, **`A–L`**, and **`Z–M`** into the center of wide landscape screens while stretching **Shift** and **Backspace** awkwardly wide.
+            - All 5 rows now expand edge-to-edge across the full usable landscape width, with proportional **Shift** / **Backspace**, natural staggered 9-key **`A–L`** rows matching **`Q–P`** key widths, full-height **Number Row** and **Bottom Row**, tighter landscape padding (`6dp` top / `5dp` bottom), softened landscape lever rods, and larger landscape legends/hints (`15.5dp` / `13.2dp` / `7.4dp`).
 
           ### Licensing & Notes
           - **`v2.5.0`+:** Licensed under **`GPL-3.0-or-later`** (`v1.0.0`–`v2.4.0` remain MIT-licensed).
@@ -104,6 +92,6 @@ jobs:
           - Lightweight `v2.2.5` (`1.9 MB`, no AI runtime) remains on Releases for rollback.
           EOF
           gh release create "${GITHUB_REF_NAME}" "${APK_FILE}" \
-            --title "Typewriter Keyboard ${GITHUB_REF_NAME} — Voice 2.1, Grammar & Slangs, Volume Slider & Sci Calc" \
+            --title "Typewriter Keyboard ${GITHUB_REF_NAME} — Full-Width Landscape Mode Fix" \
             --notes-file release-notes.md \
             --latest

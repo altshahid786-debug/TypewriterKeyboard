@@ -996,7 +996,7 @@ class LocalAiEngine private constructor(context: Context) {
                 connectTimeout = 20_000
                 readTimeout = 30_000
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "TypewriterKeyboard-Android/2.8.0")
+                setRequestProperty("User-Agent", "TypewriterKeyboard-Android/2.8.1")
                 setRequestProperty("Accept", "*/*")
                 if (rangeStart > 0L) {
                     setRequestProperty("Range", "bytes=$rangeStart-")
