@@ -392,11 +392,15 @@ class LocalAiEngine private constructor(context: Context) {
         val userPrompt = userPromptFor(action, inputText)
 
         val conv = try {
+            val topK = when (action) {
+                "fix", "hinglish", "summarize", "translate", "bullets" -> 16
+                else -> 36
+            }
             currentEngine.createConversation(
                 ConversationConfig(
                     systemInstruction = Contents.of(sysPrompt),
                     samplerConfig = SamplerConfig(
-                        topK = 10,
+                        topK = topK,
                         topP = 0.9,
                         temperature = temperatureFor(action)
                     )
@@ -992,7 +996,7 @@ class LocalAiEngine private constructor(context: Context) {
                 connectTimeout = 20_000
                 readTimeout = 30_000
                 requestMethod = "GET"
-                setRequestProperty("User-Agent", "TypewriterKeyboard-Android/2.6.0")
+                setRequestProperty("User-Agent", "TypewriterKeyboard-Android/2.7.0")
                 setRequestProperty("Accept", "*/*")
                 if (rangeStart > 0L) {
                     setRequestProperty("Range", "bytes=$rangeStart-")
@@ -1067,41 +1071,62 @@ class LocalAiEngine private constructor(context: Context) {
 
     private fun temperatureFor(action: String): Double {
         return when (action) {
-            "fix" -> 0.15
-            "hinglish" -> 0.25
+            "fix" -> 0.12
+            "hinglish" -> 0.22
+            "translate" -> 0.18
             "summarize" -> 0.2
-            "bullets" -> 0.25
-            "simplify" -> 0.3
+            "bullets" -> 0.22
+            "simplify" -> 0.28
             "professional" -> 0.35
             "friendly" -> 0.5
+            "reply" -> 0.45
+            "expand" -> 0.5
             "complete" -> 0.55
             else -> 0.4
         }
     }
 
-    private fun systemInstructionFor(action: String): String {
-        val common = "Return ONLY the resulting text with no quotes, no preamble, no explanation, and no markdown code fences."
-        return when (action) {
-            "fix" -> "You are an offline keyboard proofreader. Fix spelling, grammar, contractions, and punctuation while keeping the original meaning, language, and tone. $common"
-            "rewrite" -> "You are an offline keyboard writing assistant. Rewrite the text clearly and concisely while keeping its original meaning and language. $common"
-            "professional" -> "You are an offline keyboard writing assistant. Rewrite the text in a polite, clear, professional tone suitable for work messages or emails. $common"
-            "friendly" -> "You are an offline keyboard writing assistant. Rewrite the text in a warm, natural, friendly tone without overdoing emojis. $common"
-            "simplify" -> "You are an offline keyboard writing assistant. Simplify the text into clear, plain, easy-to-read words while keeping the original meaning and language. $common"
-            "complete" -> "You are an offline keyboard writing assistant. Naturally continue and complete the user's partial sentence or message in the same language and tone. Output the completed text seamlessly without explaining it. $common"
-            "bullets" -> "You are an offline keyboard writing assistant. Format the text into short, crisp bullet points starting each line with '• ' while preserving key details. $common"
-            "hinglish" -> "You are an offline keyboard writing assistant fluent in Roman Hinglish (Hindi + English mix written in Latin letters). Fix spelling, grammar, punctuation, and flow while keeping it in natural Roman Hinglish (do NOT translate into Devanagari or pure English). $common"
-            "summarize" -> "You are an offline keyboard writing assistant. Summarize the text briefly in 1 to 2 crisp sentences. $common"
-            "custom" -> "You are an offline keyboard writing assistant. Follow the user's instruction accurately on the provided text. $common"
-            else -> "You are an offline keyboard writing assistant. Improve the text clearly and naturally. $common"
+    private fun profileModifier(): String {
+        return when (prefs.aiProfile.lowercase(Locale.ROOT)) {
+            "concise" -> " Keep the result as short and crisp as possible without losing key facts."
+            "detailed" -> " Make the result thorough, well-structured, and clear."
+            "polite" -> " Use respectful, courteous, warm phrasing."
+            "direct" -> " Be straightforward, confident, and free of fluff."
+            else -> ""
         }
+    }
+
+    private fun systemInstructionFor(action: String): String {
+        val common = "Return ONLY the resulting text with no quotes, no preamble (never say 'Sure' or 'Here is'), no explanation, and no markdown code fences."
+        val prof = profileModifier()
+        val core = when (action) {
+            "fix" -> "You are an offline keyboard proofreader. Fix ALL spelling, grammar, article (a/an/the), verb-tense, contraction, and punctuation mistakes while strictly preserving the original meaning, language, and intent."
+            "rewrite" -> "You are an offline keyboard writing assistant. Rewrite the text clearly, smoothly, and naturally while keeping its original meaning and language."
+            "professional" -> "You are an offline keyboard writing assistant. Rewrite the text in a polished, clear, professional tone suitable for work messages or emails."
+            "friendly" -> "You are an offline keyboard writing assistant. Rewrite the text in a warm, natural, friendly tone without overdoing emojis."
+            "reply" -> "You are an offline keyboard writing assistant. Draft ONE natural, helpful, ready-to-send reply to the provided message in the same language (English, Hindi, or Roman Hinglish)."
+            "expand" -> "You are an offline keyboard writing assistant. Expand the brief notes or rough draft into a clear, well-written, ready-to-send message in the same language."
+            "translate" -> "You are an offline translator. If the input is in Roman Hinglish or Hindi, translate it into natural clear English. If the input is in English, translate it into natural Roman Hinglish (Hindi+English mix in Latin letters)."
+            "simplify" -> "You are an offline keyboard writing assistant. Simplify the text into clear, plain, easy-to-read words while keeping the original meaning and language."
+            "complete" -> "You are an offline keyboard writing assistant. Naturally continue and complete the user's partial sentence or message in the same language and tone. Output the completed full text seamlessly."
+            "bullets" -> "You are an offline keyboard writing assistant. Format the text into short, crisp bullet points starting each line with '• ' while preserving key details."
+            "hinglish" -> "You are an offline keyboard writing assistant fluent in Roman Hinglish (Hindi + English mix written in Latin letters). Fix ALL spelling, grammar, punctuation, and flow while keeping it strictly in natural Roman Hinglish (do NOT convert to Devanagari or pure English)."
+            "summarize" -> "You are an offline keyboard writing assistant. Summarize the text briefly in 1 to 2 crisp sentences."
+            "custom" -> "You are an offline keyboard writing assistant. Follow the user's instruction accurately on the provided text."
+            else -> "You are an offline keyboard writing assistant. Improve the text clearly and naturally."
+        }
+        return "$core$prof $common"
     }
 
     private fun userPromptFor(action: String, text: String): String {
         return when (action) {
-            "fix" -> "Fix spelling, grammar, and punctuation:\n$text"
+            "fix" -> "Proofread and fix spelling, grammar, and punctuation:\n$text"
             "rewrite" -> "Rewrite cleanly:\n$text"
             "professional" -> "Make professional:\n$text"
             "friendly" -> "Make friendly:\n$text"
+            "reply" -> "Write a natural reply to:\n$text"
+            "expand" -> "Expand into a polished message:\n$text"
+            "translate" -> "Translate:\n$text"
             "simplify" -> "Simplify this text:\n$text"
             "complete" -> "Complete this text naturally:\n$text"
             "bullets" -> "Turn into crisp bullet points:\n$text"
@@ -1125,9 +1150,17 @@ class LocalAiEngine private constructor(context: Context) {
             s = s.replace(Regex("<(think|thought)>[\\s\\S]*$", RegexOption.IGNORE_CASE), "")
         }
         s = s.trim()
+        // Strip chatty lead-in preambles emitted by small instruction-tuned models.
+        val strippedPreamble = s.replaceFirst(PREAMBLE_REGEX, "").trim()
+        if (strippedPreamble.isNotEmpty()) s = strippedPreamble
+
         if (!partial) {
             if (s.startsWith("```") && s.endsWith("```") && s.length >= 6) {
                 s = s.removePrefix("```").removeSuffix("```").trim()
+                val firstNl = s.indexOf('\n')
+                if (firstNl in 1..12 && s.substring(0, firstNl).matches(Regex("[a-zA-Z]+"))) {
+                    s = s.substring(firstNl + 1).trim()
+                }
             }
             if (s.length >= 2 && s.startsWith("\"") && s.endsWith("\"")) {
                 s = s.substring(1, s.length - 1).trim()
@@ -1139,9 +1172,13 @@ class LocalAiEngine private constructor(context: Context) {
     companion object {
         private const val TAG = "LocalAiEngine"
         private const val MODELS_DIR = "models"
-        private const val MAX_INPUT_CHARS = 480
+        private const val MAX_INPUT_CHARS = 1600
         private const val CANCEL_TIMEOUT_MS = 2500L
         private val THINK_CLOSED_REGEX = Regex("<(think|thought)>[\\s\\S]*?</(think|thought)>", RegexOption.IGNORE_CASE)
+        private val PREAMBLE_REGEX = Regex(
+            "^(?:(?:sure|okay|ok|certainly|of course)[,!.\\s]*)?(?:here(?:'s| is)\\s+(?:the\\s+)?(?:corrected|fixed|rewritten|polished|simplified|translated|expanded|professional|friendly|updated|revised|summarized|completed)?\\s*(?:text|version|message|reply|response|summary|hinglish|output)?|corrected|fixed|rewritten|polished|reply|translation|summary)\\s*:\\s*(?:\\n+)?",
+            RegexOption.IGNORE_CASE
+        )
 
         @JvmField
         val MODEL_CATALOG: List<CatalogModel> = listOf(

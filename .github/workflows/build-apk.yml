@@ -39,7 +39,7 @@ jobs:
         run: |
           TAG_VER="${GITHUB_REF_NAME}"
           if [[ "${GITHUB_REF_TYPE}" != "tag" ]]; then
-            TAG_VER="v2.6.0"
+            TAG_VER="v2.7.0"
           fi
           echo "APK_FILE=TypewriterKeyboard-${TAG_VER}.apk" >> "${GITHUB_ENV}"
           echo "ARTIFACT_NAME=TypewriterKeyboard-${TAG_VER}" >> "${GITHUB_ENV}"
@@ -77,32 +77,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat << 'EOF' > release-notes.md
-          Typewriter Keyboard **`v2.6.0`** — **Persistent Release Signing** (no more package conflicts on future updates!) plus **Priority 1 Roadmap Upgrades**: Backup & Restore, Text Expansion Shortcuts, Personal Dictionary Editor, Clipboard Manager 2.0, and Custom Theme Creator!
+          Typewriter Keyboard **`v2.7.0`** — **Voice 2.0 (Full-Sentence Listening, DSP Noise Cancellation & Grammar Fixes)**, **Local AI 2.0 (12 Actions, Writing Profiles, 1,600-Char Context & Chaining)**, and **In-Place Updates** over `v2.6.0` (exact same RSA-4096 signing certificate)!
 
-          ### What's New in v2.6.0
-          - **Persistent Release Signing (Fixes Update Conflicts Forever)**:
-            - Releases are now built as `release` APKs signed with a permanent RSA-4096 PKCS12 keystore stored securely in GitHub Actions Secrets (`SHA-256: AC:5D:37:4A:10:DB:03:3D:56:30:CF:98:AC:64:B5:F7:ED:17:92:41:60:28:83:28:9F:B7:A4:82:EF:C8:31:8A`).
-            - **One-time migration:** If upgrading from older debug-signed builds (`v1.0.0`–`v2.5.0`), uninstall the old app once. **Every release after `v2.6.0` updates cleanly in-place**, preserving all settings, learned dictionary, clipboard history, and your imported `.litertlm` model!
-          - **Local Settings Backup & Restore (`Prefs.java` & `MainActivity.java`)**:
-            - Export and restore themes, custom palette, languages, typing/sound/voice preferences, text expansions, personal dictionary words, snippets, and pinned clipboard items as a local `.json` file via Android's file picker.
-            - API keys and non-portable local model paths are excluded from backups; `android:allowBackup="false"` stays enabled.
-          - **Text Expansion Shortcuts (`Prefs.java`, `TypewriterInputMethodService.java`, `MainActivity.java`)**:
-            - Auto-expands shortcuts on `Space` (with Backspace undo!) and supports dynamic variables: `{date}`, `{time}`, `{datetime}`, and `{iso}` (starters: `ty`, `omw`, `brb`, `gm`, `gn`, `td`, `tm`, `now`). Manage shortcuts under **Settings → Text Expansion**.
-          - **Personal Dictionary Manager (`Prefs.java`, `PredictionEngine.java`, `MainActivity.java`)**:
-            - Browse, add custom words/names/tech terms (2–32 chars), and delete individual learned words per language under **Settings → Personal Dictionary**, with confirmation before resetting all words.
-          - **Clipboard Manager 2.0 (`Prefs.java`, `KeyboardDrawers.java`, `MainActivity.java`)**:
-            - Automatic categorization (**Links**, **Email**, **Phone**, **Code**, **Notes**) with filter chips and badges in the keyboard drawer.
-            - Smart **OTP / verification-code exclusion** toggle (default ON) + configurable **auto-expiry** (`Off`, `24h`, `7d`, `30d`) for unpinned items (pinned clips never expire).
-            - Full **Search, Edit, Pin & Delete** inside **Settings → Clipboard Manager**.
-          - **Custom Theme Creator (`TypewriterTheme.java` & `MainActivity.java`)**:
-            - Create and live-preview your own theme (Background, Key, and Accent colors via HEX input or curated swatches) directly from the **Themes** tab!
+          ### What's New in v2.7.0
+          - **In-Place Update (Same Signing Certificate as `v2.6.0`)**:
+            - Signed with the exact same persistent RSA-4096 keystore (`SHA-256: AC:5D:37:4A:10:DB:03:3D:56:30:CF:98:AC:64:B5:F7:ED:17:92:41:60:28:83:28:9F:B7:A4:82:EF:C8:31:8A`). **Installs right over `v2.6.0`** with zero conflict — all settings, dictionary, clips, custom theme, and imported `.litertlm` model stay intact!
+          - **Voice Engine 2.0 (`VoiceEngine.java`, `KeyboardDrawers.java`)**:
+            - **Never drops half your sentence:** Preserves `pendingPartial` across empty `onResults`, `NO_MATCH`, `SPEECH_TIMEOUT`, network glitches, and manual Stop; cleanly recreates `SpeechRecognizer` between sessions; raises silence/speech tolerances (`min 8s/5s`, `complete 4.8s/3.2s`); ducks media volume via `AudioFocus` while listening.
+            - **Real Hardware + Software DSP Noise Cancellation (`NC` pill, default ON):** On Android 13+ (API 33+), pipes 16 kHz mono PCM through `NoiseSuppressor` + `AcousticEchoCanceler` + `AutomaticGainControl` + 95 Hz 2nd-order Butterworth high-pass rumble filter + adaptive noise-floor soft-knee gate + whisper-safe soft limiter into `SpeechRecognizer` (`EXTRA_AUDIO_SOURCE`), with automatic seamless fallback to standard mic if a device's ASR rejects piped audio.
+            - **Live Restart & Tail Display:** Switching Language Mode, `NC`, or `Hush` mid-dictation flushes pending text and immediately restarts listening; transcript preview now shows 3 lines scrolled to the live tail (`TruncateAt.START`).
+            - **Optional `AI Fix` Auto-Polish:** When a local `.litertlm` model is imported, toggle **`AI Fix`** to automatically run on-device neural grammar proofreading on every dictated sentence!
+          - **Stronger Voice Grammar Engine (`HinglishFlowEngine.java`)**:
+            - Universal contractions (`im`→`I'm`, `dont`→`don't`, `cant`→`can't`, `youre`→`you're`, etc.), smart `a`/`an` article correction (skipping `university`/`one`/`upi` etc.), common English & `en-IN` grammar fixes (`didn't went`→`didn't go`, `he don't`→`he doesn't`, `could of`→`could've`, `revert back`→`revert`, `more better`→`better`, `their is`→`there is`, `your welcome`→`you're welcome`, etc.), introductory-word commas, proper-noun/brand capitalization, and fixed spoken `"period"` false positives (e.g. `"my period"`, `"time period"`).
+          - **Local AI 2.0 (`LocalAiEngine.kt`, `AiWritingDrawerView.java`, `MainActivity.java`)**:
+            - **3.3× larger context window** (`1,600` chars engine / `1,500` chars drawer capture vs `480`/`400`).
+            - **3 new actions (`12` total):** **`Reply`**, **`Expand`**, and bidirectional **`Translate` (EN ↔ Hinglish)**.
+            - **Writing Profiles (`Std`, `Short`, `Full`, `Polite`, `Direct`)**, **`↪ Chain`** (feed output into next action), **`↻ Retry`**, adaptive `topK` (`16`/`36`), preamble stripper (removes `"Sure, here's..."` lead-ins), and **`10m` Idle Auto-Unload** option so large models stay warm between chats.
+          - **Bug Fixes**:
+            - **Custom Theme card** now appears directly in both the companion app gallery and keyboard **Themes** drawer for 1-tap switching.
+            - **AI Replace** now tolerates CRLF / trailing whitespace mismatches safely instead of falsely reporting `"Text changed"`.
+            - Switching Voice Style / Clean / Gram pills immediately re-polishes the displayed transcript.
 
           ### Licensing & Notes
           - **`v2.5.0`+:** Licensed under **`GPL-3.0-or-later`** (`v1.0.0`–`v2.4.0` remain MIT-licensed).
-          - No `.litertlm` model weights are bundled in git or the APK; all AI inference runs 100% on-device.
+          - No `.litertlm` weights are bundled in git or the APK; all AI inference runs 100% on-device.
           - Lightweight `v2.2.5` (`1.9 MB`, no AI runtime) remains on Releases for rollback.
           EOF
           gh release create "${GITHUB_REF_NAME}" "${APK_FILE}" \
-            --title "Typewriter Keyboard ${GITHUB_REF_NAME} — Persistent Signing & Priority 1 Roadmap" \
+            --title "Typewriter Keyboard ${GITHUB_REF_NAME} — Voice 2.0 DSP Noise Cancel, Grammar & AI 2.0" \
             --notes-file release-notes.md \
             --latest

@@ -588,17 +588,22 @@ public class HinglishFlowEngine {
         s = cleanPunctSpacing(s);
         if (s.isEmpty()) return "";
 
-        // 8. Formal shorthand expansion
+        // 8. Universal grammar, contractions, article & proper-noun polish (skips pure Devanagari)
+        if (autoPunct && !"hi".equals(mode)) {
+            s = applyGrammarAndContractions(s, "chat".equals(st));
+        }
+
+        // 9. Formal shorthand expansion
         if ("formal".equals(st)) {
             s = applyFormalExpansions(s);
         }
 
-        // 9. Bullets mode splits into concise "- " lines
+        // 10. Bullets mode splits into concise "- " lines
         if ("bullets".equals(st)) {
             return formatBullets(s, autoPunct);
         }
 
-        // 10. Casing & smart auto-punctuation
+        // 11. Casing & smart auto-punctuation
         if (autoPunct) {
             s = fixStandaloneI(s);
             s = capitalizeSentences(s);
@@ -713,12 +718,170 @@ public class HinglishFlowEngine {
         }
     }
 
+    private static final Pattern PAT_A_BEFORE_VOWEL = Pattern.compile(
+        "(?i)\\ba\\s+([aeiou]\\w*|hour\\w*|honest\\w*|honor\\w*|honour\\w*)"
+    );
+    private static final Map<String, String> CONTRACTIONS = new LinkedHashMap<>();
+    static {
+        CONTRACTIONS.put("im", "I'm");
+        CONTRACTIONS.put("dont", "don't");
+        CONTRACTIONS.put("cant", "can't");
+        CONTRACTIONS.put("wont", "won't");
+        CONTRACTIONS.put("didnt", "didn't");
+        CONTRACTIONS.put("doesnt", "doesn't");
+        CONTRACTIONS.put("isnt", "isn't");
+        CONTRACTIONS.put("arent", "aren't");
+        CONTRACTIONS.put("wasnt", "wasn't");
+        CONTRACTIONS.put("werent", "weren't");
+        CONTRACTIONS.put("havent", "haven't");
+        CONTRACTIONS.put("hasnt", "hasn't");
+        CONTRACTIONS.put("hadnt", "hadn't");
+        CONTRACTIONS.put("shouldnt", "shouldn't");
+        CONTRACTIONS.put("couldnt", "couldn't");
+        CONTRACTIONS.put("wouldnt", "wouldn't");
+        CONTRACTIONS.put("youre", "you're");
+        CONTRACTIONS.put("theyre", "they're");
+        CONTRACTIONS.put("weve", "we've");
+        CONTRACTIONS.put("youve", "you've");
+        CONTRACTIONS.put("theyve", "they've");
+        CONTRACTIONS.put("thats", "that's");
+        CONTRACTIONS.put("whats", "what's");
+        CONTRACTIONS.put("wheres", "where's");
+        CONTRACTIONS.put("heres", "here's");
+        CONTRACTIONS.put("theres", "there's");
+        CONTRACTIONS.put("hes", "he's");
+        CONTRACTIONS.put("shes", "she's");
+        CONTRACTIONS.put("alot", "a lot");
+    }
+    private static final Map<String, String> PROPER_NOUNS = new LinkedHashMap<>();
+    static {
+        PROPER_NOUNS.put("india", "India");
+        PROPER_NOUNS.put("delhi", "Delhi");
+        PROPER_NOUNS.put("mumbai", "Mumbai");
+        PROPER_NOUNS.put("bengaluru", "Bengaluru");
+        PROPER_NOUNS.put("bangalore", "Bangalore");
+        PROPER_NOUNS.put("hyderabad", "Hyderabad");
+        PROPER_NOUNS.put("chennai", "Chennai");
+        PROPER_NOUNS.put("kolkata", "Kolkata");
+        PROPER_NOUNS.put("pune", "Pune");
+        PROPER_NOUNS.put("whatsapp", "WhatsApp");
+        PROPER_NOUNS.put("google", "Google");
+        PROPER_NOUNS.put("youtube", "YouTube");
+        PROPER_NOUNS.put("android", "Android");
+        PROPER_NOUNS.put("iphone", "iPhone");
+        PROPER_NOUNS.put("monday", "Monday");
+        PROPER_NOUNS.put("tuesday", "Tuesday");
+        PROPER_NOUNS.put("wednesday", "Wednesday");
+        PROPER_NOUNS.put("thursday", "Thursday");
+        PROPER_NOUNS.put("friday", "Friday");
+        PROPER_NOUNS.put("saturday", "Saturday");
+        PROPER_NOUNS.put("sunday", "Sunday");
+        PROPER_NOUNS.put("january", "January");
+        PROPER_NOUNS.put("february", "February");
+        PROPER_NOUNS.put("april", "April");
+        PROPER_NOUNS.put("june", "June");
+        PROPER_NOUNS.put("july", "July");
+        PROPER_NOUNS.put("august", "August");
+        PROPER_NOUNS.put("september", "September");
+        PROPER_NOUNS.put("october", "October");
+        PROPER_NOUNS.put("november", "November");
+        PROPER_NOUNS.put("december", "December");
+        PROPER_NOUNS.put("diwali", "Diwali");
+        PROPER_NOUNS.put("holi", "Holi");
+        PROPER_NOUNS.put("eid", "Eid");
+    }
+
+    private static String applyGrammarAndContractions(String s, boolean casualChat) {
+        // 1. Universal contractions (all modes)
+        for (Map.Entry<String, String> e : CONTRACTIONS.entrySet()) {
+            s = s.replaceAll("(?i)\\b" + Pattern.quote(e.getKey()) + "\\b", Matcher.quoteReplacement(e.getValue()));
+        }
+
+        // 2. Spoken English & en-IN grammar corrections (unambiguous patterns only)
+        s = s.replaceAll("(?i)\\bi\\s+(?:is|are)\\b", "I am");
+        s = s.replaceAll("(?i)\\bi\\s+am\\s+agree\\b", "I agree");
+        s = s.replaceAll("(?i)\\bi\\s+am\\s+came\\b", "I came");
+        s = s.replaceAll("(?i)\\b(he|she|it)\\s+don't\\b", "$1 doesn't");
+        s = s.replaceAll("(?i)\\b(could|should|would)\\s+of\\b", "$1've");
+        s = s.replaceAll("(?i)\\bdid\\s+you\\s+went\\b", "did you go");
+        s = s.replaceAll("(?i)\\bdidn't\\s+went\\b", "didn't go");
+        s = s.replaceAll("(?i)\\bdidn't\\s+came\\b", "didn't come");
+        s = s.replaceAll("(?i)\\bdidn't\\s+knew\\b", "didn't know");
+        s = s.replaceAll("(?i)\\bdidn't\\s+saw\\b", "didn't see");
+        s = s.replaceAll("(?i)\\bdidn't\\s+got\\b", "didn't get");
+        s = s.replaceAll("(?i)\\bdidn't\\s+told\\b", "didn't tell");
+        s = s.replaceAll("(?i)\\bdidn't\\s+said\\b", "didn't say");
+        s = s.replaceAll("(?i)\\b(has|have)\\s+went\\b", "$1 gone");
+        s = s.replaceAll("(?i)\\beveryone\\s+are\\b", "everyone is");
+        s = s.replaceAll("(?i)\\b(he|she)\\s+have\\b", "$1 has");
+        s = s.replaceAll("(?i)\\bmore\\s+(better|easier|faster|bigger|smaller|nicer|simpler)\\b", "$1");
+        s = s.replaceAll("(?i)\\b(revert|return)\\s+back\\b", "$1");
+        s = s.replaceAll("(?i)\\brepeat\\s+again\\b", "repeat");
+        s = s.replaceAll("(?i)\\bdiscuss\\s+about\\b", "discuss");
+        s = s.replaceAll("(?i)\\blet\\s+me\\s+to\\s+", "let me ");
+        s = s.replaceAll("(?i)\\btheir\\s+(is|are)\\b", "there $1");
+        s = s.replaceAll("(?i)\\byour\\s+welcome\\b", "you're welcome");
+        s = s.replaceAll("(?i)\\byou're\\s+name\\b", "your name");
+        if (!casualChat) {
+            s = s.replaceAll("(?i)\\bgonna\\b", "going to");
+            s = s.replaceAll("(?i)\\bwanna\\b", "want to");
+            s = s.replaceAll("(?i)\\bgotta\\b", "got to");
+            s = s.replaceAll("(?i)\\bkinda\\b", "kind of");
+            s = s.replaceAll("(?i)\\bsorta\\b", "sort of");
+        }
+
+        // 3. Smart "a" -> "an" before vowel sounds (skipping consonant-sound y/w starts like university/one)
+        Matcher am = PAT_A_BEFORE_VOWEL.matcher(s);
+        StringBuffer sb = new StringBuffer();
+        while (am.find()) {
+            String next = am.group(1);
+            String nl = next.toLowerCase(Locale.ROOT);
+            boolean skip = nl.startsWith("uni") || nl.startsWith("use") || nl.startsWith("usu")
+                || nl.startsWith("eu") || nl.equals("one") || nl.equals("once")
+                || nl.equals("uk") || nl.equals("url") || nl.equals("upi") || nl.equals("usb");
+            if (skip) {
+                am.appendReplacement(sb, Matcher.quoteReplacement(am.group(0)));
+            } else {
+                String art = Character.isUpperCase(am.group(0).charAt(0)) ? "An " : "an ";
+                am.appendReplacement(sb, Matcher.quoteReplacement(art + next));
+            }
+        }
+        am.appendTail(sb);
+        s = sb.toString();
+
+        // 4. Introductory-word comma at sentence start when followed by a multi-word clause
+        s = s.replaceAll(
+            "(?i)(^|(?<=[.!?\\n]\\s))(well|actually|honestly|however|fortunately|unfortunately|yes|no|sorry|okay|ok)(\\s+)(?=[a-zA-Z'\\d]+\\s+[a-zA-Z'\\d]+)",
+            "$1$2,$3"
+        );
+
+        // 5. Proper nouns, days, months, festivals & tech brands
+        for (Map.Entry<String, String> e : PROPER_NOUNS.entrySet()) {
+            s = s.replaceAll("(?i)\\b" + Pattern.quote(e.getKey()) + "\\b", Matcher.quoteReplacement(e.getValue()));
+        }
+        return s;
+    }
+
+    private static final Pattern PAT_TRAILING_PERIOD = Pattern.compile("(?i)^(.*?)(\\S+)\\s+period\\s*$");
+    private static final Set<String> PERIOD_NOUN_PREV = new HashSet<>(Arrays.asList(
+        "my", "her", "his", "our", "their", "a", "the", "this", "that", "time", "class",
+        "grace", "billing", "trial", "wait", "waiting", "free", "lock", "rest", "cooling", "notice"
+    ));
+
     private static String applySpokenCommands(String s) {
         s = s.replaceAll("(?i)\\b(?:new\\s+paragraph|naya\\s+paragraph)\\b", "\n\n");
         s = s.replaceAll("(?i)\\b(?:new\\s+line|next\\s+line|nai\\s+line|nayi\\s+line)\\b", "\n");
         s = s.replaceAll("(?i)\\b(?:question\\s+mark|prashna\\s+chinh)\\b", "?");
         s = s.replaceAll("(?i)\\b(?:exclamation\\s+(?:mark|point))\\b", "!");
-        s = s.replaceAll("(?i)\\b(?:full\\s+stop|period|poorna\\s+viram|purna\\s+viram)\\b", ".");
+        s = s.replaceAll("(?i)\\b(?:full\\s+stop|poorna\\s+viram|purna\\s+viram|dot\\s+period)\\b", ".");
+        // Only treat trailing "period" as punctuation when not preceded by a noun modifier ("my period", "time period").
+        Matcher pm = PAT_TRAILING_PERIOD.matcher(s);
+        if (pm.matches()) {
+            String prevBare = pm.group(2).toLowerCase(Locale.ROOT).replaceAll("[^a-z]", "");
+            if (!PERIOD_NOUN_PREV.contains(prevBare)) {
+                s = pm.group(1) + pm.group(2) + ".";
+            }
+        }
         s = s.replaceAll("(?i)\\bsemi[-\\s]?colon\\b", ";");
         s = s.replaceAll("(?i)\\bcolon\\b", ":");
         s = s.replaceAll("(?i)\\bcomma\\b", ",");

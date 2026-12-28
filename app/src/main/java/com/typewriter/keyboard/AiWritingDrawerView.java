@@ -37,6 +37,9 @@ public class AiWritingDrawerView extends LinearLayout {
         {"rewrite", "Rewrite"},
         {"professional", "Pro"},
         {"friendly", "Friendly"},
+        {"reply", "Reply"},
+        {"expand", "Expand"},
+        {"translate", "Translate"},
         {"simplify", "Simplify"},
         {"complete", "Complete"},
         {"bullets", "Bullets"},
@@ -44,21 +47,25 @@ public class AiWritingDrawerView extends LinearLayout {
         {"summarize", "Summary"}
     };
 
+    private static final String[] PROFILE_IDS = {"standard", "concise", "detailed", "polite", "direct"};
+    private static final String[] PROFILE_LABELS = {"Std", "Short", "Full", "Polite", "Direct"};
+
     private final Prefs prefs;
     private final LocalAiEngine engine;
     private final Host host;
 
-    private final TextView backBtn, titleTv, statusTv, unloadBtn;
+    private final TextView backBtn, titleTv, profileBtn, statusTv, unloadBtn;
     private final LinearLayout noticeWrap, mainWrap, actionRow, footerRow;
     private final TextView noticeTitle, noticeBody, noticeBtn;
     private final TextView srcTv, refreshSrcBtn;
     private final ScrollView outputScroll;
     private final TextView outputTv;
-    private final TextView stopBtn, replaceBtn, insertBtn, copyBtn;
+    private final TextView stopBtn, retryBtn, chainBtn, replaceBtn, insertBtn, copyBtn;
 
     private String selectedAction = "fix";
     private String capturedText = "";
     private boolean capturedWasSelection = false;
+    private boolean chainedInput = false;
     private String latestOutput = "";
     private boolean hasError = false;
     private boolean isRunning = false;
@@ -84,10 +91,16 @@ public class AiWritingDrawerView extends LinearLayout {
             host.closeDrawer();
         });
         titleTv = new TextView(ctx);
-        titleTv.setText("✨ Local AI");
+        titleTv.setText("✨ AI");
         titleTv.setTextSize(13f);
         titleTv.setTypeface(Typeface.DEFAULT_BOLD);
-        titleTv.setPadding(dp(ctx, 10), 0, dp(ctx, 6), 0);
+        titleTv.setPadding(dp(ctx, 8), 0, dp(ctx, 4), 0);
+
+        profileBtn = makeBtn(ctx, "Std", this::cycleProfile);
+        profileBtn.setTextSize(10f);
+        profileBtn.setPadding(dp(ctx, 7), dp(ctx, 3), dp(ctx, 7), dp(ctx, 3));
+        LayoutParams pLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+        pLp.setMarginEnd(dp(ctx, 4));
 
         statusTv = new TextView(ctx);
         statusTv.setTextSize(10f);
@@ -103,11 +116,14 @@ public class AiWritingDrawerView extends LinearLayout {
             updateButtons();
             Toast.makeText(getContext(), "Unloaded model from RAM", Toast.LENGTH_SHORT).show();
         });
+        unloadBtn.setTextSize(10f);
+        unloadBtn.setPadding(dp(ctx, 7), dp(ctx, 3), dp(ctx, 7), dp(ctx, 3));
         LayoutParams uLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
-        uLp.setMarginStart(dp(ctx, 5));
+        uLp.setMarginStart(dp(ctx, 4));
 
         header.addView(backBtn);
         header.addView(titleTv, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+        header.addView(profileBtn, pLp);
         header.addView(statusTv);
         header.addView(unloadBtn, uLp);
         addView(header);
@@ -163,6 +179,7 @@ public class AiWritingDrawerView extends LinearLayout {
         refreshSrcBtn.setPadding(dp(ctx, 8), dp(ctx, 2), dp(ctx, 8), dp(ctx, 2));
         refreshSrcBtn.setOnClickListener(v -> {
             host.feedback("key");
+            chainedInput = false;
             captureCurrentText();
             renderSourcePreview();
         });
@@ -204,11 +221,27 @@ public class AiWritingDrawerView extends LinearLayout {
             updateStatusBadge();
             updateButtons();
         });
+        retryBtn = makeBtn(ctx, "↻", () -> {
+            host.feedback("key");
+            if (!isRunning) runAction(selectedAction, false);
+        });
+        chainBtn = makeBtn(ctx, "↪ Chain", () -> {
+            host.feedback("key");
+            if (!isRunning && !latestOutput.trim().isEmpty() && !hasError) {
+                capturedText = latestOutput.trim();
+                capturedWasSelection = false;
+                chainedInput = true;
+                renderSourcePreview();
+                Toast.makeText(getContext(), "Loaded output — tap any action", Toast.LENGTH_SHORT).show();
+            }
+        });
         replaceBtn = makeBtn(ctx, "Replace", this::onReplaceClick);
         insertBtn = makeBtn(ctx, "Insert", this::onInsertClick);
         copyBtn = makeBtn(ctx, "Copy", this::onCopyClick);
 
         addFooterBtn(footerRow, stopBtn, true, ctx);
+        addFooterBtn(footerRow, retryBtn, true, ctx);
+        addFooterBtn(footerRow, chainBtn, true, ctx);
         addFooterBtn(footerRow, replaceBtn, true, ctx);
         addFooterBtn(footerRow, insertBtn, true, ctx);
         addFooterBtn(footerRow, copyBtn, false, ctx);
@@ -218,10 +251,37 @@ public class AiWritingDrawerView extends LinearLayout {
         refresh();
     }
 
+    private void cycleProfile() {
+        host.feedback("key");
+        String cur = prefs.getAiProfile();
+        int idx = 0;
+        for (int i = 0; i < PROFILE_IDS.length; i++) {
+            if (PROFILE_IDS[i].equalsIgnoreCase(cur)) { idx = i; break; }
+        }
+        int next = (idx + 1) % PROFILE_IDS.length;
+        prefs.setAiProfile(PROFILE_IDS[next]);
+        updateProfileBadge();
+        Toast.makeText(getContext(), "AI Style: " + PROFILE_LABELS[next], Toast.LENGTH_SHORT).show();
+    }
+
+    private void updateProfileBadge() {
+        Context ctx = getContext();
+        TypewriterTheme t = prefs.getTheme();
+        String cur = prefs.getAiProfile();
+        String lbl = "Std";
+        for (int i = 0; i < PROFILE_IDS.length; i++) {
+            if (PROFILE_IDS[i].equalsIgnoreCase(cur)) { lbl = PROFILE_LABELS[i]; break; }
+        }
+        profileBtn.setText(lbl);
+        boolean active = !"standard".equalsIgnoreCase(cur);
+        styleBtn(ctx, profileBtn, t, active, true);
+    }
+
     private void addFooterBtn(LinearLayout row, TextView b, boolean gapAfter, Context ctx) {
-        b.setPadding(dp(ctx, 6), dp(ctx, 7), dp(ctx, 6), dp(ctx, 7));
+        b.setPadding(dp(ctx, 4), dp(ctx, 7), dp(ctx, 4), dp(ctx, 7));
+        b.setTextSize(10.5f);
         LayoutParams lp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
-        if (gapAfter) lp.setMarginEnd(dp(ctx, 5));
+        if (gapAfter) lp.setMarginEnd(dp(ctx, 4));
         row.addView(b, lp);
     }
 
@@ -238,6 +298,7 @@ public class AiWritingDrawerView extends LinearLayout {
         setBackgroundColor(t.drawerBg);
         styleBtn(ctx, backBtn, t, false, true);
         styleBtn(ctx, unloadBtn, t, false, true);
+        updateProfileBadge();
         titleTv.setTextColor(t.text);
 
         if (host.isPasswordField()) {
@@ -268,7 +329,7 @@ public class AiWritingDrawerView extends LinearLayout {
         noticeWrap.setVisibility(GONE);
         mainWrap.setVisibility(VISIBLE);
 
-        if (!isRunning) {
+        if (!isRunning && !chainedInput) {
             captureCurrentText();
         }
         renderSourcePreview();
@@ -285,7 +346,7 @@ public class AiWritingDrawerView extends LinearLayout {
 
     private void captureCurrentText() {
         capturedWasSelection = host.hasSelection();
-        String s = host.captureSourceText(400);
+        String s = host.captureSourceText(1500);
         capturedText = s == null ? "" : s;
     }
 
@@ -294,7 +355,7 @@ public class AiWritingDrawerView extends LinearLayout {
             srcTv.setText("No text detected yet — type in the box then tap ↻");
         } else {
             String oneLine = capturedText.replace('\n', ' ').trim();
-            String prefix = capturedWasSelection ? "Selected: " : "Context: ";
+            String prefix = chainedInput ? "Chained: " : (capturedWasSelection ? "Selected: " : "Context: ");
             srcTv.setText(prefix + "\"" + oneLine + "\"");
         }
     }
@@ -313,7 +374,7 @@ public class AiWritingDrawerView extends LinearLayout {
             chip.setTypeface(Typeface.DEFAULT_BOLD);
             chip.setSingleLine(true);
             chip.setGravity(Gravity.CENTER);
-            chip.setPadding(dp(ctx, 12), dp(ctx, 6), dp(ctx, 12), dp(ctx, 6));
+            chip.setPadding(dp(ctx, 11), dp(ctx, 6), dp(ctx, 11), dp(ctx, 6));
             chip.setTextColor(act ? t.accentInk : t.text);
             chip.setBackground(KeyboardDrawers.roundBg(
                 act ? t.accentSoft : t.drawerCard,
@@ -324,7 +385,9 @@ public class AiWritingDrawerView extends LinearLayout {
                 host.feedback("key");
                 selectedAction = id;
                 renderActionChips();
-                runAction(id);
+                boolean shouldRecapture = !chainedInput;
+                chainedInput = false;
+                runAction(id, shouldRecapture);
             });
             LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
             if (i < ACTIONS.length - 1) lp.setMarginEnd(dp(ctx, 6));
@@ -335,14 +398,18 @@ public class AiWritingDrawerView extends LinearLayout {
     public void triggerAction(String actionId) {
         if (actionId == null || actionId.isEmpty()) return;
         selectedAction = actionId;
+        chainedInput = false;
+        capturedText = "";
         refresh();
         if (!host.isPasswordField() && engine.hasImportedModel()) {
-            runAction(actionId);
+            runAction(actionId, true);
         }
     }
 
-    private void runAction(String actionId) {
-        captureCurrentText();
+    private void runAction(String actionId, boolean recapture) {
+        if (recapture || capturedText.trim().isEmpty()) {
+            captureCurrentText();
+        }
         renderSourcePreview();
         if (capturedText.trim().isEmpty()) {
             hasError = true;
@@ -410,7 +477,7 @@ public class AiWritingDrawerView extends LinearLayout {
             outputTv.setText(latestOutput);
             outputTv.setTextColor(t.text);
         } else if (!hasError) {
-            outputTv.setText("Tap Fix, Rewrite, Pro, Friendly, Hinglish, or Summary to edit your text privately on-device.");
+            outputTv.setText("Tap Fix, Rewrite, Pro, Reply, Expand, Translate, Hinglish, or Summary — 100% private & offline.");
             outputTv.setTextColor(t.muted);
         }
     }
@@ -434,11 +501,16 @@ public class AiWritingDrawerView extends LinearLayout {
         Context ctx = getContext();
         TypewriterTheme t = prefs.getTheme();
         boolean hasOut = !latestOutput.trim().isEmpty() && !hasError;
+        boolean hasSrc = !capturedText.trim().isEmpty();
         stopBtn.setVisibility(isRunning ? VISIBLE : GONE);
+        retryBtn.setVisibility(isRunning ? GONE : VISIBLE);
+        chainBtn.setVisibility(isRunning ? GONE : VISIBLE);
         replaceBtn.setVisibility(isRunning ? GONE : VISIBLE);
         insertBtn.setVisibility(isRunning ? GONE : VISIBLE);
         copyBtn.setVisibility(isRunning ? GONE : VISIBLE);
         styleBtn(ctx, stopBtn, t, true, true);
+        styleBtn(ctx, retryBtn, t, false, hasSrc);
+        styleBtn(ctx, chainBtn, t, false, hasOut);
         styleBtn(ctx, replaceBtn, t, true, hasOut);
         styleBtn(ctx, insertBtn, t, false, hasOut);
         styleBtn(ctx, copyBtn, t, false, hasOut);

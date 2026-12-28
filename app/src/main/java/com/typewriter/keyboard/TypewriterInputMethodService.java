@@ -137,7 +137,10 @@ public class TypewriterInputMethodService extends InputMethodService {
             @Override public void onStateChanged(boolean listening, String status) {
                 uiHandler.post(() -> {
                     if (toolbar != null) toolbar.setVoiceActive(listening);
-                    if (voiceDrawer != null) voiceDrawer.setVoiceState(listening, status);
+                    if (voiceDrawer != null) {
+                        if (voiceEngine != null) voiceDrawer.setNcBadge(voiceEngine.getNoiseCancelBadge());
+                        voiceDrawer.setVoiceState(listening, status);
+                    }
                 });
             }
             @Override public void onRmsLevel(float normalized0to1) {
@@ -174,7 +177,38 @@ public class TypewriterInputMethodService extends InputMethodService {
                 }
                 uiHandler.post(() -> {
                     commitVoiceText(finalBest, false);
-                    if (voiceDrawer != null) voiceDrawer.setFinalResult(finalBest, polishedAlts);
+                    if (voiceDrawer != null) voiceDrawer.setFinalResult(best, finalBest, polishedAlts);
+                    // Optional local LLM grammar polish right after dictation (100% offline on-device)
+                    if (prefs.isVoiceAiPolish() && !isPasswordField && !finalBest.trim().isEmpty()) {
+                        final LocalAiEngine ai = LocalAiEngine.getInstance(TypewriterInputMethodService.this);
+                        if (ai.hasImportedModel()) {
+                            final String aiAction = "hinglish".equals(mode) ? "hinglish" : "fix";
+                            final String expectedTail = finalBest.trim();
+                            if (voiceDrawer != null) voiceDrawer.setVoiceState(voiceEngine != null && voiceEngine.isListening(), "✨ AI polishing grammar…");
+                            ai.generate(aiAction, expectedTail, new LocalAiEngine.GenerateCallback() {
+                                @Override public void onStatus(String status) {}
+                                @Override public void onPartial(String fullText) {}
+                                @Override public void onComplete(String fullText) {
+                                    if (fullText != null && !fullText.trim().isEmpty() && !fullText.trim().equals(expectedTail)) {
+                                        String curBefore = currentTextForLookup(expectedTail.length() + 4);
+                                        if (curBefore != null && curBefore.trim().endsWith(expectedTail)) {
+                                            commitVoiceText(fullText.trim(), true);
+                                        }
+                                        if (voiceDrawer != null) {
+                                            voiceDrawer.setFinalResult(best, fullText.trim(), polishedAlts);
+                                            voiceDrawer.setVoiceState(voiceEngine != null && voiceEngine.isListening(), "✨ AI grammar fixed");
+                                        }
+                                    }
+                                }
+                                @Override public void onError(String message) {
+                                    if (voiceDrawer != null) {
+                                        voiceDrawer.setVoiceState(voiceEngine != null && voiceEngine.isListening(), "Flow polished (AI skipped)");
+                                    }
+                                }
+                                @Override public void onCancelled() {}
+                            });
+                        }
+                    }
                 });
             }
             @Override public void onError(String message, boolean needsPermission) {
@@ -550,6 +584,11 @@ public class TypewriterInputMethodService extends InputMethodService {
             showDrawer("ai");
             if (aiDrawer != null) aiDrawer.triggerAction("fix");
         };
+        voiceDrawer.onSettingsChanged = () -> {
+            if (voiceEngine != null && voiceEngine.isListening()) {
+                voiceEngine.restartWithNewSettings();
+            }
+        };
         voiceDrawer.setVisibility(View.GONE);
 
         // v2.0.0 Pro Tools Drawers
@@ -717,12 +756,22 @@ public class TypewriterInputMethodService extends InputMethodService {
                         return true;
                     }
                     if (originalText == null || originalText.isEmpty()) return false;
-                    CharSequence live = ic.getTextBeforeCursor(originalText.length(), 0);
-                    if (live == null || !live.toString().equals(originalText)) return false;
+                    CharSequence liveCs = ic.getTextBeforeCursor(originalText.length() + 2, 0);
+                    if (liveCs == null) return false;
+                    String liveStr = liveCs.toString().replace("\r\n", "\n");
+                    String origNorm = originalText.replace("\r\n", "\n");
+                    int delLen = -1;
+                    if (liveStr.endsWith(origNorm)) {
+                        delLen = origNorm.length();
+                    } else if (liveStr.trim().endsWith(origNorm.trim()) && !origNorm.trim().isEmpty()) {
+                        int idx = liveStr.lastIndexOf(origNorm.trim());
+                        if (idx >= 0) delLen = liveStr.length() - idx;
+                    }
+                    if (delLen <= 0) return false;
                     markSelfEdit();
                     ic.beginBatchEdit();
                     try {
-                        ic.deleteSurroundingText(originalText.length(), 0);
+                        ic.deleteSurroundingText(delLen, 0);
                         ic.commitText(replacement, 1);
                     } finally {
                         try { ic.endBatchEdit(); } catch (Exception ignored) {}

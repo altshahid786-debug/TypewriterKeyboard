@@ -40,7 +40,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Clean tabbed companion app for Typewriter Keyboard (v2.6.0).
+ * Clean tabbed companion app for Typewriter Keyboard (v2.7.0).
  * Organizes Setup/Preview, Themes, Languages, Local AI, and Settings into 5 focused tabs
  * with crisp capsule switches, balanced whitespace, and zero clutter.
  */
@@ -91,7 +91,7 @@ public class MainActivity extends Activity {
 
     // AI Tab views
     private TextView aiStatusPill, aiModelNameTv, aiModelMetaTv, aiImportBtn, aiLoadBtn, aiUnloadBtn, aiRemoveBtn;
-    private LinearLayout aiProgressWrap, aiModelActionsRow, aiCatalogWrap, aiBackendRow, aiUnloadRow;
+    private LinearLayout aiProgressWrap, aiModelActionsRow, aiCatalogWrap, aiBackendRow, aiProfileRow, aiUnloadRow;
     private ProgressBar aiProgressBar;
     private TextView aiProgressTv, aiCancelImportBtn;
     private EditText aiSandboxInput, aiCustomPromptInput;
@@ -333,7 +333,7 @@ public class MainActivity extends Activity {
         ft.setGravity(Gravity.CENTER);
 
         TextView fs = new TextView(this);
-        fs.setText("Developed by Md Shahid · v2.6.0");
+        fs.setText("Developed by Md Shahid · v2.7.0");
         fs.setTextSize(11f);
         fs.setTextColor(INK_SOFT);
         fs.setGravity(Gravity.CENTER);
@@ -914,6 +914,7 @@ public class MainActivity extends Activity {
         page.addView(sectionLabel("Runtime Settings"));
         LinearLayout cfgCard = makeCard(16, 12);
         aiBackendRow = addChoiceSection(cfgCard, "Backend Acceleration", false);
+        aiProfileRow = addChoiceSection(cfgCard, "Writing Profile", true);
         aiUnloadRow = addChoiceSection(cfgCard, "Idle Auto-Unload", true);
         TextView cfgHint = new TextView(this);
         cfgHint.setText("Auto tries GPU (OpenCL) first and falls back to CPU if unsupported. Auto-unload frees memory when AI isn't in use.");
@@ -966,7 +967,8 @@ public class MainActivity extends Activity {
 
         String[][] sbActions = {
             {"fix", "Fix"}, {"rewrite", "Rewrite"}, {"professional", "Pro"},
-            {"friendly", "Friendly"}, {"simplify", "Simplify"}, {"complete", "Complete"},
+            {"friendly", "Friendly"}, {"reply", "Reply"}, {"expand", "Expand"},
+            {"translate", "Translate"}, {"simplify", "Simplify"}, {"complete", "Complete"},
             {"bullets", "Bullets"}, {"hinglish", "Hinglish"}, {"summarize", "Summary"}
         };
         for (int i = 0; i < sbActions.length; i++) {
@@ -1340,14 +1342,23 @@ public class MainActivity extends Activity {
                 renderAiTab();
             }, 12f);
 
+        renderChoiceRow(aiProfileRow,
+            new String[]{"standard", "concise", "detailed", "polite", "direct"},
+            new String[]{"Std", "Short", "Full", "Polite", "Direct"},
+            prefs.getAiProfile(),
+            id -> {
+                prefs.setAiProfile(id);
+                renderAiTab();
+            }, 10.5f);
+
         renderChoiceRow(aiUnloadRow,
-            new String[]{"30", "60", "120", "300"},
-            new String[]{"30s", "60s", "2m", "5m"},
+            new String[]{"30", "60", "120", "300", "600"},
+            new String[]{"30s", "60s", "2m", "5m", "10m"},
             String.valueOf(prefs.getAiIdleUnloadSec()),
             id -> {
                 try { prefs.setAiIdleUnloadSec(Integer.parseInt(id)); } catch (Exception ignored) {}
                 renderAiTab();
-            }, 12f);
+            }, 11.5f);
         refreshHomeSummary();
     }
 
@@ -1996,7 +2007,7 @@ public class MainActivity extends Activity {
     }
 
     private void showLicensesDialog() {
-        String msg = "Typewriter Keyboard v2.6.0\n"
+        String msg = "Typewriter Keyboard v2.7.0\n"
             + "Copyright © 2026 Md Shahid\n\n"
             + "• App License (v2.5.0+): GNU GPL v3.0 or later (GPL-3.0-or-later).\n"
             + "• Historical Releases (v1.0.0–v2.4.0): MIT License (permissions remain intact).\n"
@@ -2378,6 +2389,10 @@ public class MainActivity extends Activity {
 
         java.util.List<TypewriterTheme> shown = new java.util.ArrayList<>();
         java.util.List<TypewriterTheme> rest = new java.util.ArrayList<>();
+        if (!"cinematic".equals(themeFilter)) {
+            TypewriterTheme.syncCustom(prefs);
+            shown.add(TypewriterTheme.getCustom());
+        }
         for (TypewriterTheme t : TypewriterTheme.ALL) {
             boolean isCin = TypewriterTheme.isCinematic(t);
             if ("classic".equals(themeFilter) && isCin) continue;
@@ -2591,22 +2606,28 @@ public class MainActivity extends Activity {
 
         addSwitchList(voiceTogglesWrap,
             new String[]{
-                "Whisper Boost",
-                "Auto-Listen",
+                "Noise Cancellation (DSP + HAL)",
+                "Whisper Boost (Soft Speech)",
+                "Auto-Listen (Continuous)",
                 "Remove Fillers & Stutters",
-                "Smart Auto-Punctuation"
+                "Smart Grammar & Punctuation",
+                "AI Voice Grammar Fix (Local LLM)"
             },
             new boolean[]{
+                prefs.isVoiceNoiseCancel(),
                 prefs.isWhisperMode(),
                 prefs.isContinuousVoice(),
                 prefs.isVoiceCleanFillers(),
-                prefs.isVoiceAutoPunct()
+                prefs.isVoiceAutoPunct(),
+                prefs.isVoiceAiPolish()
             },
             new Runnable[]{
+                () -> prefs.setVoiceNoiseCancel(!prefs.isVoiceNoiseCancel()),
                 () -> prefs.setWhisperMode(!prefs.isWhisperMode()),
                 () -> prefs.setContinuousVoice(!prefs.isContinuousVoice()),
                 () -> prefs.setVoiceCleanFillers(!prefs.isVoiceCleanFillers()),
-                () -> prefs.setVoiceAutoPunct(!prefs.isVoiceAutoPunct())
+                () -> prefs.setVoiceAutoPunct(!prefs.isVoiceAutoPunct()),
+                () -> prefs.setVoiceAiPolish(!prefs.isVoiceAiPolish())
             },
             this::renderVoiceControls);
     }

@@ -300,7 +300,13 @@ public class Prefs {
     public boolean isVoiceCleanFillers() { return sp.getBoolean("voice_clean_fillers", true); }
     public void setVoiceCleanFillers(boolean v) { sp.edit().putBoolean("voice_clean_fillers", v).apply(); }
 
-    // --- v2.3.0 Local LiteRT-LM AI Model Settings ---
+    public boolean isVoiceNoiseCancel() { return sp.getBoolean("voice_noise_cancel", true); }
+    public void setVoiceNoiseCancel(boolean v) { sp.edit().putBoolean("voice_noise_cancel", v).apply(); }
+
+    public boolean isVoiceAiPolish() { return sp.getBoolean("voice_ai_polish", false); }
+    public void setVoiceAiPolish(boolean v) { sp.edit().putBoolean("voice_ai_polish", v).apply(); }
+
+    // --- v2.3.0+ Local LiteRT-LM AI Model Settings ---
     public String getAiModelPath() { return sp.getString("ai_model_path", ""); }
     public void setAiModelPath(String v) { sp.edit().putString("ai_model_path", v == null ? "" : v).apply(); }
 
@@ -316,7 +322,13 @@ public class Prefs {
         sp.edit().putString("ai_backend", clean).apply();
     }
 
-    public int getAiIdleUnloadSec() { return sp.getInt("ai_idle_unload_sec", 60); }
+    public String getAiProfile() { return sp.getString("ai_profile", "standard"); } // standard | concise | detailed | polite | direct
+    public void setAiProfile(String v) {
+        String clean = (v == null || v.isEmpty()) ? "standard" : v;
+        sp.edit().putString("ai_profile", clean).apply();
+    }
+
+    public int getAiIdleUnloadSec() { return sp.getInt("ai_idle_unload_sec", 120); }
     public void setAiIdleUnloadSec(int sec) { sp.edit().putInt("ai_idle_unload_sec", Math.max(15, sec)).apply(); }
 
     public void clearAiModel() {
