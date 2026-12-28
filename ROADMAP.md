@@ -1,402 +1,682 @@
-# Typewriter Keyboard — Future Development Roadmap
+# Typewriter Keyboard — The Ultimate Feature Expansion Roadmap
 
-*The next chapter of Typewriter Keyboard.*
+**Project:** Typewriter Keyboard  
+**Platform:** Android  
+**Development direction:** Customisation, Productivity, Intelligence, Accessibility and Performance
 
-This document outlines planned features, experimental ideas, technical improvements, and long-term goals for Typewriter Keyboard.
-
-The vision is to transform Typewriter Keyboard into a highly customisable, intelligent, and privacy-conscious Android keyboard while preserving its distinctive mechanical typewriter identity.
-
-> Everything listed below is a **proposed improvement or future development task**, not a statement of currently available functionality.
+> Everything listed below is a **planned direction, proposed improvement, or future development task**, not a statement of currently available functionality. For what is already shipped today, see [README.md](README.md). For the pre-`v2.5.0` `GPL-3.0-or-later` audit checklist, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
 
-## 1. AI-Powered Writing Assistant
+## Current Baseline (`v2.4.0`) vs. Roadmap
 
-One of the biggest planned upgrades is introducing AI directly into the keyboard.
-
-### Offline AI
-Explore lightweight on-device language models such as Google's Gemma.
-
-Potential features:
-- Grammar correction.
-- Sentence rewriting.
-- Spelling correction.
-- Sentence completion.
-- Professional writing mode.
-- Friendly writing mode.
-- Text simplification.
-- Sentence summarisation.
-- Hinglish correction.
-- Context-aware suggestions.
-
-### Online AI
-Introduce optional cloud-based AI providers.
-
-Potential features:
-- Advanced grammar correction.
-- Long-form rewriting.
-- Advanced translation.
-- Tone adjustment.
-- Email and message drafting.
-- Intelligent text summarisation.
-- Multilingual writing assistance.
-
-### Hybrid AI Architecture
-- Automatically distinguish between offline and online capabilities.
-- Allow users to select their preferred AI provider.
-- Support Bring Your Own API Key (BYOK).
-- Provide configurable API usage limits.
-- Allow users to disable cloud processing entirely.
-- Never transmit typed content without an explicit user action.
-
-**Goal:** Make AI assistance accessible without requiring the developer to pay for every user request.
+| Area | Already in `v2.4.0` | Planned Next (Below) |
+| :--- | :--- | :--- |
+| **Themes & Appearance** | 53 themes (26 Classic + 27 Cinematic Dark), 12 backspace accents, Auto-Dark match | Custom Theme Creator, HEX/RGB/HSL/wheel picker, gradients, per-key styling, Background Image Studio, theme import/export |
+| **Sound & Haptics** | 5 synthesized switch packs, 3 volume levels, 3 haptic feel depths | Custom sound pack import, randomized variations, per-key haptics, optional mechanical animations |
+| **Typing & Cursor** | Spacebar cursor scrubbing, 2D Cursor D-Pad, SHARK² Glide, auto-contractions/punctuation | Text expansion shortcuts, full Personal Dictionary editor/import/export, sentence delete, multilingual Glide |
+| **Clipboard & Tools** | 40-item history, pin/unpin, 6 starter snippets, basic Calculator, NumPad, Symbols, Fonts, Kaomoji | Clipboard 2.0 (search, folders, edit, expiry, OTP/password exclusion, URL/email/code detection), scientific calc, Date/Time insert, Emoji search |
+| **On-Device AI** | LiteRT-LM `0.20.0`, one-tap HF downloader (Pause/Resume), BYO picker, 9 actions + custom prompt, Voice Polish | AI Profiles, Custom AI Actions, AI Translation, RAM/device compatibility checker, model switching |
+| **Layout & Toolbar** | Height/spacing/shape presets, top number row, One-Handed, Split Landscape, fixed toolbar + `✨ AI` | Reorderable/customizable toolbar, Floating & Compact keyboards, granular width/radius/margin controls |
+| **Ecosystem & Privacy** | Incognito Mode, password-field pause, explicit filter, `PRIVACY.md` | High-contrast & screen-reader accessibility, local/encrypted backup & restore, Typewriter Labs, GPL audit cleanup (`THIRD_PARTY_NOTICES.md`) |
 
 ---
 
-## 2. Advanced Theme Studio
+## 1. Vision
 
-Turn keyboard personalisation into a complete creative experience.
+Transform Typewriter Keyboard into a complete, highly customisable Android keyboard ecosystem.
 
-Planned improvements:
-- Custom key colours.
-- Independent background and key colours.
-- Custom accent colours.
-- Gradient themes.
-- Custom keyboard fonts.
-- Adjustable key borders.
-- Key transparency controls.
-- Custom background images.
-- Texture selection.
+The goal is to deliver:
+- A beautiful and distinctive typing experience.
+- Extensive visual customisation.
+- Advanced productivity tools.
+- Powerful offline and online AI capabilities.
+- Intelligent typing assistance.
+- Smooth performance on low-end and high-end Android devices.
+- Privacy-first functionality.
+- An ecosystem where users can customise almost everything.
+
+Every feature should be optional, lightweight and designed with usability in mind.
+
+---
+
+## 2. Advanced Theme Engine
+
+The theme engine should become one of the biggest selling points of Typewriter Keyboard.
+
+### 2.1 Custom Theme Creator
+Allow users to create themes from scratch.
+
+Customisable elements:
+- Keyboard background.
+- Individual key background.
+- Special key background.
+- Text colour.
+- Secondary character colour.
+- Key borders.
+- Key shadows.
+- Key corner radius.
+- Key spacing.
+- Key transparency.
+- Toolbar background.
+- Toolbar icon colours.
+- Popup key colours.
+- Suggestion strip colours.
+- Spacebar appearance.
+- Enter and backspace colours.
+
+Include a live preview while editing.
+
+### 2.2 Advanced Colour Customisation
+Add a complete colour picker with:
+- HEX input.
+- RGB controls.
+- HSL controls.
+- Colour wheel.
+- Gradient backgrounds.
+- Transparency slider.
+- Custom colour palettes.
+- Recently used colours.
+- Favourite colours.
+
+Allow independent colour configuration for every keyboard component.
+
+### 2.3 Gradient Themes
+Support:
+- Linear gradients.
+- Radial gradients.
+- Multi-colour gradients.
+- Animated gradients (optional).
+- Gradient direction controls.
+- Custom gradient stops.
+
+### 2.4 Material and Modern Themes
+Introduce themes inspired by different visual design philosophies.
+
+Suggested themes:
+1. Material You.
+2. Material Dark.
+3. AMOLED Black.
+4. Minimal White.
+5. Glassmorphism.
+6. Neumorphism.
+7. Cyberpunk.
+8. Synthwave.
+9. Retro Terminal.
+10. Minimalist Grey.
+11. Midnight Blue.
+12. Ocean Blue.
+13. Forest Green.
+14. Sunset Orange.
+15. Rose Gold.
+16. Lavender Dream.
+17. Cherry Blossom.
+18. Arctic Frost.
+19. Carbon Fibre.
+20. Titanium.
+
+### 2.5 Typewriter Collection
+Preserve the original identity of the application with additional mechanical themes.
+
+Suggested designs:
+- Classic Vintage.
+- Antique Brass.
+- Royal Typewriter.
+- Midnight Typewriter.
+- Industrial Steel.
+- Mechanical Purple.
+- Emerald Machine.
+- Burgundy Leather.
+- Ivory Keys.
+- Retro Office.
+- Steampunk.
+- Old Library.
+
+### 2.6 Per-Key Customisation
+Allow users to customise individual keys.
+
+Features:
+- Different colours for individual keys.
+- Individual key transparency.
+- Custom borders.
+- Custom shadows.
+- Different shapes.
+- Custom key labels.
+- Special key highlighting.
+
+Allow saving and sharing individual theme configurations.
+
+---
+
+## 3. Background and Appearance Studio
+
+Give users more freedom over the keyboard's overall appearance.
+
+Features:
+- Custom image backgrounds.
+- Gallery image selection.
+- Built-in background collection.
+- Background blur.
+- Background opacity.
+- Background brightness.
+- Background saturation.
+- Background tint.
+- Background positioning.
+- Background scaling.
+- Optional animated backgrounds.
+
+Add a dedicated wallpaper-to-keyboard feature that automatically generates complementary key and text colours from an image.
+
+---
+
+## 4. Mechanical Typing Experience
+
+The typewriter identity should be more than visual decoration.
+
+### 4.1 Sound Engine
+Introduce an advanced typing sound system.
+
+Include:
+- Classic mechanical typewriter.
+- Modern mechanical keyboard.
+- Soft mechanical switches.
+- Vintage office typewriter.
+- Silent typing.
 - Custom sound packs.
-- Theme import and export.
-- Community-created themes.
-- Theme sharing through QR codes or files.
-- Animated keyboard backgrounds.
+- Individual sound profiles.
+- Adjustable sound volume.
+- Randomised mechanical key sounds.
+- Different sounds for spacebar, enter and backspace.
 
-### Advanced Personalisation
-Allow users to customise individual keyboard elements rather than choosing only predefined themes.
+Allow users to import their own legally usable sound packs.
+
+### 4.2 Haptic Engine
+Customise:
+- Keypress vibration.
+- Spacebar vibration.
+- Backspace vibration.
+- Enter vibration.
+- Long-press vibration.
+- Vibration intensity.
+- Haptic duration.
+
+Provide presets for light, medium and strong feedback.
+
+### 4.3 Mechanical Animation
+Optional visual effects:
+- Animated key depression.
+- Mechanical spring movement.
+- Subtle key bounce.
+- Typewriter carriage movement.
+- Special enter-key animation.
+- Mechanical key-release animation.
+
+All animations must be performance-conscious and independently configurable.
 
 ---
 
-## 3. Smart Keyboard Profiles
+## 5. Advanced Typing Features
 
-Introduce multiple keyboard profiles.
+### 5.1 Cursor Control
+- Swipe on spacebar to move the cursor.
+- Long-press spacebar for cursor mode.
+- Selection mode.
+- Word-level navigation.
+- Beginning and end of text shortcuts.
+- Improved text editing gestures.
+
+### 5.2 Gesture Typing
+Continue improving swipe typing.
+- Continuous finger movement across keys.
+- Word prediction.
+- Multilingual gesture recognition.
+- Personalised gesture dictionary.
+- Adjustable gesture sensitivity.
+
+### 5.3 Text Expansion
+Allow users to create custom shortcuts.
 
 Examples:
-- Work Mode.
-- Personal Mode.
-- Minimal Mode.
-- Gaming Mode.
-- Privacy Mode.
-- Multilingual Mode.
 
-Each profile could have its own:
-- Theme.
-- Sound settings.
-- Autocorrect configuration.
-- Language selection.
-- Toolbar arrangement.
-- Suggestion preferences.
+| Shortcut | Expanded text |
+| :--- | :--- |
+| `@@` | Personal email |
+| `addr` | Saved address |
+| `ty` | Thank you! |
+| `sig` | Custom signature |
 
-Allow quick switching between profiles.
+Additional capabilities:
+- Multiple expansion profiles.
+- Date and time variables.
+- Custom templates.
+- Import and export shortcuts.
 
----
-
-## 4. Advanced Typing Intelligence
-
-Improve the existing typing experience.
-
-Planned features:
-- Better word prediction.
-- Context-aware suggestions.
-- Improved next-word prediction.
-- Personalised vocabulary learning.
-- Better Hinglish prediction.
-- Custom word dictionaries.
-- Name and place recognition.
-- Better handling of abbreviations.
-- Improved autocorrection.
-- Sentence-level prediction.
-- User-controlled prediction sensitivity.
-
-### Smart Personal Dictionary
-Allow users to:
+### 5.4 Personal Dictionary
 - Add custom words.
-- Import vocabulary.
-- Export vocabulary.
-- Organise words into categories.
-- Exclude selected words from learning.
-- Reset learned vocabulary.
+- Remove unwanted suggestions.
+- Import dictionaries.
+- Export dictionaries.
+- Learn frequently typed words.
+- Support names and technical terminology.
 
-All learning preferences should be transparent and user-controlled.
+### 5.5 Advanced Editing
+- Undo and redo where supported.
+- Select all.
+- Copy and paste shortcuts.
+- Delete previous word.
+- Delete previous sentence.
+- Text selection gestures.
+- Quick punctuation insertion.
 
 ---
 
-## 5. Advanced Multilingual Support
+## 6. Clipboard Manager 2.0
 
-Expand the multilingual experience.
+Expand clipboard functionality into a complete productivity system.
 
-Potential additions:
-- Better Hindi-English mixed typing.
-- Punjabi-English mixed typing.
-- Urdu-English mixed typing.
-- Automatic language detection.
-- Multilingual sentence prediction.
-- Language-specific autocorrection.
-- Improved transliteration.
-- Custom language combinations.
+Features:
+- Search clipboard history.
+- Pin unlimited important entries.
+- Create clipboard folders.
+- Organise snippets into categories.
+- Favourite entries.
+- Edit saved snippets.
+- Duplicate detection.
+- Automatic clipboard categorisation.
+- Quick insertion.
+- Clipboard backup and restoration.
+- Custom expiration periods.
+
+Additional intelligence:
+- Automatically identify URLs.
+- Recognise email addresses.
+- Recognise phone numbers.
+- Detect OTP-like content.
+- Identify addresses.
+- Identify copied code snippets.
+
+Privacy:
+- Automatically exclude sensitive clipboard content where possible (including Android 13+ `EXTRA_IS_SENSITIVE` and password-field copies).
+- Never retain passwords or OTPs unnecessarily.
+- Provide manual deletion.
+- Provide automatic expiration settings.
+
+---
+
+## 7. AI Assistant Expansion
+
+Build upon the existing local AI implementation and LiteRT-LM integration.
+
+The AI assistant should support offline functionality wherever technically possible.
+
+### 7.1 Writing Tools
+- Fix grammar.
+- Rewrite text.
+- Professional writing.
+- Friendly writing.
+- Simplify text.
+- Complete sentences.
+- Expand paragraphs.
+- Summarise text.
+- Change writing tone.
+- Improve clarity.
+- Correct punctuation.
+- Generate replies.
+
+### 7.2 AI Translation
+- Translate selected text.
+- Translate typed messages.
+- Detect source language automatically.
+- Support offline translation models where available.
+- Preserve formatting.
+- Allow custom translation instructions.
+
+### 7.3 AI Profiles
+Allow users to create personalised AI behaviour profiles.
+
+Examples:
+- **Professional Mode** — Formal and polished responses.
+- **Casual Mode** — Natural and conversational responses.
+- **Academic Mode** — Structured and academically appropriate writing.
+- **Creative Mode** — Expressive and imaginative writing.
+- **Custom Mode** — User-defined instructions.
+
+### 7.4 Custom AI Actions
+Allow users to create their own AI commands.
+
+Each action should support:
+- Custom name.
+- Custom icon.
+- Custom instructions.
+- Preferred model.
+- Output behaviour.
+- Optional system prompt.
+
+### 7.5 AI Model Manager
+Introduce a dedicated model management interface.
+
+Features:
+- Download supported models.
+- Remove downloaded models.
+- Display model size.
+- Display model information.
+- Show download progress.
+- Check device compatibility.
+- Model availability status.
+- CPU/GPU selection where supported.
+- Memory usage information.
+- Model switching.
+- Model loading and unloading.
+
+Support both online and offline AI providers through clearly separated integrations. Never download or load a model without user consent.
+
+---
+
+## 8. Toolbar Customisation
+
+Make the toolbar completely configurable.
+
+Allow users to:
+- Add tools.
+- Remove tools.
+- Reorder tools.
+- Change icons.
+- Change toolbar height.
+- Change toolbar background.
+- Change icon size.
+- Enable or disable separators.
+
+Potential toolbar tools:
+- Calculator.
+- AI assistant.
+- Clipboard.
+- Translation.
+- GIF.
+- Emoji.
+- Voice typing.
+- Text expansion.
+- Symbols.
+- Calendar.
+- Date and time.
+- Custom shortcuts.
+
+Add a favourites section for frequently used tools.
+
+---
+
+## 9. Built-in Productivity Tools
+
+### 9.1 Calculator
+- Basic calculations.
+- Scientific calculations.
+- Inline calculation results.
+- Quick insertion into text.
+
+### 9.2 Date and Time
+Quickly insert:
+- Current date.
+- Current time.
+- Full date and time.
+- Custom date formats.
+- Relative date shortcuts.
+
+### 9.3 Symbol Library
+- Mathematical symbols.
+- Currency symbols.
+- Scientific symbols.
+- Arrows.
+- Special characters.
+- Unicode symbols.
+- Custom symbol collections.
+
+### 9.4 Emoji Improvements
+- Emoji search.
+- Recently used emojis.
+- Emoji favourites.
+- Emoji categories.
+- Kaomoji.
+- Text-based emoticons.
+
+---
+
+## 10. Layout and Keyboard Customisation
+
+Allow complete control over keyboard geometry.
+
+Settings:
+- Keyboard height.
+- Keyboard width.
+- Key height.
+- Key width.
+- Key spacing.
+- Keyboard margins.
+- Corner radius.
+- Number row visibility.
+- Number row height.
+- Bottom row layout.
+- Toolbar height.
+
+Additional layouts:
+- One-handed left.
+- One-handed right.
+- Floating keyboard.
+- Compact keyboard.
+- Split keyboard where supported.
+- Custom key arrangements.
+
+---
+
+## 11. Language and Multilingual Improvements
+
+- Additional language layouts.
+- Multiple active languages.
 - Quick language switching.
-- Improved regional vocabulary.
+- Automatic language detection.
+- Multilingual dictionary.
+- Language-specific punctuation.
+- Custom language layouts.
+- Personalised suggestions for each language.
 
-### Multilingual AI
-Explore models capable of understanding mixed-language sentences instead of treating every language independently.
-
----
-
-## 6. Next-Generation Voice Typing
-
-Improve voice input with:
-- Automatic punctuation.
-- Better speech-to-text accuracy.
-- Hinglish recognition.
-- Multilingual voice input.
-- Voice command support.
-- Text formatting commands.
-- Spoken punctuation recognition.
-- Optional AI-based speech cleanup.
-- Automatic sentence capitalisation.
-
-Voice processing should clearly indicate whether it is local or cloud-based.
+Preserve existing language support and avoid breaking existing layouts.
 
 ---
 
-## 7. Advanced Clipboard Manager
+## 12. Accessibility
 
-Transform clipboard history into a productivity tool.
+Accessibility must be treated as a core feature.
 
-Planned features:
-- Pinned clipboard entries.
-- Clipboard folders.
-- Searchable history.
-- Favourite snippets.
-- Custom text templates.
-- Frequently used phrases.
-- Clipboard editing.
-- Clipboard export and import.
-- Automatic expiry.
-- Sensitive-content exclusion.
-- Optional local encryption.
+Include:
+- High-contrast themes.
+- Adjustable key sizes.
+- Larger text.
+- Reduced animation mode.
+- Adjustable haptic feedback.
+- Clear visual feedback.
+- Colour-blind-friendly palettes.
+- Screen reader compatibility.
+- Accessibility-aware keyboard navigation.
 
 ---
 
-## 8. Mechanical Experience 2.0
+## 13. Privacy and Security
 
-Make the typewriter identity even more distinctive.
+Typewriter Keyboard should follow a privacy-first approach.
 
-Planned improvements:
-- Multiple mechanical sound profiles.
-- Individual keypress sound variations.
-- Custom carriage-return sounds.
-- Optional typewriter bell.
-- Adjustable sound intensity.
-- Independent sound controls.
-- Customisable haptic feedback.
-- Mechanical animation effects.
-- Optional paper and carriage animations.
-- Different sound profiles for different themes.
+Requirements:
+- No unnecessary collection of typed text.
+- No unnecessary analytics.
+- Local processing whenever possible.
+- Transparent online AI usage.
+- Clear model download permissions.
+- Secure storage for personal dictionaries and settings.
+- Clipboard privacy controls.
+- Sensitive-field awareness.
+- No unnecessary network permissions.
 
-All effects should be optional to avoid affecting typing performance.
-
----
-
-## 9. Typing Analytics
-
-Introduce an optional personal typing dashboard.
-
-Potential statistics:
-- Words typed per day.
-- Average typing speed.
-- Typing activity.
-- Most-used languages.
-- Frequently used words.
-- Typing accuracy estimates.
-- Personal typing milestones.
-- Weekly and monthly summaries.
-
-All statistics should be calculated locally wherever possible.
-
-Do not collect or upload users' private typing content for analytics.
+Users should always understand which features require an internet connection.
 
 ---
 
-## 10. Productivity Expansion
+## 14. Backup and Restoration
 
-Expand the keyboard's built-in utility system.
+Implement a complete settings backup system.
 
-Potential tools:
-- Advanced text snippets.
-- Custom text shortcuts.
-- Smart formatting.
-- Date and time insertion.
-- Unit conversion.
-- Currency conversion.
-- Advanced calculator.
-- Character counter.
-- Word counter.
-- Text case conversion.
-- Markdown shortcuts.
-- Special character collections.
-- Customisable quick-access toolbar.
+Back up:
+- Themes.
+- Custom colour palettes.
+- Keyboard layouts.
+- Personal dictionaries.
+- Text expansions.
+- Clipboard snippets.
+- AI profiles.
+- Custom toolbar arrangements.
+- User preferences.
 
----
-
-## 11. Privacy and Security Improvements
-
-Privacy should remain a core design principle.
-
-Planned improvements:
-- Enhanced Incognito Mode.
-- Clear online/offline indicators.
-- Local AI processing options.
-- Encrypted local storage for sensitive information.
-- Secure API key storage.
-- Configurable clipboard retention.
-- User-controlled dictionary learning.
-- Transparent network permissions.
-- Clear data deletion controls.
-- Privacy-focused diagnostics.
-- No unnecessary collection of typed content.
-
----
-
-## 12. Performance and Reliability
-
-Prioritise stability before introducing additional complexity.
-
-Development goals:
-- Faster keyboard startup.
-- Lower memory consumption.
-- Reduced battery consumption.
-- Better handling of rapid typing.
-- Improved suggestion responsiveness.
-- More reliable cursor positioning.
-- Better spacing after accepting suggestions.
-- Improved backspace behaviour.
-- Better compatibility with Android applications.
-- Improved landscape-mode behaviour.
-- Memory leak prevention.
-- Automated regression testing.
-- Better handling of application lifecycle changes.
-
-### Swipe Typing Engine
-Continue experimental development of SHARK² Glide.
-
-Potential improvements:
-- Better gesture recognition.
-- More accurate word matching.
-- Better handling of short words.
-- Improved spacing after accepting suggestions.
-- Reduced accidental word replacement.
-- Improved multilingual swipe support.
-
-The feature should only return to general availability after extensive testing.
-
----
-
-## 13. Customisable Keyboard Toolbar
-
-Allow users to rearrange the keyboard toolbar.
-
-Potential improvements:
-- Drag-and-drop toolbar arrangement.
-- Add or remove shortcuts.
-- Custom shortcut icons.
-- Custom toolbar appearance.
-- Quick access to AI.
-- Quick access to clipboard.
-- Quick access to GIFs.
-- Quick access to translation.
-- Personalised toolbar profiles.
-
----
-
-## 14. Backup and Restore
-
-Introduce a proper configuration backup system.
-
-Users should eventually be able to:
-- Export themes.
-- Export keyboard settings.
-- Export language preferences.
-- Export personal dictionaries.
+Support:
+- Local backup.
+- Restore from file.
+- Export configurations.
 - Import configurations.
-- Restore previous settings.
-- Transfer configurations between devices.
+- Optional encrypted backups.
 
 Sensitive information and API credentials should never be included in ordinary backups without explicit protection and consent.
 
 ---
 
-## 15. Long-Term Ideas
+## 15. Performance Optimisation
 
-Experimental features that could make future versions more distinctive:
-- AI-powered emoji recommendations.
-- Smart message completion.
-- Personal writing style learning.
-- Context-aware text suggestions.
-- Custom keyboard extensions.
-- Community theme marketplace.
-- Downloadable language packs.
-- Downloadable AI models.
-- Advanced handwriting input.
-- Custom gesture shortcuts.
-- Accessibility-focused keyboard modes.
-- Expandable plugin architecture.
+Performance should remain a priority throughout development.
 
----
+Requirements:
+- Fast keyboard startup.
+- Low idle memory usage.
+- Efficient rendering.
+- Minimal unnecessary background processing.
+- Efficient theme loading.
+- Smooth animations.
+- Optimised clipboard storage.
+- Controlled AI memory usage.
+- Graceful handling of low-memory devices.
+- Avoid unnecessary battery consumption.
 
-## Development Priorities
-
-| Version | Development focus |
-| :--- | :--- |
-| v2.3 | Stability and bug fixes |
-| v2.4 | Typing intelligence and multilingual improvements |
-| v2.5 | Theme Studio and toolbar customisation |
-| v2.6 | Advanced clipboard and productivity |
-| v2.7 | Offline AI experimentation |
-| v2.8 | Hybrid AI and online providers |
-| v2.9 | Performance and privacy improvements |
-| v3.0 | Major redesign and feature integration |
-
-*Version numbers and timelines are tentative.*
+All optional features should be independently disableable.
 
 ---
 
-## Core Development Principles
+## 16. Experimental Features: Typewriter Labs
 
-Every new feature should follow these principles:
+Create a dedicated experimental section.
 
-1. Reliability comes before feature quantity.
-2. Ordinary typing must remain fast.
-3. Privacy must never be an afterthought.
-4. AI must be optional.
-5. Offline functionality should remain valuable.
-6. Personalisation should be extensive.
-7. Features should be independently configurable.
-8. Battery and memory consumption must be considered.
-9. Experimental features must be tested before release.
-10. The mechanical typewriter identity should remain central to the product.
+Potential experiments:
+- New AI models.
+- New visual effects.
+- Experimental gestures.
+- New keyboard layouts.
+- Advanced prediction systems.
+- Animated mechanical keyboards.
+- New AI workflows.
+- Community-requested features.
 
----
-
-## The Vision
-
-Typewriter Keyboard should become more than an alternative keyboard.
-
-It should combine the personality of a mechanical typewriter, the flexibility of a modern Android keyboard, the intelligence of AI, and the freedom of user-controlled personalisation.
-
-**Old-school character. Modern intelligence. Your keyboard, your rules.**
+Each experiment should be independently enabled or disabled. Clearly label experimental features and provide a way to return to stable behaviour.
 
 ---
 
-*Future development by Md Shahid.*
+## 17. Suggested Theme Colour Palettes
+
+These are proposed colour directions for future built-in themes (all palettes intended to be editable once Theme Creator ships).
+
+| Theme | Primary | Secondary | Accent |
+| :--- | :--- | :--- | :--- |
+| Midnight Purple | `#171321` | `#302347` | `#B69AFF` |
+| Emerald Machine | `#10241C` | `#244D3A` | `#64DDA0` |
+| Arctic Frost | `#172633` | `#29465B` | `#8DDCFF` |
+| Rose Gold | `#35232D` | `#65424F` | `#E6A6B9` |
+| Cyberpunk | `#130F24` | `#35205C` | `#FF4FD8` |
+| Classic Ivory | `#E8DDC6` | `#B9A889` | `#654F39` |
+| Obsidian | `#090909` | `#202020` | `#B7B7B7` |
+| Ocean Blue | `#10243B` | `#1C4265` | `#5CBFFF` |
+| Burgundy | `#30151E` | `#582733` | `#D9899B` |
+| Titanium | `#25292D` | `#41474D` | `#AFC2D1` |
+| Forest | `#14251C` | `#294B35` | `#91C79B` |
+| Sunset | `#38201E` | `#743C35` | `#FFA66E` |
+
+---
+
+## 18. Suggested Development Priorities
+
+### Pre-`v2.5.0` Licensing & Privacy Foundation
+- Complete the dictionary/asset audit items in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) before cutting the first `GPL-3.0-or-later` release (`v2.5.0`).
+- Respect Android 13+ `EXTRA_IS_SENSITIVE` and password-field clipboard exclusions.
+
+### Priority 1: Essential Improvements
+- Advanced cursor control.
+- Text expansion.
+- Clipboard search.
+- Personal dictionary.
+- Theme creator.
+- Custom colour picker.
+- Keyboard geometry controls.
+
+### Priority 2: Advanced Customisation
+- Per-key styling.
+- Gradient backgrounds.
+- Background image studio.
+- Mechanical sound engine.
+- Advanced haptics.
+- Floating keyboard.
+- Custom toolbar arrangements.
+
+### Priority 3: Intelligence
+- AI profiles.
+- Custom AI actions.
+- AI translation.
+- AI model manager.
+- Contextual writing assistance.
+- Improved multilingual prediction.
+
+### Priority 4: Ecosystem
+- Theme import and export.
+- Backup and restoration.
+- Custom sound packs.
+- Community themes.
+- Typewriter Labs.
+- Accessibility improvements.
+
+---
+
+## 19. Development Guidelines
+
+Every new feature must follow these principles:
+1. Do not compromise existing functionality.
+2. Maintain compatibility with existing Android versions supported by the application.
+3. Keep the application lightweight.
+4. Avoid unnecessary dependencies.
+5. Prefer native Android implementations.
+6. Ensure offline functionality wherever possible.
+7. Make experimental features optional.
+8. Maintain a consistent UI design language.
+9. Avoid excessive background services.
+10. Test on devices with limited RAM.
+11. Keep settings organised and understandable.
+12. Do not introduce features merely for the sake of increasing the feature count.
+
+---
+
+## 20. Final Goal
+
+Typewriter Keyboard should combine:
+- The personality of a vintage typewriter.
+- The flexibility of a modern custom keyboard.
+- The productivity of an advanced text editor.
+- The intelligence of an AI writing assistant.
+- The privacy of an offline-first application.
+
+The experience should be beautiful, fast, practical and accessible.
+
+The objective is not simply to build another Android keyboard. It is to build a keyboard that users can truly make their own.
+
+**Typewriter Keyboard: Your words. Your style. Your keyboard.**
+
+---
+
+*Planned by Md Shahid.*
