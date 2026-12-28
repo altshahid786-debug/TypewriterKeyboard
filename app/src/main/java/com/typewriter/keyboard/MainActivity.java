@@ -2,6 +2,7 @@ package com.typewriter.keyboard;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -30,7 +31,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 /**
- * Clean tabbed companion app for Typewriter Keyboard (v2.4.0).
+ * Clean tabbed companion app for Typewriter Keyboard (v2.5.0).
  * Organizes Setup/Preview, Themes, Languages, Local AI, and Settings into 5 focused tabs
  * with crisp capsule switches, balanced whitespace, and zero clutter.
  */
@@ -321,7 +322,7 @@ public class MainActivity extends Activity {
         ft.setGravity(Gravity.CENTER);
 
         TextView fs = new TextView(this);
-        fs.setText("Developed by Md Shahid · v2.4.0");
+        fs.setText("Developed by Md Shahid · v2.5.0");
         fs.setTextSize(11f);
         fs.setTextColor(INK_SOFT);
         fs.setGravity(Gravity.CENTER);
@@ -1396,10 +1397,22 @@ public class MainActivity extends Activity {
             PredictionEngine.clearUserWords(prefs);
             Toast.makeText(this, "Learned dictionary cleared", Toast.LENGTH_SHORT).show();
         });
-        addCard(page, resetWordsBtn, 14);
+        addCard(page, resetWordsBtn, 10);
+
+        // Open-Source Licenses & Ownership button
+        TextView licensesBtn = new TextView(this);
+        licensesBtn.setText("Open-Source Licenses & Notices");
+        licensesBtn.setTextSize(13f);
+        licensesBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        licensesBtn.setGravity(Gravity.CENTER);
+        licensesBtn.setTextColor(ACCENT_DARK);
+        licensesBtn.setBackground(roundBg(BG_CARD, BORDER_CARD, dp(1), 14));
+        licensesBtn.setPadding(dp(12), dp(12), dp(12), dp(12));
+        licensesBtn.setOnClickListener(v -> showLicensesDialog());
+        addCard(page, licensesBtn, 14);
 
         TextView priv = new TextView(this);
-        priv.setText("Clipboard history, snippets, and learned words stay on your device. Password fields and Incognito Mode pause learning and capture.");
+        priv.setText("Clipboard history, snippets, and learned words stay strictly on your device (Auto Backup disabled). Password fields, Incognito Mode, and Android sensitive-clipboard flags pause capture.");
         priv.setTextSize(11.5f);
         priv.setTextColor(INK_MUTED);
         priv.setGravity(Gravity.CENTER);
@@ -1408,6 +1421,28 @@ public class MainActivity extends Activity {
 
         page.addView(buildFooter());
         return page;
+    }
+
+    private void showLicensesDialog() {
+        String msg = "Typewriter Keyboard v2.5.0\n"
+            + "Copyright © 2026 Md Shahid\n\n"
+            + "• App License (v2.5.0+): GNU GPL v3.0 or later (GPL-3.0-or-later).\n"
+            + "• Historical Releases (v1.0.0–v2.4.0): MIT License (permissions remain intact).\n"
+            + "• Licensing Policy & Commercial Edition: See LICENSING.md on GitHub.\n\n"
+            + "Third-Party Components:\n"
+            + "• Wordlists (en, es, fr, de, pt, it, tr, id, ru, ar, hi, bn, ta, te, ur): "
+            + "hermitdave/FrequencyWords (OpenSubtitles 2018) — CC BY-SA 4.0 (content) / MIT (code).\n"
+            + "• Wordlists (mr, gu, pa): Wikimedia Foundation Wikipedia dumps (2026-12) — CC BY-SA 4.0.\n"
+            + "• Local AI Runtime: Google AI Edge LiteRT-LM 0.20.0 — Apache License 2.0 "
+            + "(no model weights bundled; downloaded models keep their own upstream terms).\n"
+            + "• Cinematic Dark Themes: Unofficial fan-inspired original palettes; no third-party artwork or affiliation.";
+        new AlertDialog.Builder(this)
+            .setTitle("Open-Source Licenses")
+            .setMessage(msg)
+            .setPositiveButton("Close", null)
+            .setNeutralButton("View on GitHub", (d, w) ->
+                openExternalUrl("https://github.com/altshahid786-debug/TypewriterKeyboard/blob/main/THIRD_PARTY_NOTICES.md"))
+            .show();
     }
 
     // ─────────────────────────── INTRO CONTROL ───────────────────────────

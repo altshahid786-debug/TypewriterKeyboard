@@ -11,9 +11,9 @@ import java.util.concurrent.ConcurrentHashMap;
  * High-accuracy word completion, keyboard-proximity Damerau-Levenshtein typo correction,
  * contraction fixer, personal user dictionary, and bigram next-word prediction engine.
  *
- * Loads 18 frequency-ranked, explicit-filtered offline dictionaries from assets/dict/<lang>.txt (~394k words):
- *  - English: 81,982 clean words (OpenSubtitles + English corpus + promoted Hinglish/Indian-English/contractions)
- *  - 17 other languages: up to 25,000 clean words each
+ * Loads 18 frequency-ranked, explicit-filtered offline dictionaries from assets/dict/<lang>.txt (449,146 words):
+ *  - English: 80,000 clean words (FrequencyWords/OpenSubtitles 2018 CC BY-SA 4.0 + original Hinglish/contractions)
+ *  - 17 other languages: up to 25,000 clean words each (mr/gu/pa from Wikimedia CC BY-SA 4.0 dumps)
  *  - Runtime explicit-word blocklist (explicit_block.txt) so suggestions/autocorrect/glide never emit profanity
  *
  * Zero network calls, instant prefix-bucketed lookup (<2ms), and zero tiny-word filler spam

@@ -34,10 +34,13 @@ jobs:
         run: |
           TAG_VER="${GITHUB_REF_NAME}"
           if [[ "${GITHUB_REF_TYPE}" != "tag" ]]; then
-            TAG_VER="v2.4.0"
+            TAG_VER="v2.5.0"
           fi
           echo "APK_FILE=TypewriterKeyboard-${TAG_VER}.apk" >> "${GITHUB_ENV}"
           echo "ARTIFACT_NAME=TypewriterKeyboard-${TAG_VER}" >> "${GITHUB_ENV}"
+          gradle :app:dependencies --configuration debugRuntimeClasspath --no-daemon > /tmp/transitive-deps.txt || true
+          echo "=== UNIQUE RUNTIME DEPENDENCIES ==="
+          grep -E '^[+\\|]' /tmp/transitive-deps.txt | sed -E 's/^[^A-Za-z0-9]+//; s/ \(.*\)$//; s/ -> .*//' | sort -u | head -n 150 || true
           gradle assembleDebug --stacktrace --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk "TypewriterKeyboard-${TAG_VER}.apk"
           ls -lh "TypewriterKeyboard-${TAG_VER}.apk"
@@ -53,27 +56,34 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          if ! gh release view v2.2.5 --json assets -q '.assets[].name' | grep -q 'TypewriterKeyboard-v2.2.5.apk'; then
+            curl -sSfL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/v2.2.5/TypewriterKeyboard-v2.2.5.apk" -o TypewriterKeyboard-v2.2.5.apk || true
+            if [[ -s TypewriterKeyboard-v2.2.5.apk ]]; then
+              gh release upload v2.2.5 TypewriterKeyboard-v2.2.5.apk --clobber || true
+            fi
+          fi
           cat << 'EOF' > release-notes.md
-          Typewriter Keyboard with **One-Tap On-Device AI Model Downloader** and **27 Cinematic Dark Themes** (**53 themes total**)!
+          Typewriter Keyboard **`v2.5.0`** — the **first `GPL-3.0-or-later` release** with clean `CC BY-SA 4.0` dictionaries (`449,146` words), upgraded Marathi/Gujarati/Punjabi wordlists, strengthened clipboard/backup privacy, and an in-app **Open-Source Licenses** view!
 
-          ### What's New in v2.4.0
-          - **One-Tap In-App `.litertlm` Model Downloader (`LocalAiEngine.kt` & `MainActivity.java`)**:
-            - Download ungated Apache 2.0 LiteRT-LM models directly from Hugging Face over HTTPS into private app storage — no browser or manual file picker needed:
-              - **Gemma 4 E2B IT** (`2.48 GB`, Recommended · Best Quality & Hinglish)
-              - **Qwen3 0.6B INT4** (`345 MB`, Fast & Light · LiteRT-LM 0.19+ GPU & CPU)
-              - **Qwen3 0.6B INT8** (`614 MB`, Balanced · 4K Context)
-            - Supports **Pause & Resume** (HTTP `Range`), HTTPS-only redirect following, `StatFs` storage checks, rotation-safe progress tracking, plus a helpful **Open HF ↗** link for gated **Gemma 3 270M IT** alongside the existing **Import .litertlm File** picker.
-          - **27 Cinematic Dark Themes (`53` Total Themes)**:
-            - Added 27 original, fan-inspired dark palettes across 6 mood groups with verified WCAG contrast (`min keyInk ≥ 6.2:1`, `text ≥ 16.1:1`, `backspace ink ≥ 4.58:1`), including 6 highlighted **Featured** themes (`Arc Armor`, `Cosmic Four`, `Vibranium Night`, `Astral Sanctum`, `Emerald Trickster`, `Hex Crimson`).
-            - Added **`All (53)` · `Classic (26)` · `Cinematic (27)`** filter pills inside the **Themes** tab.
+          ### What's New in v2.5.0
+          - **Clean `CC BY-SA 4.0` Dictionaries (Zero LDC / Unlicensed Lists — `449,146` total words)**:
+            - Rebuilt `en.txt` (`80,000` words) purely from **hermitdave/FrequencyWords** (`OpenSubtitles 2018`, `CC BY-SA 4.0`) + original curated contractions & Hinglish vocabulary (removed `first20hours/google-10000-english` LDC-restricted data).
+            - Rebuilt **`mr.txt` (`19,999`), `gu.txt` (`20,000`), and `pa.txt` (`20,000`)** from official **Wikimedia Foundation Wikipedia dumps** (`2026-12`, `CC BY-SA 4.0`), upgrading them from ~900 words each to **~20,000 words each** (removed unlicensed `JackShannon/1000-most-common-words`).
+          - **Stronger Privacy Protections (`TypewriterInputMethodService.java` & `AndroidManifest.xml`)**:
+            - Disabled `android:allowBackup="false"` so clipboard history, snippets, and learned words are excluded from Android cloud Auto Backup.
+            - Clipboard listener now ignores copies flagged with `EXTRA_IS_SENSITIVE` (Android 13+, plus `"android.content.extra.IS_SENSITIVE"` on API 24–32) and skips capture inside detected **password fields**.
+          - **In-App Open-Source Licenses & Notices (`MainActivity.java`)**:
+            - Added **Settings → Open-Source Licenses & Notices** dialog summarizing `GPL-3.0-or-later`, historical `MIT` releases, `CC BY-SA 4.0` wordlists, `Apache-2.0` LiteRT-LM, and unofficial Cinematic Dark palette notices.
+          - **Cleaner Repository Root**:
+            - Removed the prebuilt `TypewriterKeyboard-v2.2.5.apk` binary from `main` root (kept permanently on tag/Release `v2.2.5` for rollback).
 
-          ### Model, IP & Install Notes
-          - No `.litertlm` weights are bundled in git or the APK. All AI inference stays 100% on-device.
-          - *Cinematic Dark* palettes are unofficial fan-inspired original color schemes with original names and no official affiliation with Marvel or Disney.
-          - Lightweight `v2.2.5` (1.9 MB, no AI runtime) remains on Releases for rollback.
+          ### Licensing & Rollback Notes
+          - **`v2.5.0`+:** Licensed under **`GPL-3.0-or-later`** (see `LICENSE`, `LICENSING.md`, `NOTICE`, and `THIRD_PARTY_NOTICES.md`).
+          - **Historical releases (`v1.0.0` – `v2.4.0`):** Remain under the **MIT License** (past permissions intact).
+          - Lightweight `v2.2.5` (`1.9 MB`, no AI runtime) remains available on Releases for rollback.
           - *Signing note:* GitHub Actions debug builds generate a fresh keystore per run, so upgrading over an earlier CI-built APK may require uninstalling the previous build first.
           EOF
           gh release create "${GITHUB_REF_NAME}" "${APK_FILE}" \
-            --title "Typewriter Keyboard ${GITHUB_REF_NAME} — Model Downloader & Cinematic Themes" \
+            --title "Typewriter Keyboard ${GITHUB_REF_NAME} — First GPL-3.0 Release, Clean Dicts & Privacy Hardening" \
             --notes-file release-notes.md \
             --latest

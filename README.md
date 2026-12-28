@@ -1,10 +1,22 @@
 # Typewriter Keyboard (Android APK)
 
-A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (✨ Local AI Write, Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **optional on-device LiteRT-LM AI (`v2.4.0`, one-tap Hugging Face download or BYO `.litertlm`)**, **5 synthesized mechanical switch sound packs**, **SHARK² Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **Squircle / Wide Ergonomic Spacing + Smart Tap Border Correction**, **18 universal layouts & scripts**, **393,855-word clean explicit-filtered offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **Wispr Flow–style Hinglish Voice Dictation**, **36-language live translation + Auto-Detect**, and **53 color themes (26 Classic + 27 Cinematic Dark) + 12 backspace accents**.
+A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (✨ Local AI Write, Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **optional on-device LiteRT-LM AI (`v2.5.0`, one-tap Hugging Face download or BYO `.litertlm`)**, **5 synthesized mechanical switch sound packs**, **SHARK² Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **Squircle / Wide Ergonomic Spacing + Smart Tap Border Correction**, **18 universal layouts & scripts**, **449,146-word clean `CC BY-SA 4.0` explicit-filtered offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **Wispr Flow–style Hinglish Voice Dictation**, **36-language live translation + Auto-Detect**, and **53 color themes (26 Classic + 27 Cinematic Dark) + 12 backspace accents**.
 
 ## Download APK
-- **Latest (`v2.4.0`, with One-Tap AI Model Downloader & 53 Themes):** Grab **`TypewriterKeyboard-v2.4.0.apk`** directly from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (automatically attached by GitHub Actions CI; ~57 MB APK, no `.litertlm` model bundled).
-- **Previous lightweight build (`v2.2.5`, `1.9 MB`, no AI runtime):** Still available on **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** (`TypewriterKeyboard-v2.2.5.apk`) for easy rollback if needed.
+- **Latest (`v2.5.0` — First `GPL-3.0-or-later` Release):** Grab **`TypewriterKeyboard-v2.5.0.apk`** directly from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (automatically attached by GitHub Actions CI; ~57 MB APK, no `.litertlm` model bundled).
+- **Previous lightweight build (`v2.2.5`, `1.9 MB`, MIT, no AI runtime):** Still available on **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** (`TypewriterKeyboard-v2.2.5.apk`) for easy rollback if needed.
+
+## What's New in v2.5.0 (First GPL-3.0 Release, Clean 449k Dicts & Privacy Hardening)
+- **Clean `CC BY-SA 4.0` Dictionaries (`449,146` Words — Zero Unlicensed / LDC Data)**:
+  - Rebuilt `en.txt` (`80,000` words) strictly from **hermitdave/FrequencyWords** (`OpenSubtitles 2018`, `CC BY-SA 4.0`) + original curated contractions & Roman Hinglish vocabulary (removed `first20hours/google-10000-english`).
+  - Rebuilt **`mr.txt` (`19,999`)**, **`gu.txt` (`20,000`)**, and **`pa.txt` (`20,000`)** from official **Wikimedia Foundation Wikipedia dumps** (`2026-12`, `CC BY-SA 4.0`) — a **20× expansion** replacing the unlicensed `JackShannon/1000-most-common-words` lists.
+- **Privacy Hardening (`TypewriterInputMethodService.java` & `AndroidManifest.xml`)**:
+  - Disabled Android cloud Auto Backup (`android:allowBackup="false"`) so clipboard history, snippets, and learned words stay strictly on-device.
+  - Clipboard listener now ignores copies flagged with Android 13+ **`EXTRA_IS_SENSITIVE`** and skips capture inside detected **password fields**.
+- **In-App Open-Source Licenses (`MainActivity.java`)**:
+  - Added **Settings → Open-Source Licenses & Notices** dialog documenting `GPL-3.0-or-later`, historical MIT releases (`v1.0.0–v2.4.0`), `CC BY-SA 4.0` wordlists, `Apache-2.0` LiteRT-LM, and unofficial Cinematic Dark palette notices.
+- **Repository Cleanup & Audit**:
+  - Removed prebuilt `TypewriterKeyboard-v2.2.5.apk` (+ `.idsig`) from `main` root (kept on tag/Release `v2.2.5`), updated **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**, and aligned **[LICENSING.md](LICENSING.md)**, **[NOTICE](NOTICE)**, and **[PRIVACY.md](PRIVACY.md)** around **`v2.5.0`** as the first `GPL-3.0-or-later` release.
 
 ## What's New in v2.4.0 (One-Tap Model Downloader & 27 Cinematic Dark Themes)
 - **One-Tap In-App `.litertlm` Model Downloader (`LocalAiEngine.kt` & `MainActivity.java`)**:
@@ -168,19 +180,19 @@ A real system-wide Android `InputMethodService` mechanical typewriter keyboard �
 ## Core Features
 - **Crisp Mechanical Haptic Feedback**: Dedicated `Haptics` engine using Android 13+ `VibrationAttributes.USAGE_TOUCH`, Android 10+ hardware effects (`EFFECT_TICK` / `EFFECT_CLICK` / `EFFECT_HEAVY_CLICK`) verified via `areEffectsSupported()` with tuned ERM amplitude fallbacks, **Soft / Crisp / Heavy** feel depth, and slide ticks.
 - **Built-In Live GIPHY Search & Stickers (No Key Setup)**: Live GIPHY Trending & Search works straight out of the box with zero API key setup — plus **12 offline animated 4-frame GIF89a typewriter stickers** (`Stickers` tag). Sends real GIFs via `InputConnection.commitContent()` (with automatic link fallback).
-- **393,855-Word Clean Offline Dictionaries & QWERTY-Weighted Auto-Correct**:
-  - **English (`81,982` words)** merging everyday spoken frequency words, broad English vocabulary, contractions, Indian-English & promoted Hinglish chat terms.
-  - **17 Multilingual Dictionaries**: `es`, `fr`, `de`, `pt`, `it`, `tr`, `id`, `ru`, `ar` (`25,000` each), `bn` (`22,000`), `hi` (`20,628`), `ta` (`19,188`), `te` (`12,754`), `ur` (`9,577`), and `mr`, `gu`, `pa` (`891–941` each).
+- **449,146-Word Clean `CC BY-SA 4.0` Offline Dictionaries & QWERTY-Weighted Auto-Correct**:
+  - **English (`80,000` words)** built strictly from `hermitdave/FrequencyWords` (`OpenSubtitles 2018`, `CC BY-SA 4.0`) + original curated contractions & Roman Hinglish chat terms.
+  - **17 Multilingual Dictionaries**: `es`, `fr`, `de`, `pt`, `it`, `tr`, `id`, `ru`, `ar` (`25,000` each), `bn` (`22,000`), `hi` (`20,628`), `gu`, `pa` (`20,000` each), `mr` (`19,999`), `ta` (`19,188`), `te` (`12,754`), and `ur` (`9,577`).
   - Weighted Damerau-Levenshtein scoring, explicit-word filtering (`explicit_block.txt`), zero tiny filler spam after long words, personal learned dictionary, and Unicode-safe Space autocorrect with instant Backspace undo.
 - **1,064 Unique Emojis + Quick Mood Filters**: 9 categories, 6 skin tones, quick mood filters, and one-tap `GIF ▸` shortcut. *(Uses Android's native system color emoji font.)*
 - **Wispr Flow–Style Hinglish Voice Dictation**: Dictate in **Hinglish**, **हिन्दी**, **English**, or **Auto** (18 locales) with offline Devanagari → Roman Hinglish conversion, filler/stutter cleanup, backtrack self-corrections, spoken punctuation commands, ₹/time formatting, 4 output styles (`Polish`/`Chat`/`Formal`/`Bullets`), Android 13+ biasing hints, whisper silence windows, top-5 alternate chips, Undo, and live RMS VU meter.
 - **18 Universal Keyboard Layouts & Scripts**: `en`, `es`, `fr` (`AZERTY`), `de` (`QWERTZ`), `pt`, `it`, `tr`, `id`, `ru` (`ЙЦУКЕН`), `hi`, `mr`, `bn`, `ta`, `gu`, `pa`, `te`, `ur` (RTL), `ar` (RTL).
 - **36-Language Translation Bar + Auto-Detect**: Offline glossary + opt-in Online mode covering 36 world languages with RTL output support.
-- **Clipboard Manager**: Auto-capture (paused in Incognito/password fields), pin/unpin favorites, `+ Pin Text`, delete/clear, and smart-spaced tap-to-insert.
-- **Companion Setup & Test App**: 2-step **Enable → Switch** setup, live interactive preview keyboard, 18-language manager, 53-theme gallery (26 Classic + 27 Cinematic Dark), 12 backspace colors, **AI** tab (one-tap downloader, BYO import & custom sandbox), Flow Voice / Mic permission controls, Key Shape/Spacing/Smart Tap/Explicit Filter toggles, and full Layout/Landscape/Pro Tools settings.
+- **Clipboard Manager**: Auto-capture (paused in Incognito, password fields, and Android 13+ `EXTRA_IS_SENSITIVE` copies), pin/unpin favorites, `+ Pin Text`, delete/clear, and smart-spaced tap-to-insert.
+- **Companion Setup & Test App**: 2-step **Enable → Switch** setup, live interactive preview keyboard, 18-language manager, 53-theme gallery (26 Classic + 27 Cinematic Dark), 12 backspace colors, **AI** tab (one-tap downloader, BYO import & custom sandbox), Flow Voice / Mic permission controls, Key Shape/Spacing/Smart Tap/Explicit Filter toggles, **Open-Source Licenses & Notices** dialog, and full Layout/Landscape/Pro Tools settings.
 
 ## Install on Android
-1. Download `TypewriterKeyboard-v2.4.0.apk` from **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)**. *(For the lightweight 1.9 MB build without LiteRT-LM AI, pick `TypewriterKeyboard-v2.2.5.apk`.)*
+1. Download `TypewriterKeyboard-v2.5.0.apk` from **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)**. *(For the lightweight 1.9 MB MIT build without LiteRT-LM AI, pick `TypewriterKeyboard-v2.2.5.apk`.)*
 2. Open the APK on your Android phone (allow *Install unknown apps* if prompted). *Note: GitHub Actions debug builds generate a fresh keystore per run, so upgrading over an earlier CI-built APK may require uninstalling the old build first.*
 3. Launch **Typewriter Keyboard**, tap **1. Enable Keyboard**, then **2. Switch Keyboard**.
 4. *(Optional)* Open the **AI** tab to download **Qwen3 0.6B** (`345 MB`) or **Gemma 4 E2B** (`2.48 GB`) with one tap, or import your own `.litertlm` file.
@@ -198,7 +210,7 @@ gradle assembleDebug --stacktrace --no-daemon
 *(Note: `./build-apk.sh` is the legacy pre-Gradle script for `v2.2.5`.)* You can also open the folder directly in **Android Studio** using the included `build.gradle.kts` files.
 
 ## Privacy & Security
-Typewriter Keyboard has **no developer-operated backend servers, ads, analytics, or telemetry**. Typing, 393,855-word dictionary predictions, explicit-word filtering, Glide typing, Hinglish Flow voice post-processing, and **Local AI inference** run **100% offline on-device**.
+Typewriter Keyboard has **no developer-operated backend servers, ads, analytics, or telemetry**. Typing, 449,146-word dictionary predictions, explicit-word filtering, Glide typing, Hinglish Flow voice post-processing, and **Local AI inference** run **100% offline on-device**.
 
 Network access is used only by four optional features:
 - **Voice Dictation (`RECORD_AUDIO`)**: Uses your device's configured Android `SpeechRecognizer` (`EXTRA_PREFER_OFFLINE = false`), which may process audio on your speech provider's servers (on Android 13+, up to 100 biasing terms including local learned words are also passed).
@@ -206,19 +218,22 @@ Network access is used only by four optional features:
 - **Live GIF Search / Trending**: Connects to GIPHY (`api.giphy.com` + CDN) when you open or search the GIF drawer; the 12 built-in typewriter stickers stay offline.
 - **One-Tap AI Model Download** *(opt-in)*: Fetches ungated Apache 2.0 `.litertlm` files over HTTPS from `huggingface.co` only when you tap **Download** or **Resume** in the **AI** tab (zero typed text is ever sent).
 
-*Important notes:* Password fields pause suggestions, autocorrect, learning, double-space period, live translation, and Local AI. **Incognito Mode** pauses personal-word learning and clipboard auto-capture (currently, the OS clipboard listener does not filter `EXTRA_IS_SENSITIVE` or password-field copies on its own, and `android:allowBackup="true"` is enabled). See **[PRIVACY.md](PRIVACY.md)** for full details, permissions, storage paths, and data deletion steps.
+*Privacy hardening (`v2.5.0`+):* `android:allowBackup="false"` excludes clipboard history, snippets, and learned words from Android cloud Auto Backup. Password fields pause suggestions, autocorrect, learning, double-space period, live translation, clipboard capture, and Local AI. The clipboard listener also ignores Android 13+ `EXTRA_IS_SENSITIVE` copies (still enable **Incognito Mode** when copying secrets from older apps that omit that flag). See **[PRIVACY.md](PRIVACY.md)** for full details, permissions, storage paths, and data deletion steps.
 
 ## Credits
-- Bundled offline frequency dictionaries sourced from [hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords) (**CC BY-SA 4.0** for word-list content; MIT for code / OpenSubtitles 2018), [first20hours/google-10000-english](https://github.com/first20hours/google-10000-english), and [JackShannon/1000-most-common-words](https://github.com/JackShannon/1000-most-common-words) — see **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** for the full license audit and pre-`v2.5.0` replacement list.
+- Bundled offline dictionaries (`CC BY-SA 4.0`):
+  - **[hermitdave/FrequencyWords](https://github.com/hermitdave/FrequencyWords)** (`OpenSubtitles 2018` — 15 languages including `en.txt`; `CC BY-SA 4.0` for content, MIT for code).
+  - **Wikimedia Foundation Wikipedia dumps (`2026-12`)** (`mr.txt`, `gu.txt`, `pa.txt`; `CC BY-SA 4.0`).
+- See **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** for the full license inventory (including `Apache-2.0` LiteRT-LM and external service terms).
 - Developed by **Md Shahid**.
 
 ## Roadmap
-Planned features, experimental ideas, and upcoming milestones (`v2.3` stability through `v3.0`) are tracked in **[ROADMAP.md](ROADMAP.md)**. *(Items listed there are proposed future work, not currently available functionality.)*
+Planned features, experimental ideas, and upcoming milestones are tracked in **[ROADMAP.md](ROADMAP.md)**. *(Items listed there are proposed future work, not currently available functionality.)*
 
 ## License & Ownership
 Copyright © 2026 **Md Shahid**. All rights reserved, except where expressly stated otherwise.
 
-- **Published releases (`v1.0.0` – `v2.4.0`):** Distributed under the **MIT License** (tag `v2.4.0` at `992ba78` shipped with MIT; previously granted MIT permissions remain intact).
-- **Upcoming GPL transition (`main` → planned `v2.5.0`):** The root **[LICENSE](LICENSE)** on `main` (`480cf82`+) has been updated to **`GPL-3.0-or-later`** in preparation for **`v2.5.0`** (the first planned GPL-licensed release), pending completion of the third-party dictionary/asset audit in **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**. *Do not treat `v2.4.0` or earlier releases as GPL-licensed.*
+- **`v2.5.0` & future Community Edition releases:** Licensed under the **[GNU General Public License v3.0 or later (`GPL-3.0-or-later`)](LICENSE)** (**`v2.5.0`** is the first tagged GPL-licensed release).
+- **Historical releases (`v1.0.0` – `v2.4.0`):** Remain under the **MIT License** (tag `v2.4.0` at `992ba78` shipped with MIT; previously granted MIT permissions remain intact).
 - **Licensing Policy & Commercial Edition:** See **[LICENSING.md](LICENSING.md)** for full details on ownership, separate commercial licensing, branding restrictions, third-party components, and contributions.
-- **Attribution & Notices:** See **[NOTICE](NOTICE)** and **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**.
+- **Attribution & Notices:** See **[NOTICE](NOTICE)** and **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)** (also viewable in-app under **Settings → Open-Source Licenses & Notices**).

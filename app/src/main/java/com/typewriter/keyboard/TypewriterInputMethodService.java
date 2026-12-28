@@ -102,9 +102,17 @@ public class TypewriterInputMethodService extends InputMethodService {
     private final ClipboardManager.OnPrimaryClipChangedListener clipListener = () -> {
         try {
             if (prefs != null && prefs.isIncognitoMode()) return;
+            if (isPasswordField) return;
             if (clipboardManager == null) return;
             ClipData clip = clipboardManager.getPrimaryClip();
             if (clip != null && clip.getItemCount() > 0) {
+                ClipDescription desc = clip.getDescription();
+                if (desc != null && desc.getExtras() != null) {
+                    boolean sensitive = Build.VERSION.SDK_INT >= 33
+                        ? desc.getExtras().getBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false)
+                        : desc.getExtras().getBoolean("android.content.extra.IS_SENSITIVE", false);
+                    if (sensitive) return;
+                }
                 CharSequence cs = clip.getItemAt(0).coerceToText(this);
                 String txt = cs != null ? cs.toString() : "";
                 if (!txt.trim().isEmpty()) {

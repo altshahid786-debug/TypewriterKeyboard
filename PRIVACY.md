@@ -1,6 +1,6 @@
 # Privacy Policy — Typewriter Keyboard
 
-**Last updated:** December 27, 2026  
+**Last updated:** December 28, 2026  
 **Developer:** Md Shahid  
 **App ID:** `com.typewriter.keyboard`  
 **Repository:** [altshahid786-debug/TypewriterKeyboard](https://github.com/altshahid786-debug/TypewriterKeyboard)
@@ -14,7 +14,7 @@ Typewriter Keyboard does **not** run any developer-operated backend servers, ana
 | Feature | Where It Runs | Internet Required? | Sent Off-Device? |
 | :--- | :--- | :--- | :--- |
 | Typing, layouts (18), key sound & haptics | On-device | No | Nothing |
-| Predictions, autocorrect, contractions & Glide (393,855-word offline dicts) | On-device | No | Nothing |
+| Predictions, autocorrect, contractions & Glide (449,146-word offline dicts) | On-device | No | Nothing |
 | Explicit-word filter (855 terms) | On-device | No | Nothing |
 | Clipboard history (max 40 items), snippets & recent emojis (max 24) | On-device (`SharedPreferences`) | No | Nothing* |
 | Offline translation glossary | On-device | No | Nothing |
@@ -84,7 +84,7 @@ No contacts, location, camera, SMS, call log, or external storage permissions ar
 
 ### 4. One-Tap AI Model Download (`LocalAiEngine.kt`) *(opt-in)*
 - No network request is made unless you explicitly tap **Download** (or **Resume**) on a model in the companion app's **AI** tab.
-- Downloads fetch ungated Apache 2.0 `.litertlm` files strictly over HTTPS from `huggingface.co` (and its HTTPS CDN redirects) directly into private app storage (`files/models/`). Only standard HTTP metadata (`User-Agent: TypewriterKeyboard-Android/2.4.0`, IP address, optional `Range` resume header) is sent — **never** typed text, clipboard contents, or device identifiers.
+- Downloads fetch ungated Apache 2.0 `.litertlm` files strictly over HTTPS from `huggingface.co` (and its HTTPS CDN redirects) directly into private app storage (`files/models/`). Only standard HTTP metadata (`User-Agent: TypewriterKeyboard-Android/2.5.0`, IP address, optional `Range` resume header) is sent — **never** typed text, clipboard contents, or device identifiers.
 - Once downloaded, all AI inference runs **100% offline on-device** with LiteRT-LM `0.20.0`.
 
 ---
@@ -98,10 +98,10 @@ No contacts, location, camera, SMS, call log, or external storage permissions ar
 
 ## Backups & Current Limitations
 
-To be transparent about how the current codebase behaves:
+To be transparent about how the current codebase behaves (`v2.5.0`):
 
-1. **Android Auto Backup (`android:allowBackup="true"`):** `AndroidManifest.xml` currently leaves `android:allowBackup="true"` enabled. Depending on your Android settings, Android Auto Backup or device-to-device transfer may include `typewriter_kb_prefs` (settings, up to 40 clipboard items, snippets, recent emojis, and learned words). You can disable app backup in Android system settings or exclude sensitive items by turning on Incognito Mode and clearing clipboard history.
-2. **Clipboard Listener Sensitivity Filtering:** While **Incognito Mode** pauses clipboard capture, the background `OnPrimaryClipChangedListener` in `TypewriterInputMethodService.java` currently does not check `isPasswordField` or Android 13+ `ClipDescription.EXTRA_IS_SENSITIVE`. Avoid copying passwords or one-time codes without first enabling **Incognito Mode** (or clear them from the Clipboard drawer immediately).
+1. **Android Auto Backup Disabled (`android:allowBackup="false"`):** Starting in `v2.5.0`, `AndroidManifest.xml` disables cloud Auto Backup so `typewriter_kb_prefs` (clipboard history, snippets, and learned words) stay strictly on your device.
+2. **Sensitive Clipboard Filtering:** Starting in `v2.5.0`, the clipboard listener skips capture while inside detected **password fields** and ignores copies marked with Android 13+ **`ClipDescription.EXTRA_IS_SENSITIVE`** (plus `"android.content.extra.IS_SENSITIVE"` on older APIs). *Some legacy apps may not flag copied secrets as sensitive — enable **Incognito Mode** when copying untagged passwords or OTPs.*
 3. **Unofficial Translation Endpoint:** When Online Translation is toggled ON, it calls `translate.googleapis.com/translate_a/single` directly over HTTPS. Do not enable Online Translation while typing confidential information.
 
 ---
@@ -120,7 +120,7 @@ To be transparent about how the current codebase behaves:
 
 ## Contact & Source Audit
 
-Because this project's source code is publicly auditable (tagged releases through `v2.4.0` under MIT; `main` transitioning to [`GPL-3.0-or-later`](LICENSE) for planned `v2.5.0` — see [LICENSING.md](LICENSING.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)), you can inspect every network call and storage path directly in the repository:
+Because this project is open source (`v2.5.0`+ under [`GPL-3.0-or-later`](LICENSE); historical releases `v1.0.0–v2.4.0` under MIT — see [LICENSING.md](LICENSING.md) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)), you can inspect every network call and storage path directly in the repository:
 - Network: `TranslatorEngine.java`, `GifEngine.java`, `KeyboardDrawers.java`, `LocalAiEngine.kt`
 - Voice: `VoiceEngine.java`, `HinglishFlowEngine.java`
 - Storage & Backup: `Prefs.java`, `TypewriterInputMethodService.java`, `GifFileProvider.java`, `app/src/main/AndroidManifest.xml`
