@@ -2341,7 +2341,7 @@ public class MainActivity extends Activity {
         valTv.setTextColor(ACCENT_DARK);
         if (valOut != null && valOut.length > 0) valOut[0] = valTv;
 
-        hdr.addView(lbl, new LinearLayout.LayoutParams(0, LinearLayout.WRAP_CONTENT, 1f));
+        hdr.addView(lbl, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         hdr.addView(valTv);
         parent.addView(hdr);
 
