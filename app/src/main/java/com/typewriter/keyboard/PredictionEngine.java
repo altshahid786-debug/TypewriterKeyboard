@@ -457,6 +457,25 @@ public class PredictionEngine {
         AUTOCORRECT.put("biryni", "biryani");
         AUTOCORRECT.put("watsp", "WhatsApp");
         AUTOCORRECT.put("whtsp", "WhatsApp");
+        // v2.8.0 common grammar typos & clean Hinglish slang spelling fixes
+        AUTOCORRECT.put("definetly", "definitely");
+        AUTOCORRECT.put("alot", "a lot");
+        AUTOCORRECT.put("thankyou", "thank you");
+        AUTOCORRECT.put("noone", "no one");
+        AUTOCORRECT.put("aswell", "as well");
+        AUTOCORRECT.put("childs", "children");
+        AUTOCORRECT.put("peoples", "people");
+        AUTOCORRECT.put("informations", "information");
+        AUTOCORRECT.put("advices", "advice");
+        AUTOCORRECT.put("equipments", "equipment");
+        AUTOCORRECT.put("furnitures", "furniture");
+        AUTOCORRECT.put("feedbacks", "feedback");
+        AUTOCORRECT.put("stuffs", "stuff");
+        AUTOCORRECT.put("jugad", "jugaad");
+        AUTOCORRECT.put("bindas", "bindaas");
+        AUTOCORRECT.put("jhakas", "jhakaas");
+        AUTOCORRECT.put("bawal", "bawaal");
+        AUTOCORRECT.put("gajab", "gazab");
         // Proper nouns, days, months (excluding ambiguous "may"/"march"), brands, cities & festivals
         AUTOCORRECT.put("monday", "Monday");
         AUTOCORRECT.put("tuesday", "Tuesday");
@@ -1022,6 +1041,7 @@ public class PredictionEngine {
 
         Set<String> uw = USER_WORDS.get(code);
         if (uw != null && uw.contains(low) && !"i".equals(low)) return null;
+        if ("en".equals(code) && SLANG_WORDS.contains(low)) return null;
 
         if ("en".equals(code)) {
             if ("ill".equals(low) && !allCaps) {
@@ -1045,9 +1065,25 @@ public class PredictionEngine {
         return out.equals(cleanToken) ? null : out;
     }
 
+    public static final Set<String> SLANG_WORDS = new HashSet<>(Arrays.asList(
+        "lowkey","highkey","fr","ngl","tbh","idk","imo","imho","fyi","brb","gtg","omw","rn","nvm","smh","wfh","wya",
+        "lmk","hmu","iykyk","bet","sus","ghosted","slay","rizz","cooked","vibe","vibes","chill","chillax","lit","goat",
+        "fomo","pov","btw","yaar","bhai","jugaad","bindaas","mast","jhakaas","bawaal","gazab","khatarnak","fodu",
+        "timepass","bakwas","funda","sahi","pakka","sorted","scene","macha","machaa","op","gg","cap","nocap","legit",
+        "flex","cringe","mid","peak","aura","stan","banger","bussin","delulu","salty","savage","wholesome","deadass",
+        "finna","bestie","homie","vibing","bruh","bro","broski","fam"
+    ));
+
+    private static final Set<String> AN_ACRONYMS = new HashSet<>(Arrays.asList(
+        "otp","sms","mba","faq","html","http","https","led","ngo","xml","sql","ssd","hdd","mri","mp3","rsvp","fbi","nfl","nba","hr"
+    ));
+    private static final Set<String> CURR_MODAL_SKIP = new HashSet<>(Arrays.asList(
+        "let","make","help","will","would","should","could","may","might","must","can","did","does","doesn't","don't","didn't"
+    ));
+
     /**
-     * Two-word retroactive auto-punctuation for ambiguous English contractions
-     * ("were going" -> "we're going", "well see" -> "we'll see", "its a" -> "it's a", "id love" -> "I'd love", etc.)
+     * Two-word retroactive auto-punctuation and grammar fixes
+     * ("were going" -> "we're going", "their is" -> "there is", "a hour" -> "an hour", etc.)
      * plus safety revert ("I'll effects" -> "ill effects"). Returns replacement for prevWord or null.
      */
     public static String contextualPrevWordFix(String langCode, String prevPrevWord, String prevWord, String currWord) {
@@ -1105,8 +1141,88 @@ public class PredictionEngine {
             if (!WED_BAD_PREV.contains(ppLow) && MODAL_D_NEXT.contains(curLow)) {
                 return prevFirstCap ? "We'd" : "we'd";
             }
+        } else if ("their".equals(prevLow)) {
+            if ("is".equals(curLow) || "are".equals(curLow) || "was".equals(curLow) || "were".equals(curLow)) {
+                return prevFirstCap ? "There" : "there";
+            }
+            if ("going".equals(curLow)) {
+                return prevFirstCap ? "They're" : "they're";
+            }
+        } else if ("they're".equals(prevLow)) {
+            if ("house".equals(curLow) || "home".equals(curLow) || "car".equals(curLow) || "phone".equals(curLow)) {
+                return prevFirstCap ? "Their" : "their";
+            }
+        } else if ("your".equals(prevLow)) {
+            if ("welcome".equals(curLow)) {
+                return prevFirstCap ? "You're" : "you're";
+            }
+        } else if ("you're".equals(prevLow)) {
+            if ("name".equals(curLow)) {
+                return prevFirstCap ? "Your" : "your";
+            }
+        } else if ("to".equals(prevLow)) {
+            if ("much".equals(curLow) || "many".equals(curLow)) {
+                return prevFirstCap ? "Too" : "too";
+            }
+        } else if ("a".equals(prevLow) && curLow.length() >= 2) {
+            boolean vowelSound = isVowel(curLow.charAt(0))
+                || curLow.startsWith("hour") || curLow.startsWith("honest")
+                || curLow.startsWith("honor") || curLow.startsWith("honour")
+                || AN_ACRONYMS.contains(curLow);
+            boolean skip = curLow.startsWith("uni") || curLow.startsWith("use") || curLow.startsWith("usu")
+                || curLow.startsWith("eu") || "one".equals(curLow) || "once".equals(curLow)
+                || "uk".equals(curLow) || "url".equals(curLow) || "upi".equals(curLow) || "usb".equals(curLow);
+            if (vowelSound && !skip) {
+                return prevFirstCap ? "An" : "an";
+            }
         }
         return null;
+    }
+
+    /**
+     * Context-aware grammar fix for the word just typed (currWord) given prevWord
+     * (e.g. "he don't" -> "doesn't", "didn't went" -> "go", "could of" -> "have", "we was" -> "were").
+     */
+    public static String contextualCurrWordFix(String langCode, String prevPrevWord, String prevWord, String currWord) {
+        if (!"en".equals(langCode) || prevWord == null || prevWord.isEmpty() || currWord == null || currWord.isEmpty()) {
+            return null;
+        }
+        if (currWord.length() > 1 && currWord.equals(currWord.toUpperCase(Locale.US))) return null;
+        String prevLow = prevWord.toLowerCase(Locale.US).replaceAll("^[^a-z0-9']+|[^a-z0-9']+$", "");
+        String ppLow = prevPrevWord == null ? "" : prevPrevWord.toLowerCase(Locale.US).replaceAll("^[^a-z0-9']+|[^a-z0-9']+$", "");
+        String curLow = currWord.toLowerCase(Locale.US);
+        Set<String> uw = USER_WORDS.get("en");
+        if (uw != null && uw.contains(curLow)) return null;
+
+        boolean firstCap = Character.isUpperCase(currWord.charAt(0));
+        String fix = null;
+        if (("he".equals(prevLow) || "she".equals(prevLow) || "it".equals(prevLow)) && "don't".equals(curLow)) {
+            fix = "doesn't";
+        } else if ("didn't".equals(prevLow)) {
+            if ("went".equals(curLow)) fix = "go";
+            else if ("came".equals(curLow)) fix = "come";
+            else if ("knew".equals(curLow)) fix = "know";
+            else if ("saw".equals(curLow)) fix = "see";
+            else if ("got".equals(curLow)) fix = "get";
+            else if ("told".equals(curLow)) fix = "tell";
+            else if ("said".equals(curLow)) fix = "say";
+        } else if (("could".equals(prevLow) || "should".equals(prevLow) || "would".equals(prevLow)) && "of".equals(curLow)) {
+            fix = "have";
+        } else if ("i".equals(prevLow)) {
+            if ("is".equals(curLow) || "are".equals(curLow)) fix = "am";
+            else if ("seen".equals(curLow)) fix = "saw";
+            else if ("done".equals(curLow)) fix = "did";
+        } else if (("we".equals(prevLow) || "they".equals(prevLow) || "you".equals(prevLow)) && "was".equals(curLow)) {
+            fix = "were";
+        } else if ("everyone".equals(prevLow) && "are".equals(curLow)) {
+            fix = "is";
+        } else if (("has".equals(prevLow) || "have".equals(prevLow)) && "went".equals(curLow)) {
+            fix = "gone";
+        } else if (("he".equals(prevLow) || "she".equals(prevLow)) && "have".equals(curLow) && !CURR_MODAL_SKIP.contains(ppLow)) {
+            fix = "has";
+        }
+        if (fix == null) return null;
+        return firstCap ? (Character.toUpperCase(fix.charAt(0)) + fix.substring(1)) : fix;
     }
 
     /**
@@ -1489,15 +1605,16 @@ public class PredictionEngine {
     ) {
         Set<String> userWords = USER_WORDS.get(langCode);
         boolean inUserDict = userWords != null && userWords.contains(low);
+        boolean inSlang = "en".equals(langCode) && SLANG_WORDS.contains(low);
         Integer exactRank = index.rankMap.get(low);
-        boolean exactValid = (exactRank != null) || inUserDict;
+        boolean exactValid = (exactRank != null) || inUserDict || inSlang;
 
         // 1. Direct autocorrect / contraction / proper-noun annotation hit
         String directFix = "en".equals(langCode)
             ? AUTOCORRECT.get(low)
             : (customFixes != null ? customFixes.get(low) : null);
         boolean isContextFix = false;
-        if ("en".equals(langCode) && directFix == null && !inUserDict && !allCaps) {
+        if ("en".equals(langCode) && directFix == null && !inUserDict && !inSlang && !allCaps) {
             String prevLow = prevWord == null ? "" : prevWord.toLowerCase(Locale.US).replaceAll("^[^a-z0-9']+|[^a-z0-9']+$", "");
             if ("ill".equals(low) && (prevLow.isEmpty() || !ILL_ADJ_PREV.contains(prevLow))) {
                 directFix = "I'll";
@@ -1515,8 +1632,8 @@ public class PredictionEngine {
         if (exactRank != null && exactRank <= 55000 && directFix != null && !"i".equals(low) && !isContextFix && !AUTOCORRECT.containsKey(low)) {
             directFix = null;
         }
-        // Also don't auto-overwrite a word user explicitly taught!
-        if (inUserDict && directFix != null && !"i".equals(low)) directFix = null;
+        // Don't auto-overwrite a word the user explicitly taught or a clean slang word!
+        if ((inUserDict || inSlang) && directFix != null && !"i".equals(low)) directFix = null;
 
         // 2. Prefix completion hits (bucketed by first 1-2 chars -> instant!)
         int L = low.length();
@@ -1538,6 +1655,22 @@ public class PredictionEngine {
             prefixCands.sort(Comparator.comparingDouble(a -> a.score));
         }
 
+        // Surface matching clean global & Hinglish slang completions for >= 2 chars
+        if ("en".equals(langCode) && L >= 2) {
+            for (String sl : SLANG_WORDS) {
+                if (sl.length() > L && sl.startsWith(low) && !isExplicit(sl)) {
+                    boolean dup = false;
+                    for (ScoredCand sc : prefixCands) {
+                        if (sc.lower.equals(sl)) { dup = true; break; }
+                    }
+                    if (!dup) {
+                        prefixCands.add(new ScoredCand(sl, sl, 1800, 0f, (sl.length() - L) * 75.0 + 350.0));
+                    }
+                }
+            }
+            prefixCands.sort(Comparator.comparingDouble(a -> a.score));
+        }
+
         // Also include personal user words that start with low
         if (userWords != null) {
             List<String> uwSnap;
@@ -1552,7 +1685,7 @@ public class PredictionEngine {
         // 3. Fuzzy keyboard-proximity Damerau-Levenshtein matches (when NOT an exact common valid word & L >= 3!)
         // byFirst buckets are strictly disjoint, so a tiny bitmask guarantees zero duplicates with zero HashSet allocations.
         List<ScoredCand> fuzzyCands = new ArrayList<>();
-        boolean treatAsTypoCandidate = !exactValid || (exactRank != null && exactRank > 55000 && !inUserDict);
+        boolean treatAsTypoCandidate = !exactValid || (exactRank != null && exactRank > 55000 && !inUserDict && !inSlang);
         if (treatAsTypoCandidate && L >= 3) {
             int maxDist = L <= 4 ? 1 : (L <= 7 ? 2 : 3);
             float maxCost = L == 3 ? 1.15f : (L == 4 ? 1.32f : (L <= 7 ? 2.25f : 2.95f));

@@ -134,6 +134,8 @@ public class TypewriterKeyView extends View {
     private String cachedShape = "squircle";
     private String cachedSpacing = "wide";
     private boolean cachedSmartTap = true;
+    private int cachedCornerRadDp = 12;
+    private int cachedBottomPadDp = 0;
     private float[] likelyNext = null;
 
     public void setLikelyNext(float[] probs) {
@@ -287,25 +289,31 @@ public class TypewriterKeyView extends View {
         cachedShape = prefs.getKeyShape();
         cachedSpacing = prefs.getKeySpacing();
         cachedSmartTap = prefs.isSmartTapEnabled();
+        cachedCornerRadDp = prefs.getKeyCornerRadiusDp();
+        cachedBottomPadDp = prefs.getKbBottomPadDp();
     }
 
-    /** Computes ideal height in pixels for Portrait vs Landscape, Height preference, and Number Row. */
+    /** Computes ideal height in pixels for Portrait vs Landscape, Height preference, Scale %, Bottom Pad, and Number Row. */
     public static int recommendedHeightPx(Context ctx, Prefs prefs, boolean isPreviewMode) {
         float d = ctx.getResources().getDisplayMetrics().density;
         int screenH = ctx.getResources().getDisplayMetrics().heightPixels;
         boolean land = !isPreviewMode && ctx.getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
         String hMode = prefs.getKbHeight();
         boolean numRow = !isPreviewMode && prefs.isNumberRowEnabled();
+        float scale = isPreviewMode ? 1.0f : (prefs.getKbHeightScale() / 100f);
+        float extraBot = isPreviewMode ? 0f : prefs.getKbBottomPadDp();
 
         float baseDp;
         if (land) {
             baseDp = "compact".equals(hMode) ? 146f : ("tall".equals(hMode) ? 190f : 168f);
             if (numRow) baseDp += 26f;
+            baseDp = baseDp * scale + extraBot * 0.5f;
             int maxAllowed = Math.max((int) (136f * d), (int) (screenH * 0.58f - 40f * d));
             return Math.min((int) (baseDp * d), maxAllowed);
         } else {
             baseDp = "compact".equals(hMode) ? 232f : ("tall".equals(hMode) ? 302f : 268f);
             if (numRow) baseDp += 38f;
+            baseDp = baseDp * scale + extraBot;
             return (int) (baseDp * d);
         }
     }
@@ -379,7 +387,8 @@ public class TypewriterKeyView extends View {
             + "|" + cachedLevers + "|" + cachedHints + "|" + cachedUpper
             + "|" + cachedNumRow + "|" + cachedOneHand + "|" + cachedSplit
             + "|" + cachedSpaceMode + "|" + cachedIncognito + "|" + cachedEnabledLangCount
-            + "|" + isLandscape + "|" + cachedFancyFont + "|" + cachedShape + "|" + cachedSpacing;
+            + "|" + isLandscape + "|" + cachedFancyFont + "|" + cachedShape + "|" + cachedSpacing
+            + "|" + cachedCornerRadDp + "|" + cachedBottomPadDp;
     }
 
     private String[] getLongPressOptions(String keyId) {
@@ -462,7 +471,9 @@ public class TypewriterKeyView extends View {
 
         float sidePad = isLandscape ? dp(wide ? 6f : 10f) : dp(wide ? 3f : 7f);
         float topComb = isLandscape ? dp(10f) : (showNumRow ? dp(16f) : dp(22f));
-        float bottomHome = isLandscape ? dp(9f) : dp(20f);
+        float bottomHome = isLandscape
+            ? dp(9f + (isPreview ? 0f : cachedBottomPadDp * 0.5f))
+            : dp(20f + (isPreview ? 0f : cachedBottomPadDp));
         float usableW = deckWidth - sidePad * 2f;
         float usableH = h - topComb - bottomHome;
         int numRows = showNumRow ? 5 : 4;
@@ -750,10 +761,8 @@ public class TypewriterKeyView extends View {
             for (KeySpec k : activePointers.values()) {
                 paint.setColor(t.deckBottom);
                 paint.setAlpha(215);
-                boolean useSq = "squircle".equals(cachedShape);
                 float maxR = k.rect.height() / 2f;
-                float rad = k.isRound ? (useSq ? Math.min(maxR, dp(isLandscape ? 8.5f : 11f)) : (isLandscape ? dp(10f) : maxR))
-                    : (useSq ? Math.min(maxR, dp(isLandscape ? 9f : 12f)) : maxR);
+                float rad = capRadius(maxR, k.isRound, false);
                 canvas.drawRoundRect(k.rect, rad, rad, paint);
                 paint.setAlpha(255);
                 drawKeycap(canvas, k, t, bs, true, cachedDrop, false);
@@ -766,7 +775,7 @@ public class TypewriterKeyView extends View {
                 if (k.isSpace) {
                     tmpRect.set(k.rect);
                     tmpRect.inset(dp(2f), dp(2f));
-                    float rad = "squircle".equals(cachedShape) ? Math.min(tmpRect.height() / 2f, dp(isLandscape ? 9f : 12f)) : tmpRect.height() / 2f;
+                    float rad = capRadius(tmpRect.height() / 2f, false, false);
                     paint.setColor(t.accentSoft);
                     canvas.drawRoundRect(tmpRect, rad, rad, paint);
                     strokePaint.setColor(t.accent);
@@ -932,17 +941,23 @@ public class TypewriterKeyView extends View {
         canvas.drawRoundRect(cx - dp(4.5f), y0 + totalH - dp(1.5f), cx + dp(4.5f), y0 + totalH + dp(1.8f), dp(1.1f), dp(1.1f), paint);
     }
 
+    private float capRadius(float maxRad, boolean isRound, boolean inner) {
+        if ("squircle".equals(cachedShape)) {
+            float baseDp = cachedCornerRadDp - (inner ? 2.2f : 0f) - (isRound ? 1.0f : 0f);
+            if (isLandscape) baseDp = Math.min(baseDp, cachedCornerRadDp * 0.78f);
+            return Math.min(maxRad, dp(Math.max(2f, baseDp)));
+        }
+        return isLandscape ? Math.min(maxRad, dp(inner ? 8.2f : 10f)) : maxRad;
+    }
+
     private void drawKeycap(Canvas canvas, KeySpec k, TypewriterTheme t, TypewriterTheme.BackspaceAccent bs, boolean pressed, float drop, boolean forceShiftOff) {
         tmpRect.set(k.rect);
         if (pressed && drop > 0f) {
             tmpRect.inset(dp(1.0f), dp(1.0f));
             tmpRect.offset(0f, drop);
         }
-        boolean useSquircle = "squircle".equals(cachedShape);
         float maxRad = tmpRect.height() / 2f;
-        float rad = k.isRail ? dp(12f)
-            : (k.isRound ? (useSquircle ? Math.min(maxRad, dp(isLandscape ? 8.5f : 11f)) : (isLandscape ? dp(10f) : maxRad))
-            : (useSquircle ? Math.min(maxRad, dp(isLandscape ? 9f : 12f)) : maxRad));
+        float rad = k.isRail ? dp(12f) : capRadius(maxRad, k.isRound, false);
 
         // Rail buttons (One-Handed mode)
         if (k.isRail) {
@@ -979,10 +994,7 @@ public class TypewriterKeyView extends View {
 
         float rim = isLandscape ? dp(1.9f) : dp(2.2f);
         tmpInner.set(tmpRect.left + rim, tmpRect.top + rim, tmpRect.right - rim, tmpRect.bottom - rim);
-        float inMax = tmpInner.height() / 2f;
-        float inRad = k.isRound
-            ? (useSquircle ? Math.min(inMax, dp(isLandscape ? 6.8f : 9f)) : (isLandscape ? dp(8.2f) : inMax))
-            : (useSquircle ? Math.min(inMax, dp(isLandscape ? 7.2f : 9.8f)) : inMax);
+        float inRad = capRadius(tmpInner.height() / 2f, k.isRound, true);
 
         ShiftState effShift = forceShiftOff ? ShiftState.OFF : shiftState;
         if (k.isBackspace) {

@@ -87,6 +87,7 @@ public class TypewriterInputMethodService extends InputMethodService {
     private boolean hasSelection = false;
     private volatile boolean cachedHapticEnabled = true;
     private volatile String cachedKeyFeel = "crisp";
+    private volatile int cachedHapticStrength = 75;
 
     // Local synchronous mirror of text before cursor so suggestions NEVER lag behind app IPC!
     private final StringBuilder typedBuffer = new StringBuilder();
@@ -512,6 +513,7 @@ public class TypewriterInputMethodService extends InputMethodService {
 
         themesDrawer = new KeyboardDrawers.ThemesDrawerView(this, prefs, this::applyAllThemes, () -> showDrawer("keys"));
         themesDrawer.onOpenLanguages = () -> showDrawer("languages");
+        themesDrawer.setPreviewSound(() -> { if (sound != null) sound.playPreviewClick(); });
         themesDrawer.setVisibility(View.GONE);
 
         ghostDrawer = new KeyboardDrawers.GhostDrawerView(
@@ -1121,6 +1123,9 @@ public class TypewriterInputMethodService extends InputMethodService {
         String curTarget = null;
         if (rawTok.equals(cleanTok)) {
             curTarget = PredictionEngine.quickAutoCorrect(lang, prevClean, cleanTok, isSentenceStart);
+            if (curTarget == null && noNewlineBetween && !prevClean.isEmpty()) {
+                curTarget = PredictionEngine.contextualCurrWordFix(lang, ppRaw, prevClean, cleanTok);
+            }
             if (curTarget == null && " ".equals(trigger) && cleanTok.equalsIgnoreCase(lastResultToken)) {
                 curTarget = lastResult.autoCorrectTarget;
             }
@@ -1522,6 +1527,7 @@ public class TypewriterInputMethodService extends InputMethodService {
     private void applyAllThemes() {
         cachedHapticEnabled = prefs.isHapticEnabled();
         cachedKeyFeel = prefs.getKeyFeel();
+        cachedHapticStrength = prefs.getHapticStrength();
         PredictionEngine.blockExplicit = prefs.isBlockExplicitEnabled();
         if ("custom".equals(prefs.getThemeId())) TypewriterTheme.syncCustom(prefs);
         if (sound != null) sound.refreshPrefs();
@@ -1718,11 +1724,11 @@ public class TypewriterInputMethodService extends InputMethodService {
 
     private void playFeedback(String kind) {
         if ("tick".equals(kind)) {
-            if (cachedHapticEnabled) Haptics.triggerCached(keyView, this, cachedKeyFeel, "tick");
+            if (cachedHapticEnabled) Haptics.triggerCached(keyView, this, cachedKeyFeel, cachedHapticStrength, "tick");
             return;
         }
         if ("lp".equals(kind)) {
-            if (cachedHapticEnabled) Haptics.triggerCached(keyView, this, cachedKeyFeel, "lp");
+            if (cachedHapticEnabled) Haptics.triggerCached(keyView, this, cachedKeyFeel, cachedHapticStrength, "lp");
             return;
         }
         if ("space".equals(kind)) sound.playSpace();
@@ -1730,7 +1736,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         else if ("enter".equals(kind)) sound.playEnterBell();
         else sound.playKey();
 
-        if (cachedHapticEnabled) Haptics.triggerCached(keyView, this, cachedKeyFeel, kind);
+        if (cachedHapticEnabled) Haptics.triggerCached(keyView, this, cachedKeyFeel, cachedHapticStrength, kind);
     }
 
     @Override public void onDestroy() {

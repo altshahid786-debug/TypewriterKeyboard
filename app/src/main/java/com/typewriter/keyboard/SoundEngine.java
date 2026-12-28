@@ -35,6 +35,8 @@ public class SoundEngine {
     private volatile String cachedPack = "typewriter";
     private volatile float cachedVol = 0.58f;
     private volatile float cachedBellGain = 0.65f;
+    private volatile boolean cachedPitchVary = true;
+    private volatile boolean cachedBellEnabled = true;
 
     public SoundEngine(Context context, Prefs prefs) {
         this.prefs = prefs;
@@ -55,11 +57,13 @@ public class SoundEngine {
         cachedEnabled = prefs.isSoundEnabled();
         cachedPack = prefs.getSoundPack();
         String f = prefs.getKeyFeel();
-        float base = "soft".equals(f) ? 0.55f : ("heavy".equals(f) ? 1.0f : 0.80f);
-        String vol = prefs.getSoundVolume();
-        float mult = "low".equals(vol) ? 0.42f : ("high".equals(vol) ? 1.0f : 0.72f);
-        cachedVol = Math.min(1.0f, base * mult);
-        cachedBellGain = "bell".equals(cachedPack) ? 1.0f : ("typewriter".equals(cachedPack) ? 0.65f : 0.25f);
+        float base = "soft".equals(f) ? 0.65f : ("heavy".equals(f) ? 1.0f : 0.85f);
+        float mult = prefs.getSoundVolumePct() / 100f;
+        cachedVol = Math.max(0f, Math.min(1.0f, base * mult));
+        cachedPitchVary = prefs.isSoundPitchVary();
+        cachedBellEnabled = prefs.isEnterBellEnabled();
+        cachedBellGain = !cachedBellEnabled ? 0f
+            : ("bell".equals(cachedPack) ? 1.0f : ("typewriter".equals(cachedPack) ? 0.65f : 0.30f));
     }
 
     private void buildAllPacks(Context ctx) {
@@ -108,23 +112,34 @@ public class SoundEngine {
     }
 
     public void playKey() {
-        if (!cachedEnabled || pool == null) return;
+        if (!cachedEnabled || pool == null || cachedVol <= 0.001f) return;
         int[] ids = currentIds();
         if (ids == null || ids[0] == 0) return;
         float v = cachedVol;
-        pool.play(ids[0], v, v, 1, 0, 0.92f + rng.nextFloat() * 0.16f);
+        float rate = cachedPitchVary ? (0.92f + rng.nextFloat() * 0.16f) : 1.0f;
+        pool.play(ids[0], v, v, 1, 0, rate);
+    }
+
+    public void playPreviewClick() {
+        if (pool == null) return;
+        refreshPrefs();
+        if (!cachedEnabled || cachedVol <= 0.001f) return;
+        int[] ids = currentIds();
+        if (ids == null || ids[0] == 0) return;
+        pool.play(ids[0], cachedVol, cachedVol, 1, 0, 1.0f);
     }
 
     public void playSpace() {
-        if (!cachedEnabled || pool == null) return;
+        if (!cachedEnabled || pool == null || cachedVol <= 0.001f) return;
         int[] ids = currentIds();
         if (ids == null || ids[1] == 0) return;
         float v = cachedVol * 0.95f;
-        pool.play(ids[1], v, v, 1, 0, 0.95f + rng.nextFloat() * 0.10f);
+        float rate = cachedPitchVary ? (0.95f + rng.nextFloat() * 0.10f) : 1.0f;
+        pool.play(ids[1], v, v, 1, 0, rate);
     }
 
     public void playBackspace() {
-        if (!cachedEnabled || pool == null) return;
+        if (!cachedEnabled || pool == null || cachedVol <= 0.001f) return;
         int[] ids = currentIds();
         if (ids == null || ids[2] == 0) return;
         float v = cachedVol * 0.92f;
@@ -132,15 +147,20 @@ public class SoundEngine {
     }
 
     public void playEnterBell() {
-        if (!cachedEnabled || pool == null) return;
+        if (!cachedEnabled || pool == null || cachedVol <= 0.001f) return;
         int[] ids = currentIds();
         float v = cachedVol;
         if (ids != null && ids[0] != 0) pool.play(ids[0], v, v, 1, 0, 0.85f);
-        if (bellId != 0 && cachedBellGain > 0f) pool.play(bellId, v * cachedBellGain, v * cachedBellGain, 1, 0, 1.0f);
+        if (cachedBellEnabled && bellId != 0 && cachedBellGain > 0f) {
+            pool.play(bellId, v * cachedBellGain, v * cachedBellGain, 1, 0, 1.0f);
+        }
     }
 
     public void playBellOnly() {
-        if (pool != null && bellId != 0) pool.play(bellId, 0.78f, 0.78f, 1, 0, 1.0f);
+        if (pool != null && bellId != 0 && cachedVol > 0.001f) {
+            float bv = Math.max(0.1f, cachedVol * 0.85f);
+            pool.play(bellId, bv, bv, 1, 0, 1.0f);
+        }
     }
 
     public void playIntroClack(float gain) {

@@ -13,8 +13,8 @@ android {
         applicationId = "com.typewriter.keyboard"
         minSdk = 24
         targetSdk = 35
-        versionCode = 22
-        versionName = "2.7.0"
+        versionCode = 23
+        versionName = "2.8.0"
     }
 
     val ksPath = System.getenv("ANDROID_KEYSTORE_PATH")

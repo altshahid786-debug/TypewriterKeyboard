@@ -25,21 +25,22 @@ import java.io.OutputStream;
 import java.util.*;
 
 /**
- * Voice Engine 2.0: Continuous, whisper-friendly dictation with full-utterance
- * partial preservation and real hardware + software DSP noise cancellation.
+ * Voice Engine 2.1: Reliable continuous dictation with session-token race safety,
+ * native OS mic default (best accuracy/beamforming on Android 12-16), and opt-in
+ * DSP noise cancellation pipe with 120 ms pre-roll ring buffer.
  *
- * Key fixes over v1:
- *  - Preserves `pendingPartial` across empty onResults, NO_MATCH, SPEECH_TIMEOUT,
- *    network glitches, and manual Stop so spoken words are never silently dropped.
- *  - Recreates SpeechRecognizer cleanly on busy/failed restarts (prevents session-2
- *    silent cutoff bugs common across Samsung/Xiaomi/Oppo/Realme speech services).
- *  - Generous speech & silence windows so natural pauses mid-sentence don't chop audio.
- *  - Real DSP Noise Cancellation pipeline on Android 13+ (API 33+) piped via
- *    EXTRA_AUDIO_SOURCE: VOICE_COMMUNICATION mic + HAL NoiseSuppressor / EchoCanceler /
- *    AGC + 95 Hz 2nd-order Butterworth high-pass rumble filter + adaptive noise-floor
- *    soft-knee gate + whisper-safe soft limiter. Automatically falls back to standard
- *    SpeechRecognizer mic if a device's ASR rejects piped audio sources.
- *  - Ducks background media audio via transient AudioFocus while listening.
+ * Key fixes in v2.8.0:
+ *  - Defaults to the device's native OS/Google mic pipeline (`voice_dsp_nc = false`)
+ *    instead of forcing `VOICE_COMMUNICATION` telephony band-limiting.
+ *  - Guards all RecognitionListener callbacks with `sessionToken` so late callbacks
+ *    from cancelled/restarted sessions can never double-commit text or clobber state.
+ *  - Reuses the bound SpeechRecognizer across normal `onResults()` and short
+ *    `NO_MATCH`/`SPEECH_TIMEOUT` gaps (only recreates on busy/client/audio/network
+ *    errors or 3+ consecutive empty timeouts) to eliminate dead mic windows.
+ *  - Upgrades optional `DSP NC` pipe: `VOICE_RECOGNITION` primary source, gentler
+ *    80 Hz Butterworth HPF, 120 ms pre-roll ring buffer (preserves soft word onsets),
+ *    gentler `0.45f` noise-floor attenuation, and EOF-only close inside `onEndOfSpeech()`
+ *    so SpeechRecognizer drains tail PCM before `readFd` closes.
  */
 public class VoiceEngine {
     public interface Listener {
@@ -52,6 +53,7 @@ public class VoiceEngine {
 
     private static final int SAMPLE_RATE = 16000;
     private static final int FRAME_SAMPLES = 320; // 20 ms frames at 16 kHz
+    private static final int PREROLL_FRAMES = 6;  // 120 ms ring buffer to protect word onsets
 
     private static final Map<String, String> LOCALE_MAP = new HashMap<>();
     static {
@@ -83,7 +85,9 @@ public class VoiceEngine {
     private AudioFocusRequest focusRequest;
 
     private SpeechRecognizer recognizer;
+    private SessionListener activeListener;
     private NoiseCancellingPipe ncPipe;
+    private volatile int sessionToken = 0;
     private boolean userWantsListening = false;
     private boolean isStarting = false;
     private boolean usingNcPipeThisSession = false;
@@ -92,8 +96,9 @@ public class VoiceEngine {
     private boolean sawFinalThisSession = false;
     private long sessionStartMs = 0L;
     private int consecutiveRetryErrors = 0;
+    private int consecutiveEmptyTimeouts = 0;
     private String pendingPartial = "";
-    private String activeNcLabel = "";
+    private String activeNcLabel = "OS Mic";
 
     public VoiceEngine(Context ctx, Prefs prefs, Listener listener) {
         this.ctx = ctx.getApplicationContext();
@@ -123,9 +128,11 @@ public class VoiceEngine {
     public boolean isNoiseCancelActive() { return usingNcPipeThisSession; }
 
     public String getNoiseCancelBadge() {
-        if (ncRejectedByDevice) return "HW Mic";
-        if (Build.VERSION.SDK_INT >= 33 && prefs.isVoiceNoiseCancel()) return activeNcLabel.isEmpty() ? "NC DSP" : activeNcLabel;
-        return prefs.isVoiceNoiseCancel() ? "NC Ready" : "Std Mic";
+        if (ncRejectedByDevice) return "OS Mic";
+        if (Build.VERSION.SDK_INT >= 33 && prefs.isVoiceDspNc()) {
+            return activeNcLabel.isEmpty() ? "DSP NC" : activeNcLabel;
+        }
+        return prefs.isVoiceDspNc() ? "DSP NC (API33+)" : "OS Mic";
     }
 
     public void start() {
@@ -139,42 +146,50 @@ public class VoiceEngine {
         }
         userWantsListening = true;
         consecutiveRetryErrors = 0;
+        consecutiveEmptyTimeouts = 0;
         pendingPartial = "";
         requestAudioFocus();
         beginSession(false);
     }
 
-    /** Restarts live session immediately after user changes language mode, Whisper, or NC pill. */
+    /** Restarts live session immediately after user changes language mode, Whisper, or DSP NC pill. */
     public void restartWithNewSettings() {
         if (!userWantsListening) return;
+        // Bump token FIRST so the torn-down session's late onResults cannot duplicate-commit pendingPartial.
+        sessionToken++;
         flushPendingPartialAsFinal();
         handler.removeCallbacks(restartRunnable);
         stopNcPipe();
-        recreateRecognizerSoon(180L);
+        recreateRecognizerSoon(160L);
     }
 
     public void stop() {
         userWantsListening = false;
         handler.removeCallbacks(restartRunnable);
         isStarting = false;
-        // Stop NC pipe first so EOF signals SpeechRecognizer to finalize the tail.
-        stopNcPipe();
+        final int stopToken = sessionToken;
+        // Close only writeFd (EOF) so SpeechRecognizer finishes decoding any tail PCM in readFd.
+        signalNcPipeEof();
         try {
             if (recognizer != null) recognizer.stopListening();
         } catch (Exception ignored) {}
-        // Safety fallback: commit any unspoken partial if recognizer never calls onResults within 450ms.
+        // Safety fallback: commit any unspoken partial if recognizer never emits onResults within 480ms.
         handler.postDelayed(() -> {
-            if (!userWantsListening && !sawFinalThisSession && !pendingPartial.trim().isEmpty()) {
-                flushPendingPartialAsFinal();
+            if (!userWantsListening && sessionToken == stopToken) {
+                stopNcPipe();
+                if (!sawFinalThisSession && !pendingPartial.trim().isEmpty()) {
+                    flushPendingPartialAsFinal();
+                }
+                abandonAudioFocus();
             }
-            abandonAudioFocus();
-        }, 450L);
+        }, 480L);
         listener.onRmsLevel(0f);
         listener.onStateChanged(false, "Finishing…");
     }
 
     public void destroy() {
         userWantsListening = false;
+        sessionToken++;
         handler.removeCallbacksAndMessages(null);
         flushPendingPartialAsFinal();
         stopNcPipe();
@@ -194,6 +209,8 @@ public class VoiceEngine {
     }
 
     private void resetRecognizer() {
+        sessionToken++;
+        activeListener = null;
         try {
             if (recognizer != null) {
                 recognizer.cancel();
@@ -201,6 +218,11 @@ public class VoiceEngine {
             }
         } catch (Exception ignored) {}
         recognizer = null;
+    }
+
+    private void signalNcPipeEof() {
+        NoiseCancellingPipe p = ncPipe;
+        if (p != null) p.signalEof();
     }
 
     private void stopNcPipe() {
@@ -251,6 +273,7 @@ public class VoiceEngine {
     private void beginSession(boolean forceStandardMic) {
         if (isStarting || !userWantsListening) return;
         isStarting = true;
+        final int myToken = ++sessionToken;
         sawSpeechThisSession = false;
         sawFinalThisSession = false;
         pendingPartial = "";
@@ -260,10 +283,13 @@ public class VoiceEngine {
         try {
             if (recognizer == null) {
                 recognizer = SpeechRecognizer.createSpeechRecognizer(ctx);
-                recognizer.setRecognitionListener(recListener);
+                activeListener = new SessionListener(myToken);
+                recognizer.setRecognitionListener(activeListener);
+            } else if (activeListener != null) {
+                activeListener.token = myToken;
             }
             boolean whisper = prefs.isWhisperMode();
-            boolean wantNc = !forceStandardMic && prefs.isVoiceNoiseCancel() && !ncRejectedByDevice;
+            boolean wantNc = !forceStandardMic && prefs.isVoiceDspNc() && !ncRejectedByDevice;
             String mode = prefs.getVoiceLangMode();
             String locale;
             if ("hinglish".equals(mode)) {
@@ -288,14 +314,14 @@ public class VoiceEngine {
             intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
             intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5);
             intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false);
-            // Generous speech & silence windows so natural pauses mid-sentence never cut off speech.
-            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, whisper ? 8000L : 5000L);
-            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, whisper ? 4800L : 3200L);
-            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, whisper ? 4000L : 2500L);
+            // Generous speech & silence windows so natural pauses mid-sentence never chop speech.
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, whisper ? 10000L : 6500L);
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, whisper ? 5000L : 3400L);
+            intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, whisper ? 4200L : 2600L);
 
             if (Build.VERSION.SDK_INT >= 33) {
                 ArrayList<String> bias = new ArrayList<>();
-                if ("hinglish".equals(mode) || "hi".equals(mode)) {
+                if ("hinglish".equals(mode) || "hi".equals(mode) || "en".equals(mode)) {
                     Collections.addAll(bias, HinglishFlowEngine.BIAS_PHRASES);
                 }
                 for (String uw : prefs.getUserWords("en")) {
@@ -313,11 +339,11 @@ public class VoiceEngine {
                     intent.putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, bias);
                 }
 
-                // Real DSP Noise Cancellation audio pipe on Android 13+
+                // Opt-in DSP Noise Cancellation pipe on Android 13+
                 if (wantNc) {
                     NoiseCancellingPipe pipe = new NoiseCancellingPipe(whisper, rmsNorm ->
                         handler.post(() -> {
-                            if (userWantsListening && usingNcPipeThisSession) {
+                            if (userWantsListening && usingNcPipeThisSession && sessionToken == myToken) {
                                 listener.onRmsLevel(rmsNorm);
                             }
                         }));
@@ -331,17 +357,16 @@ public class VoiceEngine {
                         intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1);
                         intent.putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SAMPLE_RATE);
                     } else {
-                        activeNcLabel = "Std Mic";
+                        activeNcLabel = "OS Mic";
                     }
                 } else {
-                    activeNcLabel = "Std Mic";
+                    activeNcLabel = "OS Mic";
                 }
             } else {
-                activeNcLabel = prefs.isVoiceNoiseCancel() ? "OS Mic" : "Std Mic";
+                activeNcLabel = "OS Mic";
             }
 
-            String ncTag = usingNcPipeThisSession ? (" · " + activeNcLabel) : "";
-            String badge = modeLabel(mode) + " · " + locale + ncTag;
+            String badge = modeLabel(mode) + " · " + locale + " · " + activeNcLabel;
             listener.onStateChanged(true, whisper
                 ? "Whisper + Flow · Listening (" + badge + ")…"
                 : "Listening (" + badge + ")…");
@@ -349,8 +374,9 @@ public class VoiceEngine {
         } catch (Exception e) {
             stopNcPipe();
             isStarting = false;
-            if (!forceStandardMic && prefs.isVoiceNoiseCancel() && !ncRejectedByDevice) {
+            if (!forceStandardMic && prefs.isVoiceDspNc() && !ncRejectedByDevice) {
                 ncRejectedByDevice = true;
+                activeNcLabel = "OS Mic";
                 beginSession(true);
                 return;
             }
@@ -375,24 +401,34 @@ public class VoiceEngine {
         }
     }
 
-    private final RecognitionListener recListener = new RecognitionListener() {
+    private final class SessionListener implements RecognitionListener {
+        volatile int token;
+
+        SessionListener(int token) {
+            this.token = token;
+        }
+
+        private boolean stale() {
+            return token != sessionToken;
+        }
+
         @Override public void onReadyForSpeech(Bundle params) {
+            if (stale()) return;
             isStarting = false;
-            String modeTag = usingNcPipeThisSession ? (activeNcLabel + " · ") : "";
             listener.onStateChanged(true, prefs.isWhisperMode()
-                ? modeTag + "Speak or whisper softly… listening"
-                : modeTag + "Ready · Speak now");
+                ? activeNcLabel + " · Speak or whisper softly…"
+                : activeNcLabel + " · Ready · Speak now");
         }
 
         @Override public void onBeginningOfSpeech() {
+            if (stale()) return;
             sawSpeechThisSession = true;
-            listener.onStateChanged(true, usingNcPipeThisSession ? "Noise cancelled · Hearing you…" : "Hearing you…");
+            listener.onStateChanged(true, usingNcPipeThisSession ? "DSP NC active · Hearing you…" : "Hearing you…");
         }
 
         @Override public void onRmsChanged(float rmsdB) {
-            // When NC pipe is running, post-DSP RMS drives the meter more accurately.
-            if (usingNcPipeThisSession) return;
-            float gain = prefs.isWhisperMode() ? 1.55f : 1.0f;
+            if (stale() || usingNcPipeThisSession) return;
+            float gain = prefs.isWhisperMode() ? 1.50f : 1.0f;
             float norm = ((rmsdB + 2.5f) / 10.5f) * gain;
             if (norm < 0f) norm = 0f;
             if (norm > 1f) norm = 1f;
@@ -402,19 +438,22 @@ public class VoiceEngine {
         @Override public void onBufferReceived(byte[] buffer) {}
 
         @Override public void onEndOfSpeech() {
+            if (stale()) return;
             isStarting = false;
-            stopNcPipe();
+            // Close ONLY writeFd so EOF flushes SpeechRecognizer cleanly; readFd stays open until onResults/onError!
+            signalNcPipeEof();
             listener.onStateChanged(true, "Transcribing full sentence…");
         }
 
         @Override public void onError(int error) {
+            if (stale()) return;
             isStarting = false;
             long elapsed = System.currentTimeMillis() - sessionStartMs;
             boolean hadNc = usingNcPipeThisSession;
             stopNcPipe();
             listener.onRmsLevel(0f);
 
-            // Always preserve any words heard in partial results before the error cut us off!
+            // Preserve any words captured in partial results before the error cut us off.
             if (!pendingPartial.trim().isEmpty()) {
                 flushPendingPartialAsFinal();
             }
@@ -425,16 +464,16 @@ public class VoiceEngine {
                 return;
             }
 
-            // If piped NC audio source was rejected immediately with no speech, fall back seamlessly!
-            if (hadNc && !sawSpeechThisSession && elapsed < 2200L
+            // If optional DSP NC pipe was rejected quickly with no speech, fall back seamlessly to OS Mic.
+            if (hadNc && !sawSpeechThisSession && elapsed < 2500L
                     && (error == SpeechRecognizer.ERROR_CLIENT
                     || error == SpeechRecognizer.ERROR_AUDIO
                     || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
                     || error == SpeechRecognizer.ERROR_SERVER)) {
                 ncRejectedByDevice = true;
-                activeNcLabel = "HW Mic";
-                listener.onStateChanged(true, "Switching to hardware mic…");
-                recreateRecognizerSoon(180L);
+                activeNcLabel = "OS Mic";
+                listener.onStateChanged(true, "Switching to OS Mic…");
+                recreateRecognizerSoon(160L);
                 return;
             }
 
@@ -442,9 +481,12 @@ public class VoiceEngine {
                 case SpeechRecognizer.ERROR_NO_MATCH:
                 case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
                     consecutiveRetryErrors = 0;
+                    consecutiveEmptyTimeouts++;
                     listener.onStateChanged(true, "Still listening closely…");
-                    // Recreate cleanly if repeated empty timeouts happen so Android ASR stays responsive.
-                    scheduleRestart(200L, true);
+                    // Reuse recognizer for instant restarts; only recreate after 3 consecutive empty timeouts.
+                    boolean shouldRecreate = consecutiveEmptyTimeouts >= 3;
+                    if (shouldRecreate) consecutiveEmptyTimeouts = 0;
+                    scheduleRestart(shouldRecreate ? 220L : 140L, shouldRecreate);
                     break;
                 case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
                     scheduleRestart(420L, true);
@@ -460,7 +502,7 @@ public class VoiceEngine {
                     if (consecutiveRetryErrors < 2) {
                         consecutiveRetryErrors++;
                         listener.onStateChanged(true, "Reconnecting mic (" + consecutiveRetryErrors + "/2)…");
-                        recreateRecognizerSoon(450L);
+                        recreateRecognizerSoon(420L);
                     } else {
                         consecutiveRetryErrors = 0;
                         userWantsListening = false;
@@ -469,23 +511,26 @@ public class VoiceEngine {
                     }
                     break;
                 default:
-                    scheduleRestart(320L, true);
+                    scheduleRestart(300L, true);
                     break;
             }
         }
 
         @Override public void onResults(Bundle results) {
+            if (stale()) return;
             isStarting = false;
             consecutiveRetryErrors = 0;
+            consecutiveEmptyTimeouts = 0;
             stopNcPipe();
             ArrayList<String> list = results != null
                 ? results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) : null;
             if (list != null && !list.isEmpty() && list.get(0) != null && !list.get(0).trim().isEmpty()) {
                 String best = list.get(0);
-                // If partial text captured significantly MORE words than truncated final, prefer the fuller partial.
+                // If partial text captured significantly MORE words than a truncated final, keep the fuller partial.
                 String p = pendingPartial.trim();
-                if (!p.isEmpty() && wordCount(p) > wordCount(best) + 2
-                        && p.toLowerCase(Locale.ROOT).startsWith(best.trim().toLowerCase(Locale.ROOT).substring(0, Math.min(8, best.trim().length())))) {
+                String bt = best.trim();
+                if (!p.isEmpty() && wordCount(p) > wordCount(bt) + 2
+                        && p.toLowerCase(Locale.ROOT).startsWith(bt.toLowerCase(Locale.ROOT).substring(0, Math.min(8, bt.length())))) {
                     best = p;
                 }
                 pendingPartial = "";
@@ -497,7 +542,8 @@ public class VoiceEngine {
             }
 
             if (userWantsListening && prefs.isContinuousVoice()) {
-                scheduleRestart(220L, true);
+                // Reuse bound recognizer to avoid dead mic gaps between sentences!
+                scheduleRestart(140L, false);
             } else {
                 userWantsListening = false;
                 abandonAudioFocus();
@@ -507,15 +553,16 @@ public class VoiceEngine {
         }
 
         @Override public void onPartialResults(Bundle partialResults) {
+            if (stale()) return;
             ArrayList<String> list = partialResults != null
                 ? partialResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) : null;
             if (list != null && !list.isEmpty()) {
                 String p = list.get(0);
                 if (p != null && !p.trim().isEmpty()) {
                     sawSpeechThisSession = true;
-                    // Never overwrite a longer partial with an empty/shrunk flicker frame.
-                    if (pendingPartial.isEmpty() || p.trim().length() >= pendingPartial.length() - 4) {
-                        pendingPartial = p.trim();
+                    String pt = p.trim();
+                    if (pendingPartial.isEmpty() || pt.length() >= pendingPartial.length() - 4) {
+                        pendingPartial = pt;
                     }
                     listener.onPartialText(pendingPartial);
                 }
@@ -523,7 +570,7 @@ public class VoiceEngine {
         }
 
         @Override public void onEvent(int eventType, Bundle params) {}
-    };
+    }
 
     private static int wordCount(String s) {
         if (s == null || s.trim().isEmpty()) return 0;
@@ -531,9 +578,12 @@ public class VoiceEngine {
     }
 
     /**
-     * Real-time 16 kHz mono PCM noise-cancellation pipeline using Android hardware AudioEffects
-     * plus a 95 Hz 2nd-order Butterworth high-pass filter, adaptive noise-floor soft-knee gate,
-     * and whisper-safe soft limiter.
+     * Opt-in 16 kHz mono PCM noise-cancellation pipeline (API 33+):
+     *  - VOICE_RECOGNITION primary mic (full bandwidth, no telephony crush)
+     *  - Hardware NoiseSuppressor / AcousticEchoCanceler / AGC when available
+     *  - 80 Hz 2nd-order Butterworth high-pass rumble filter
+     *  - 120 ms pre-roll ring buffer (prevents clipping quiet initial consonants!)
+     *  - Gentle 0.45f noise-floor soft-knee gate + whisper-safe soft limiter
      */
     private static class NoiseCancellingPipe {
         interface RmsCallback { void onRms(float norm0to1); }
@@ -541,6 +591,7 @@ public class VoiceEngine {
         private final boolean whisperBoost;
         private final RmsCallback rmsCallback;
         private volatile boolean running = false;
+        private volatile boolean eofSignaled = false;
         private Thread worker;
         private ParcelFileDescriptor writeFd;
         private ParcelFileDescriptor readFd;
@@ -550,14 +601,14 @@ public class VoiceEngine {
         private AutomaticGainControl agc;
         private String featureLabel = "DSP NC";
 
-        // 2nd-order Butterworth high-pass filter at fc = 95 Hz, fs = 16000 Hz
+        // 2nd-order Butterworth high-pass filter at fc = 80 Hz, fs = 16000 Hz
         private final float b0, b1, b2, a1, a2;
         private float x1 = 0f, x2 = 0f, y1 = 0f, y2 = 0f;
 
         NoiseCancellingPipe(boolean whisperBoost, RmsCallback rmsCallback) {
             this.whisperBoost = whisperBoost;
             this.rmsCallback = rmsCallback;
-            double fc = 95.0;
+            double fc = 80.0;
             double w0 = 2.0 * Math.PI * fc / SAMPLE_RATE;
             double cosW = Math.cos(w0);
             double sinW = Math.sin(w0);
@@ -579,9 +630,12 @@ public class VoiceEngine {
                 if (minBuf <= 0) return null;
                 int recBuf = Math.max(minBuf * 2, FRAME_SAMPLES * 8);
 
-                recorder = createAudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, recBuf);
+                recorder = createAudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, recBuf);
                 if (recorder == null) {
-                    recorder = createAudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, recBuf);
+                    recorder = createAudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, recBuf);
+                }
+                if (recorder == null) {
+                    recorder = createAudioRecord(MediaRecorder.AudioSource.MIC, recBuf);
                 }
                 if (recorder == null) return null;
 
@@ -605,7 +659,7 @@ public class VoiceEngine {
                         if (agc != null) agc.setEnabled(true);
                     } catch (Throwable ignored) {}
                 }
-                featureLabel = hwNs ? "NC+HAL" : "NC DSP";
+                featureLabel = hwNs ? "DSP+HAL" : "DSP NC";
 
                 ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
                 readFd = pipe[0];
@@ -637,8 +691,16 @@ public class VoiceEngine {
         private void pumpLoop() {
             short[] pcm = new short[FRAME_SAMPLES];
             byte[] outBytes = new byte[FRAME_SAMPLES * 2];
-            float noiseFloor = 220f;
-            float smoothGain = 1.0f;
+            // True 120 ms lookahead FIFO (every frame is written to `out` EXACTLY ONCE — zero audio duplication!).
+            float[][] ringHp = new float[PREROLL_FRAMES][];
+            float[] ringRms = new float[PREROLL_FRAMES];
+            int ringHead = 0;
+            int ringCount = 0;
+            boolean inSpeech = false;
+            int hangFrames = 0;
+
+            float noiseFloor = 180f;
+            float smoothGain = 0.85f;
             long lastMeterMs = 0L;
 
             try (OutputStream out = new ParcelFileDescriptor.AutoCloseOutputStream(writeFd)) {
@@ -646,7 +708,7 @@ public class VoiceEngine {
                     int n = recorder.read(pcm, 0, FRAME_SAMPLES);
                     if (n <= 0) continue;
 
-                    // 1. High-pass filter to kill fan/AC/wind/traffic rumble (< 95 Hz)
+                    // 1. Gentler 80 Hz high-pass filter removes fan/AC/wind rumble
                     double sumSq = 0.0;
                     float[] hp = new float[n];
                     for (int i = 0; i < n; i++) {
@@ -659,51 +721,72 @@ public class VoiceEngine {
                     }
                     float rms = (float) Math.sqrt(sumSq / n);
 
-                    // 2. Adaptive noise-floor tracker (tracks steady ambient noise without rising during speech)
-                    if (rms < noiseFloor * 1.45f) {
+                    // 2. Adaptive noise-floor tracker
+                    if (rms < noiseFloor * 1.40f) {
                         noiseFloor = noiseFloor * 0.92f + rms * 0.08f;
                     } else {
                         noiseFloor = noiseFloor * 0.996f + rms * 0.004f;
                     }
-                    if (noiseFloor < 45f) noiseFloor = 45f;
-                    if (noiseFloor > 2600f) noiseFloor = 2600f;
+                    if (noiseFloor < 40f) noiseFloor = 40f;
+                    if (noiseFloor > 2400f) noiseFloor = 2400f;
 
-                    // 3. Soft-knee noise suppressor + whisper-safe speech gain
-                    float speechThresh = noiseFloor * (whisperBoost ? 1.55f : 2.15f);
-                    float targetGain;
-                    if (rms < speechThresh) {
-                        // Smoothly attenuate background noise (up to ~16 dB), never hard-chop to zero.
-                        float ratio = Math.max(0f, rms / Math.max(1f, speechThresh));
-                        targetGain = 0.16f + 0.84f * ratio * ratio;
+                    float speechThresh = noiseFloor * (whisperBoost ? 1.25f : 1.40f);
+                    boolean isSpeech = rms >= speechThresh;
+
+                    if (isSpeech) {
+                        hangFrames = 14; // ~280 ms hangover protects quiet word endings
+                        inSpeech = true;
+                    } else if (hangFrames > 0) {
+                        hangFrames--;
                     } else {
-                        // Gentle speech boost for whispers/soft speech
-                        float desiredRms = whisperBoost ? 4600f : 3400f;
-                        targetGain = Math.min(whisperBoost ? 3.2f : 2.0f, Math.max(0.85f, desiredRms / Math.max(1f, rms)));
+                        inSpeech = false;
                     }
-                    float coeff = targetGain > smoothGain ? 0.35f : 0.12f; // fast attack, smooth release
+
+                    // 3. Push current frame into lookahead FIFO
+                    if (ringCount < PREROLL_FRAMES) {
+                        int tail = (ringHead + ringCount) % PREROLL_FRAMES;
+                        ringHp[tail] = hp;
+                        ringRms[tail] = rms;
+                        ringCount++;
+                        continue;
+                    }
+                    float[] emitHp = ringHp[ringHead];
+                    float emitRms = ringRms[ringHead];
+                    ringHp[ringHead] = hp;
+                    ringRms[ringHead] = rms;
+                    ringHead = (ringHead + 1) % PREROLL_FRAMES;
+
+                    // Because `inSpeech` already looks 120 ms ahead into the future, quiet consonant onsets
+                    // leaving the FIFO receive full speech gain right away!
+                    float targetGain;
+                    if (inSpeech) {
+                        float desiredRms = whisperBoost ? 4200f : 3200f;
+                        float refRms = Math.max(emitRms, rms * 0.6f);
+                        targetGain = Math.min(whisperBoost ? 2.8f : 1.9f, Math.max(0.90f, desiredRms / Math.max(1f, refRms)));
+                    } else {
+                        float ratio = Math.max(0f, emitRms / Math.max(1f, speechThresh));
+                        targetGain = 0.45f + 0.55f * ratio * ratio;
+                    }
+                    float coeff = targetGain > smoothGain ? 0.42f : 0.14f;
                     smoothGain = smoothGain * (1f - coeff) + targetGain * coeff;
 
-                    // 4. Apply gain + soft-knee limiter -> little-endian PCM16 bytes
-                    double outSq = 0.0;
-                    for (int i = 0; i < n; i++) {
-                        float v = hp[i] * smoothGain;
-                        // Soft saturation above ±22000 prevents clipping harshness
-                        if (v > 22000f) v = 22000f + (float) (Math.tanh((v - 22000f) / 10000f) * 9500f);
-                        else if (v < -22000f) v = -22000f + (float) (Math.tanh((v + 22000f) / 10000f) * 9500f);
-                        int iv = Math.max(-32768, Math.min(32767, Math.round(v)));
-                        outBytes[i * 2] = (byte) (iv & 0xFF);
-                        outBytes[i * 2 + 1] = (byte) ((iv >> 8) & 0xFF);
-                        outSq += iv * iv;
-                    }
-                    out.write(outBytes, 0, n * 2);
+                    double outSq = writePcm(out, emitHp, emitHp.length, smoothGain, outBytes);
 
                     long now = System.currentTimeMillis();
                     if (now - lastMeterMs >= 65L && rmsCallback != null) {
                         lastMeterMs = now;
-                        float outRms = (float) Math.sqrt(outSq / n);
+                        float outRms = (float) Math.sqrt(outSq / Math.max(1, emitHp.length));
                         float norm = Math.max(0f, Math.min(1f, (outRms - 180f) / 4800f));
-                        if (rms < speechThresh) norm *= 0.25f;
+                        if (!inSpeech) norm *= 0.30f;
                         rmsCallback.onRms(norm);
+                    }
+                }
+                // Flush remaining lookahead frames on clean EOF so the tail syllable isn't lost.
+                for (int k = 0; k < ringCount; k++) {
+                    int slot = (ringHead + k) % PREROLL_FRAMES;
+                    float[] emitHp = ringHp[slot];
+                    if (emitHp != null) {
+                        writePcm(out, emitHp, emitHp.length, Math.max(0.85f, smoothGain), outBytes);
                     }
                 }
             } catch (Throwable ignored) {
@@ -713,11 +796,33 @@ public class VoiceEngine {
             }
         }
 
-        void stop() {
+        private static double writePcm(OutputStream out, float[] hp, int n, float gain, byte[] outBytes) throws Exception {
+            double outSq = 0.0;
+            for (int i = 0; i < n; i++) {
+                float v = hp[i] * gain;
+                if (v > 22000f) v = 22000f + (float) (Math.tanh((v - 22000f) / 10000f) * 9500f);
+                else if (v < -22000f) v = -22000f + (float) (Math.tanh((v + 22000f) / 10000f) * 9500f);
+                int iv = Math.max(-32768, Math.min(32767, Math.round(v)));
+                outBytes[i * 2] = (byte) (iv & 0xFF);
+                outBytes[i * 2 + 1] = (byte) ((iv >> 8) & 0xFF);
+                outSq += iv * iv;
+            }
+            out.write(outBytes, 0, n * 2);
+            return outSq;
+        }
+
+        /** Closes only writeFd (EOF) and stops AudioRecord so SpeechRecognizer drains tail PCM from readFd. */
+        void signalEof() {
+            if (eofSignaled) return;
+            eofSignaled = true;
             running = false;
             try { if (recorder != null) recorder.stop(); } catch (Throwable ignored) {}
             try { if (writeFd != null) writeFd.close(); } catch (Throwable ignored) {}
             writeFd = null;
+        }
+
+        void stop() {
+            signalEof();
             Thread t = worker;
             worker = null;
             if (t != null && t != Thread.currentThread()) {

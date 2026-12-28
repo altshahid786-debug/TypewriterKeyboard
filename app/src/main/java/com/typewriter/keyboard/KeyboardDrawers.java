@@ -693,6 +693,9 @@ public class KeyboardDrawers {
         private final TextView backBtn, titleTv, badgeTv;
         private final LinearLayout body;
         public Runnable onOpenLanguages;
+        private Runnable previewSound;
+
+        public void setPreviewSound(Runnable r) { this.previewSound = r; }
 
         public ThemesDrawerView(Context ctx, Prefs prefs, Runnable onChanged, Runnable onClose) {
             super(ctx);
@@ -975,14 +978,68 @@ public class KeyboardDrawers {
             fwLp.topMargin = dp(ctx, 6);
             body.addView(feelWrap, fwLp);
 
-            // Sound Pack & Volume
+            // Sound Pack, Continuous Volume Slider & Mechanical FX 2.0
             addSecHdr(ctx, body, t, "SWITCH SOUND PACK & VOLUME");
             addChoiceRow(ctx, body, t, SoundEngine.PACK_IDS, SoundEngine.PACK_NAMES, prefs.getSoundPack(), id -> {
-                prefs.setSoundPack(id); onChanged.run(); refresh();
+                prefs.setSoundPack(id); onChanged.run(); if (previewSound != null) previewSound.run(); refresh();
             }, 9.5f);
-            addChoiceRow(ctx, body, t, new String[]{"low","med","high"}, new String[]{"Vol: Low","Vol: Med","Vol: High"}, prefs.getSoundVolume(), id -> {
-                prefs.setSoundVolume(id); onChanged.run(); refresh();
-            }, 10.5f);
+
+            LinearLayout volWrap = new LinearLayout(ctx);
+            volWrap.setOrientation(HORIZONTAL);
+            volWrap.setGravity(Gravity.CENTER_VERTICAL);
+            volWrap.setBackground(roundBg(t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 12)));
+            volWrap.setPadding(dp(ctx, 10), dp(ctx, 4), dp(ctx, 10), dp(ctx, 4));
+
+            TextView volLbl = new TextView(ctx);
+            volLbl.setText("🔊 Keys");
+            volLbl.setTextSize(10.5f);
+            volLbl.setTypeface(Typeface.DEFAULT_BOLD);
+            volLbl.setTextColor(t.text);
+
+            TextView volPct = new TextView(ctx);
+            int curVol = prefs.getSoundVolumePct();
+            volPct.setText(curVol + "%");
+            volPct.setTextSize(10.5f);
+            volPct.setTypeface(Typeface.DEFAULT_BOLD);
+            volPct.setTextColor(t.accentInk);
+            volPct.setMinWidth(dp(ctx, 36));
+            volPct.setGravity(Gravity.END);
+
+            SeekBar volBar = new SeekBar(ctx);
+            volBar.setMax(100);
+            volBar.setProgress(curVol);
+            if (android.os.Build.VERSION.SDK_INT >= 21) {
+                volBar.setProgressTintList(android.content.res.ColorStateList.valueOf(t.accent));
+                volBar.setThumbTintList(android.content.res.ColorStateList.valueOf(t.accent));
+            }
+            volBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
+                    volPct.setText(p + "%");
+                    if (fromUser) prefs.setSoundVolumePct(p);
+                }
+                @Override public void onStartTrackingTouch(SeekBar sb) {}
+                @Override public void onStopTrackingTouch(SeekBar sb) {
+                    onChanged.run();
+                    if (previewSound != null) previewSound.run();
+                }
+            });
+
+            volWrap.addView(volLbl);
+            LayoutParams sbLp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+            sbLp.setMargins(dp(ctx, 6), 0, dp(ctx, 4), 0);
+            volWrap.addView(volBar, sbLp);
+            volWrap.addView(volPct);
+            LayoutParams vwLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            vwLp.bottomMargin = dp(ctx, 6);
+            body.addView(volWrap, vwLp);
+
+            addBoolRow(ctx, body, t,
+                new String[]{"Pitch Vary", "Enter Bell"},
+                new boolean[]{prefs.isSoundPitchVary(), prefs.isEnterBellEnabled()},
+                new Runnable[]{
+                    () -> prefs.setSoundPitchVary(!prefs.isSoundPitchVary()),
+                    () -> prefs.setEnterBellEnabled(!prefs.isEnterBellEnabled())
+                }, onChanged, this::refresh);
 
             // Layout & Landscape
             addSecHdr(ctx, body, t, "LAYOUT & LANDSCAPE");
@@ -1780,7 +1837,7 @@ public class KeyboardDrawers {
             toggles.setPadding(dp(ctx, 10), dp(ctx, 0), dp(ctx, 10), dp(ctx, 4));
 
             ncPill = makeMiniPill(ctx, () -> {
-                prefs.setVoiceNoiseCancel(!prefs.isVoiceNoiseCancel());
+                prefs.setVoiceDspNc(!prefs.isVoiceDspNc());
                 refresh();
                 if (onSettingsChanged != null) onSettingsChanged.run();
             });
@@ -1994,7 +2051,7 @@ public class KeyboardDrawers {
             }
 
             boolean hasModel = LocalAiEngine.getInstance(ctx).hasImportedModel();
-            styleMiniPill(ctx, ncPill, t, "NC", prefs.isVoiceNoiseCancel());
+            styleMiniPill(ctx, ncPill, t, "DSP NC", prefs.isVoiceDspNc());
             styleMiniPill(ctx, whisperPill, t, "Hush", prefs.isWhisperMode());
             styleMiniPill(ctx, contPill, t, "Cont", prefs.isContinuousVoice());
             styleMiniPill(ctx, fillersPill, t, "Clean", prefs.isVoiceCleanFillers());

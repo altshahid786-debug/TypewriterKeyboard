@@ -28,6 +28,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.io.ByteArrayOutputStream;
@@ -40,7 +41,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Clean tabbed companion app for Typewriter Keyboard (v2.7.0).
+ * Clean tabbed companion app for Typewriter Keyboard (v2.8.0).
  * Organizes Setup/Preview, Themes, Languages, Local AI, and Settings into 5 focused tabs
  * with crisp capsule switches, balanced whitespace, and zero clutter.
  */
@@ -86,7 +87,9 @@ public class MainActivity extends Activity {
     private LinearLayout themesWrap, themeFilterRow, bsWrap, langsWrap;
     private LinearLayout styleShapeRow, styleSpacingRow, styleHeightRow, styleTogglesWrap;
     private LinearLayout voiceModeRow, voiceStyleRow, voiceTogglesWrap;
-    private LinearLayout soundPackRow, soundVolRow, feelRow, soundTogglesWrap;
+    private LinearLayout soundPackRow, feelRow, soundTogglesWrap;
+    private SeekBar soundVolBar, hapticStrBar, kbScaleBar, cornerRadBar, botMarginBar;
+    private TextView soundVolPctTv, hapticStrPctTv, kbScaleValTv, cornerRadValTv, botMarginValTv;
     private LinearLayout spaceRow, oneHandRow, typingTogglesWrap, clipExpiryRow;
 
     // AI Tab views
@@ -333,7 +336,7 @@ public class MainActivity extends Activity {
         ft.setGravity(Gravity.CENTER);
 
         TextView fs = new TextView(this);
-        fs.setText("Developed by Md Shahid · v2.7.0");
+        fs.setText("Developed by Md Shahid · v2.8.0");
         fs.setTextSize(11f);
         fs.setTextColor(INK_SOFT);
         fs.setGravity(Gravity.CENTER);
@@ -1418,7 +1421,16 @@ public class MainActivity extends Activity {
         page.addView(sectionLabel("Sound & Haptics"));
         LinearLayout sCard = makeCard(16, 12);
         soundPackRow = addChoiceSection(sCard, "Switch Sound", false);
-        soundVolRow = addChoiceSection(sCard, "Volume", true);
+        TextView[] volHolder = new TextView[1];
+        soundVolBar = addSliderSection(sCard, "Key Sound Volume", 0, 100, prefs.getSoundVolumePct(), "%", volHolder,
+            val -> prefs.setSoundVolumePct(val),
+            () -> { sound.refreshPrefs(); sound.playPreviewClick(); });
+        soundVolPctTv = volHolder[0];
+        TextView[] hapHolder = new TextView[1];
+        hapticStrBar = addSliderSection(sCard, "Haptic Strength", 0, 100, prefs.getHapticStrength(), "%", hapHolder,
+            val -> prefs.setHapticStrength(val),
+            () -> Haptics.trigger(hapticStrBar, this, prefs, "key"));
+        hapticStrPctTv = hapHolder[0];
         feelRow = addChoiceSection(sCard, "Key Feel", true);
         soundTogglesWrap = new LinearLayout(this);
         soundTogglesWrap.setOrientation(LinearLayout.VERTICAL);
@@ -1431,6 +1443,21 @@ public class MainActivity extends Activity {
         LinearLayout tCard = makeCard(16, 12);
         spaceRow = addChoiceSection(tCard, "Spacebar Swipe", false);
         oneHandRow = addChoiceSection(tCard, "One-Handed Mode", true);
+        TextView[] scHolder = new TextView[1];
+        kbScaleBar = addSliderSection(tCard, "Keyboard Height Scale", 85, 130, prefs.getKbHeightScale(), "%", scHolder,
+            val -> prefs.setKbHeightScale(val),
+            () -> { if (preview != null) preview.refreshTheme(); });
+        kbScaleValTv = scHolder[0];
+        TextView[] crHolder = new TextView[1];
+        cornerRadBar = addSliderSection(tCard, "Key Corner Radius", 4, 22, prefs.getKeyCornerRadiusDp(), " dp", crHolder,
+            val -> prefs.setKeyCornerRadiusDp(val),
+            () -> { if (preview != null) preview.refreshTheme(); });
+        cornerRadValTv = crHolder[0];
+        TextView[] bmHolder = new TextView[1];
+        botMarginBar = addSliderSection(tCard, "Bottom Margin", 0, 24, prefs.getKbBottomPadDp(), " dp", bmHolder,
+            val -> prefs.setKbBottomPadDp(val),
+            () -> { if (preview != null) preview.refreshTheme(); });
+        botMarginValTv = bmHolder[0];
         typingTogglesWrap = new LinearLayout(this);
         typingTogglesWrap.setOrientation(LinearLayout.VERTICAL);
         typingTogglesWrap.setPadding(0, dp(6), 0, 0);
@@ -2007,7 +2034,7 @@ public class MainActivity extends Activity {
     }
 
     private void showLicensesDialog() {
-        String msg = "Typewriter Keyboard v2.7.0\n"
+        String msg = "Typewriter Keyboard v2.8.0\n"
             + "Copyright © 2026 Md Shahid\n\n"
             + "• App License (v2.5.0+): GNU GPL v3.0 or later (GPL-3.0-or-later).\n"
             + "• Historical Releases (v1.0.0–v2.4.0): MIT License (permissions remain intact).\n"
@@ -2289,6 +2316,58 @@ public class MainActivity extends Activity {
         row.setPadding(dp(3), dp(3), dp(3), dp(3));
         parent.addView(row);
         return row;
+    }
+
+    private interface IntConsumerCompat { void accept(int val); }
+
+    private SeekBar addSliderSection(LinearLayout parent, String title, int minVal, int maxVal,
+                                     int current, String suffix, TextView[] valOut,
+                                     IntConsumerCompat onSlide, Runnable onRelease) {
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.setPadding(0, dp(12), 0, dp(2));
+
+        TextView lbl = new TextView(this);
+        lbl.setText(title);
+        lbl.setTextSize(12f);
+        lbl.setTypeface(Typeface.DEFAULT_BOLD);
+        lbl.setTextColor(INK_MUTED);
+
+        TextView valTv = new TextView(this);
+        valTv.setText(current + suffix);
+        valTv.setTextSize(12f);
+        valTv.setTypeface(Typeface.DEFAULT_BOLD);
+        valTv.setTextColor(ACCENT_DARK);
+        if (valOut != null && valOut.length > 0) valOut[0] = valTv;
+
+        hdr.addView(lbl, new LinearLayout.LayoutParams(0, LinearLayout.WRAP_CONTENT, 1f));
+        hdr.addView(valTv);
+        parent.addView(hdr);
+
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(Math.max(1, maxVal - minVal));
+        bar.setProgress(Math.max(0, Math.min(maxVal - minVal, current - minVal)));
+        if (Build.VERSION.SDK_INT >= 21) {
+            bar.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+            bar.setThumbTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        }
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
+                int v = minVal + p;
+                valTv.setText(v + suffix);
+                if (fromUser && onSlide != null) onSlide.accept(v);
+            }
+            @Override public void onStartTrackingTouch(SeekBar sb) {}
+            @Override public void onStopTrackingTouch(SeekBar sb) {
+                if (onRelease != null) onRelease.run();
+            }
+        });
+        LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        bp.bottomMargin = dp(2);
+        parent.addView(bar, bp);
+        return bar;
     }
 
     private void renderChoiceRow(LinearLayout row, String[] ids, String[] lbls, String current,
@@ -2606,7 +2685,7 @@ public class MainActivity extends Activity {
 
         addSwitchList(voiceTogglesWrap,
             new String[]{
-                "Noise Cancellation (DSP + HAL)",
+                "DSP Noise Cancel (Opt-in, API 33+)",
                 "Whisper Boost (Soft Speech)",
                 "Auto-Listen (Continuous)",
                 "Remove Fillers & Stutters",
@@ -2614,7 +2693,7 @@ public class MainActivity extends Activity {
                 "AI Voice Grammar Fix (Local LLM)"
             },
             new boolean[]{
-                prefs.isVoiceNoiseCancel(),
+                prefs.isVoiceDspNc(),
                 prefs.isWhisperMode(),
                 prefs.isContinuousVoice(),
                 prefs.isVoiceCleanFillers(),
@@ -2622,7 +2701,7 @@ public class MainActivity extends Activity {
                 prefs.isVoiceAiPolish()
             },
             new Runnable[]{
-                () -> prefs.setVoiceNoiseCancel(!prefs.isVoiceNoiseCancel()),
+                () -> prefs.setVoiceDspNc(!prefs.isVoiceDspNc()),
                 () -> prefs.setWhisperMode(!prefs.isWhisperMode()),
                 () -> prefs.setContinuousVoice(!prefs.isContinuousVoice()),
                 () -> prefs.setVoiceCleanFillers(!prefs.isVoiceCleanFillers()),
@@ -2645,11 +2724,16 @@ public class MainActivity extends Activity {
                 renderSoundControls();
             }, 10.5f);
 
-        renderChoiceRow(soundVolRow,
-            new String[]{"low", "med", "high"},
-            new String[]{"Low", "Medium", "High"},
-            prefs.getSoundVolume(),
-            id -> { prefs.setSoundVolume(id); sound.refreshPrefs(); sound.playKey(); renderSoundControls(); }, 12f);
+        if (soundVolBar != null) {
+            int vp = prefs.getSoundVolumePct();
+            soundVolBar.setProgress(vp);
+            if (soundVolPctTv != null) soundVolPctTv.setText(vp + "%");
+        }
+        if (hapticStrBar != null) {
+            int hp = prefs.getHapticStrength();
+            hapticStrBar.setProgress(hp);
+            if (hapticStrPctTv != null) hapticStrPctTv.setText(hp + "%");
+        }
 
         renderChoiceRow(feelRow,
             new String[]{"soft", "crisp", "heavy"},
@@ -2657,6 +2741,7 @@ public class MainActivity extends Activity {
             prefs.getKeyFeel(),
             id -> {
                 prefs.setKeyFeel(id);
+                sound.refreshPrefs();
                 sound.playKey();
                 Haptics.trigger(feelRow, this, prefs, "key");
                 renderSoundControls();
@@ -2664,10 +2749,12 @@ public class MainActivity extends Activity {
             }, 12f);
 
         addSwitchList(soundTogglesWrap,
-            new String[]{"Clack & Bell Sound", "Haptic Feedback"},
-            new boolean[]{prefs.isSoundEnabled(), prefs.isHapticEnabled()},
+            new String[]{"Clack & Bell Sound", "Pitch Variation per Key", "Enter Carriage Bell", "Haptic Feedback"},
+            new boolean[]{prefs.isSoundEnabled(), prefs.isSoundPitchVary(), prefs.isEnterBellEnabled(), prefs.isHapticEnabled()},
             new Runnable[]{
                 () -> prefs.setSoundEnabled(!prefs.isSoundEnabled()),
+                () -> prefs.setSoundPitchVary(!prefs.isSoundPitchVary()),
+                () -> prefs.setEnterBellEnabled(!prefs.isEnterBellEnabled()),
                 () -> prefs.setHapticEnabled(!prefs.isHapticEnabled())
             },
             this::refreshAll);
@@ -2685,6 +2772,22 @@ public class MainActivity extends Activity {
             new String[]{"Off", "Left", "Right"},
             prefs.getOneHandedMode(),
             id -> { prefs.setOneHandedMode(id); refreshAll(); }, 11.5f);
+
+        if (kbScaleBar != null) {
+            int sc = prefs.getKbHeightScale();
+            kbScaleBar.setProgress(Math.max(0, sc - 85));
+            if (kbScaleValTv != null) kbScaleValTv.setText(sc + "%");
+        }
+        if (cornerRadBar != null) {
+            int cr = prefs.getKeyCornerRadiusDp();
+            cornerRadBar.setProgress(Math.max(0, cr - 4));
+            if (cornerRadValTv != null) cornerRadValTv.setText(cr + " dp");
+        }
+        if (botMarginBar != null) {
+            int bm = prefs.getKbBottomPadDp();
+            botMarginBar.setProgress(bm);
+            if (botMarginValTv != null) botMarginValTv.setText(bm + " dp");
+        }
 
         renderChoiceRow(clipExpiryRow,
             new String[]{"0", "1", "7", "30"},

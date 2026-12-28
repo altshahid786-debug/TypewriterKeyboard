@@ -260,8 +260,43 @@ public class Prefs {
     public String getSoundPack() { return sp.getString("sound_pack", "typewriter"); } // typewriter | blue | linear | membrane | bell
     public void setSoundPack(String v) { sp.edit().putString("sound_pack", v).apply(); }
 
-    public String getSoundVolume() { return sp.getString("sound_volume", "med"); } // low | med | high
-    public void setSoundVolume(String v) { sp.edit().putString("sound_volume", v).apply(); }
+    public String getSoundVolume() { return sp.getString("sound_volume", "med"); } // legacy low | med | high
+    public void setSoundVolume(String v) {
+        int pct = "low".equals(v) ? 40 : ("high".equals(v) ? 100 : 72);
+        sp.edit().putString("sound_volume", v).putInt("sound_volume_pct", pct).apply();
+    }
+
+    // --- v2.8.0 Continuous Volume, Mechanical FX 2.0 & Geometry ---
+    public int getSoundVolumePct() {
+        if (sp.contains("sound_volume_pct")) {
+            return Math.max(0, Math.min(100, sp.getInt("sound_volume_pct", 72)));
+        }
+        String legacy = sp.getString("sound_volume", "med");
+        return "low".equals(legacy) ? 40 : ("high".equals(legacy) ? 100 : 72);
+    }
+    public void setSoundVolumePct(int pct) {
+        int clamped = Math.max(0, Math.min(100, pct));
+        String legacy = clamped <= 45 ? "low" : (clamped >= 85 ? "high" : "med");
+        sp.edit().putInt("sound_volume_pct", clamped).putString("sound_volume", legacy).apply();
+    }
+
+    public boolean isSoundPitchVary() { return sp.getBoolean("sound_pitch_vary", true); }
+    public void setSoundPitchVary(boolean v) { sp.edit().putBoolean("sound_pitch_vary", v).apply(); }
+
+    public boolean isEnterBellEnabled() { return sp.getBoolean("sound_enter_bell", true); }
+    public void setEnterBellEnabled(boolean v) { sp.edit().putBoolean("sound_enter_bell", v).apply(); }
+
+    public int getHapticStrength() { return Math.max(0, Math.min(100, sp.getInt("haptic_strength", 75))); }
+    public void setHapticStrength(int v) { sp.edit().putInt("haptic_strength", Math.max(0, Math.min(100, v))).apply(); }
+
+    public int getKbHeightScale() { return Math.max(85, Math.min(130, sp.getInt("kb_height_scale", 100))); }
+    public void setKbHeightScale(int pct) { sp.edit().putInt("kb_height_scale", Math.max(85, Math.min(130, pct))).apply(); }
+
+    public int getKeyCornerRadiusDp() { return Math.max(4, Math.min(22, sp.getInt("key_corner_radius_dp", 12))); }
+    public void setKeyCornerRadiusDp(int dpVal) { sp.edit().putInt("key_corner_radius_dp", Math.max(4, Math.min(22, dpVal))).apply(); }
+
+    public int getKbBottomPadDp() { return Math.max(0, Math.min(24, sp.getInt("kb_bottom_pad_dp", 0))); }
+    public void setKbBottomPadDp(int dpVal) { sp.edit().putInt("kb_bottom_pad_dp", Math.max(0, Math.min(24, dpVal))).apply(); }
 
     public boolean isAutoDarkTheme() { return sp.getBoolean("auto_dark_theme", false); }
     public void setAutoDarkTheme(boolean v) { sp.edit().putBoolean("auto_dark_theme", v).apply(); }
@@ -300,8 +335,12 @@ public class Prefs {
     public boolean isVoiceCleanFillers() { return sp.getBoolean("voice_clean_fillers", true); }
     public void setVoiceCleanFillers(boolean v) { sp.edit().putBoolean("voice_clean_fillers", v).apply(); }
 
-    public boolean isVoiceNoiseCancel() { return sp.getBoolean("voice_noise_cancel", true); }
-    public void setVoiceNoiseCancel(boolean v) { sp.edit().putBoolean("voice_noise_cancel", v).apply(); }
+    /** v2.8.0: Opt-in DSP NC pipe (defaults false so OS native beamforming/NC runs reliably on every phone). */
+    public boolean isVoiceDspNc() { return sp.getBoolean("voice_dsp_nc", false); }
+    public void setVoiceDspNc(boolean v) { sp.edit().putBoolean("voice_dsp_nc", v).apply(); }
+
+    public boolean isVoiceNoiseCancel() { return isVoiceDspNc(); }
+    public void setVoiceNoiseCancel(boolean v) { setVoiceDspNc(v); }
 
     public boolean isVoiceAiPolish() { return sp.getBoolean("voice_ai_polish", false); }
     public void setVoiceAiPolish(boolean v) { sp.edit().putBoolean("voice_ai_polish", v).apply(); }

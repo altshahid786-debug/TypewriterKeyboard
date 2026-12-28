@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
  */
 public class HinglishFlowEngine {
 
-    /** Top biasing phrases passed to Android 13+ SpeechRecognizer (EXTRA_BIASING_STRINGS). */
+    /** Top biasing phrases passed to Android 13+ SpeechRecognizer (EXTRA_BIASING_STRINGS, <= 100). */
     public static final String[] BIAS_PHRASES = {
         "Hinglish", "haan", "nahi", "accha", "theek hai", "bhai", "yaar", "dost", "bhaiya", "didi",
         "kya", "kaise", "kahan", "kab", "kyunki", "matlab", "baje", "kal", "parso", "aaj", "abhi",
@@ -29,7 +29,9 @@ public class HinglishFlowEngine {
         "message", "office", "call", "email", "project", "update", "confirm", "cancel", "Diwali",
         "shukriya", "namaste", "ji", "arre", "sach mein", "pakka", "zaroor", "bilkul", "samajh",
         "wait", "actually", "no wait", "sorry make that", "comma", "period", "full stop",
-        "question mark", "new line", "new paragraph"
+        "question mark", "new line", "new paragraph",
+        "bro", "bruh", "lowkey", "highkey", "no cap", "fr", "ngl", "tbh", "rizz", "slay",
+        "vibe", "jugaad", "bindaas", "mast", "jhakaas", "bawaal", "gazab", "timepass", "macha"
     };
 
     private static final Map<String, String> HI_WORD_MAP = new HashMap<>();
@@ -454,6 +456,21 @@ public class HinglishFlowEngine {
         HI_WORD_MAP.put("पैराग्राफ", "paragraph");
         HI_WORD_MAP.put("पूर्ण", "poorna");
         HI_WORD_MAP.put("विराम", "viram");
+        // Clean Hinglish slang
+        HI_WORD_MAP.put("जुगाड़", "jugaad");
+        HI_WORD_MAP.put("जुगाड", "jugaad");
+        HI_WORD_MAP.put("बिंदास", "bindaas");
+        HI_WORD_MAP.put("मस्त", "mast");
+        HI_WORD_MAP.put("झकास", "jhakaas");
+        HI_WORD_MAP.put("बवाल", "bawaal");
+        HI_WORD_MAP.put("गज़ब", "gazab");
+        HI_WORD_MAP.put("गजब", "gazab");
+        HI_WORD_MAP.put("खतरनाक", "khatarnak");
+        HI_WORD_MAP.put("फोडू", "fodu");
+        HI_WORD_MAP.put("टाइमपास", "timepass");
+        HI_WORD_MAP.put("बकवास", "bakwas");
+        HI_WORD_MAP.put("फंडा", "funda");
+        HI_WORD_MAP.put("मचा", "macha");
     }
 
     // Rule-based Devanagari fallback tables
@@ -547,11 +564,15 @@ public class HinglishFlowEngine {
     }
 
     private static final Pattern BACKTRACK_RE = Pattern.compile(
-        "(?i)\\b((?:\\d{1,4}(?::\\d{2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+)"
-        + "(?:\\s+(?:am|pm|a\\.m\\.|p\\.m\\.|baje|rupees|rs|percent|minutes|mins|hours))?)"
+        "(?i)(?:(?<=\\s)|^)("
+        + "(?:₹?\\d{1,4}(?::\\d{2})?(?:\\.\\d{1,2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+)"
+        + "(?:\\s+(?:am|pm|a\\.m\\.|p\\.m\\.|baje|rupees|rs|percent|minutes|mins|hours))?"
+        + ")"
         + "\\s+(?:actually|no\\s+wait|wait\\s+no|sorry\\s+make\\s+that|make\\s+that|i\\s+mean|nahi)\\s+"
-        + "((?:\\d{1,4}(?::\\d{2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+)"
-        + "(?:\\s+(?:am|pm|a\\.m\\.|p\\.m\\.|baje|rupees|rs|percent|minutes|mins|hours))?)\\b"
+        + "("
+        + "(?:₹?\\d{1,4}(?::\\d{2})?(?:\\.\\d{1,2})?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|[a-z]+)"
+        + "(?:\\s+(?:am|pm|a\\.m\\.|p\\.m\\.|baje|rupees|rs|percent|minutes|mins|hours))?"
+        + ")(?=\\s|$|[.,!?;])"
     );
 
     public static String process(String raw, String langMode, String style, boolean cleanFillers, boolean autoPunct) {
@@ -719,7 +740,7 @@ public class HinglishFlowEngine {
     }
 
     private static final Pattern PAT_A_BEFORE_VOWEL = Pattern.compile(
-        "(?i)\\ba\\s+([aeiou]\\w*|hour\\w*|honest\\w*|honor\\w*|honour\\w*)"
+        "(?i)\\ba\\s+([aeiou]\\w*|hour\\w*|honest\\w*|honor\\w*|honour\\w*|otp|sms|mba|faq|html|http|https|led|ngo|xml|sql|ssd|hdd|mri|mp3|rsvp|fbi|nfl|nba|hr)\\b"
     );
     private static final Map<String, String> CONTRACTIONS = new LinkedHashMap<>();
     static {
@@ -752,6 +773,23 @@ public class HinglishFlowEngine {
         CONTRACTIONS.put("hes", "he's");
         CONTRACTIONS.put("shes", "she's");
         CONTRACTIONS.put("alot", "a lot");
+        CONTRACTIONS.put("definetly", "definitely");
+        CONTRACTIONS.put("thankyou", "thank you");
+        CONTRACTIONS.put("noone", "no one");
+        CONTRACTIONS.put("aswell", "as well");
+        CONTRACTIONS.put("childs", "children");
+        CONTRACTIONS.put("peoples", "people");
+        CONTRACTIONS.put("informations", "information");
+        CONTRACTIONS.put("advices", "advice");
+        CONTRACTIONS.put("equipments", "equipment");
+        CONTRACTIONS.put("furnitures", "furniture");
+        CONTRACTIONS.put("feedbacks", "feedback");
+        CONTRACTIONS.put("stuffs", "stuff");
+        CONTRACTIONS.put("jugad", "jugaad");
+        CONTRACTIONS.put("bindas", "bindaas");
+        CONTRACTIONS.put("jhakas", "jhakaas");
+        CONTRACTIONS.put("bawal", "bawaal");
+        CONTRACTIONS.put("gajab", "gazab");
     }
     private static final Map<String, String> PROPER_NOUNS = new LinkedHashMap<>();
     static {
@@ -792,7 +830,13 @@ public class HinglishFlowEngine {
     }
 
     private static String applyGrammarAndContractions(String s, boolean casualChat) {
-        // 1. Universal contractions (all modes)
+        // 0. Spoken slang multi-word normalization (global + Hinglish)
+        s = s.replaceAll("(?i)\\blow\\s+key\\b", "lowkey");
+        s = s.replaceAll("(?i)\\bhigh\\s+key\\b", "highkey");
+        s = s.replaceAll("(?i)\\btime\\s+pass\\b", "timepass");
+        s = s.replaceAll("(?i)\\bbro\\s+ski\\b", "broski");
+
+        // 1. Universal contractions, spelling & single-word slang fixes
         for (Map.Entry<String, String> e : CONTRACTIONS.entrySet()) {
             s = s.replaceAll("(?i)\\b" + Pattern.quote(e.getKey()) + "\\b", Matcher.quoteReplacement(e.getValue()));
         }
@@ -801,8 +845,12 @@ public class HinglishFlowEngine {
         s = s.replaceAll("(?i)\\bi\\s+(?:is|are)\\b", "I am");
         s = s.replaceAll("(?i)\\bi\\s+am\\s+agree\\b", "I agree");
         s = s.replaceAll("(?i)\\bi\\s+am\\s+came\\b", "I came");
+        s = s.replaceAll("(?i)\\bi\\s+seen\\b", "I saw");
+        s = s.replaceAll("(?i)\\bi\\s+done\\b", "I did");
+        s = s.replaceAll("(?i)\\b(we|they|you)\\s+was\\b", "$1 were");
         s = s.replaceAll("(?i)\\b(he|she|it)\\s+don't\\b", "$1 doesn't");
         s = s.replaceAll("(?i)\\b(could|should|would)\\s+of\\b", "$1've");
+        s = s.replaceAll("(?i)\\bcan't\\s+able\\s+to\\b", "can't");
         s = s.replaceAll("(?i)\\bdid\\s+you\\s+went\\b", "did you go");
         s = s.replaceAll("(?i)\\bdidn't\\s+went\\b", "didn't go");
         s = s.replaceAll("(?i)\\bdidn't\\s+came\\b", "didn't come");
@@ -815,11 +863,22 @@ public class HinglishFlowEngine {
         s = s.replaceAll("(?i)\\beveryone\\s+are\\b", "everyone is");
         s = s.replaceAll("(?i)\\b(he|she)\\s+have\\b", "$1 has");
         s = s.replaceAll("(?i)\\bmore\\s+(better|easier|faster|bigger|smaller|nicer|simpler)\\b", "$1");
+        s = s.replaceAll("(?i)\\bmost\\s+(best|easiest|fastest|biggest|smallest|nicest|simplest)\\b", "$1");
         s = s.replaceAll("(?i)\\b(revert|return)\\s+back\\b", "$1");
         s = s.replaceAll("(?i)\\brepeat\\s+again\\b", "repeat");
         s = s.replaceAll("(?i)\\bdiscuss\\s+about\\b", "discuss");
+        s = s.replaceAll("(?i)\\bcope\\s+up\\s+with\\b", "cope with");
+        s = s.replaceAll("(?i)\\btoday\\s+morning\\b", "this morning");
+        s = s.replaceAll("(?i)\\btoday\\s+night\\b", "tonight");
+        s = s.replaceAll("(?i)\\byesterday\\s+night\\b", "last night");
+        s = s.replaceAll("(?i)\\binfront\\s+of\\b", "in front of");
+        s = s.replaceAll("(?i)\\bloose\\s+(my|your|his|her|our|their)\\b", "lose $1");
+        s = s.replaceAll("(?i)\\bto\\s+(much|many)\\b", "too $1");
         s = s.replaceAll("(?i)\\blet\\s+me\\s+to\\s+", "let me ");
-        s = s.replaceAll("(?i)\\btheir\\s+(is|are)\\b", "there $1");
+        s = s.replaceAll("(?i)\\btheir\\s+(is|are|was|were)\\b", "there $1");
+        s = s.replaceAll("(?i)\\btheir\\s+going\\b", "they're going");
+        s = s.replaceAll("(?i)\\bthey're\\s+(house|home|car|phone)\\b", "their $1");
+        s = s.replaceAll("(?i)\\bits\\s+(a|an|not|going|too|so|very|really|okay|ok|good|great|fine|time|hard|easy|fun|nice|cool|bad|weird|crazy|true|false)\\b", "it's $1");
         s = s.replaceAll("(?i)\\byour\\s+welcome\\b", "you're welcome");
         s = s.replaceAll("(?i)\\byou're\\s+name\\b", "your name");
         if (!casualChat) {
@@ -830,7 +889,7 @@ public class HinglishFlowEngine {
             s = s.replaceAll("(?i)\\bsorta\\b", "sort of");
         }
 
-        // 3. Smart "a" -> "an" before vowel sounds (skipping consonant-sound y/w starts like university/one)
+        // 3. Smart "a" -> "an" before vowel sounds & vowel-sound acronyms (skipping uni/use/eu/one/uk/url/upi/usb)
         Matcher am = PAT_A_BEFORE_VOWEL.matcher(s);
         StringBuffer sb = new StringBuffer();
         while (am.find()) {
@@ -849,9 +908,9 @@ public class HinglishFlowEngine {
         am.appendTail(sb);
         s = sb.toString();
 
-        // 4. Introductory-word comma at sentence start when followed by a multi-word clause
+        // 4. Introductory-word comma at sentence start (skips slang/idioms like "No cap", "No way", "Well done", "Okay cool")
         s = s.replaceAll(
-            "(?i)(^|(?<=[.!?\\n]\\s))(well|actually|honestly|however|fortunately|unfortunately|yes|no|sorry|okay|ok)(\\s+)(?=[a-zA-Z'\\d]+\\s+[a-zA-Z'\\d]+)",
+            "(?i)(^|(?<=[.!?\\n]\\s))(well|actually|honestly|however|fortunately|unfortunately|yes|no|sorry|okay|ok)(\\s+)(?!(?:cap|way|problem|worries|doubt|wonder|done|said|played|cool|sure|great|thanks|fine|good|bro|bhai|yaar|man|dude|mate|kidding|matter|offense|more|stress|tension|chance|idea|fr|ngl|tbh)\\b)(?=[a-zA-Z'\\d]+\\s+[a-zA-Z'\\d]+)",
             "$1$2,$3"
         );
 
@@ -961,8 +1020,8 @@ public class HinglishFlowEngine {
         if (al.isEmpty() || bl.isEmpty() || al.equals(bl)) return false;
         String af = al.split("\\s+")[0];
         String bf = bl.split("\\s+")[0];
-        boolean aNum = af.matches("\\d+(?::\\d{2})?") || WORD_NUM.containsKey(af);
-        boolean bNum = bf.matches("\\d+(?::\\d{2})?") || WORD_NUM.containsKey(bf);
+        boolean aNum = af.matches("₹?\\d+(?::\\d{2})?(?:\\.\\d{1,2})?") || WORD_NUM.containsKey(af);
+        boolean bNum = bf.matches("₹?\\d+(?::\\d{2})?(?:\\.\\d{1,2})?") || WORD_NUM.containsKey(bf);
         if (aNum && bNum) return true;
         if (DAYS.contains(af) && DAYS.contains(bf)) return true;
         // Same trailing unit (e.g., "red shirt" vs not matched; "5 baje" vs "6 baje" handled above)

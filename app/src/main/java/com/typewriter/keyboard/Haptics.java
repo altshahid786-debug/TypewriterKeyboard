@@ -96,10 +96,15 @@ public class Haptics {
 
     public static void trigger(View view, Context ctx, Prefs prefs, String kind) {
         if (prefs == null || !prefs.isHapticEnabled()) return;
-        triggerCached(view, ctx, prefs.getKeyFeel(), kind);
+        triggerCached(view, ctx, prefs.getKeyFeel(), prefs.getHapticStrength(), kind);
     }
 
     public static void triggerCached(View view, Context ctx, String feel, String kind) {
+        triggerCached(view, ctx, feel, 75, kind);
+    }
+
+    public static void triggerCached(View view, Context ctx, String feel, int strengthPct, String kind) {
+        if (strengthPct <= 0) return;
         if (!initialized && ctx != null) init(ctx);
         final boolean isLp = "lp".equals(kind);
         final boolean isTick = "tick".equals(kind);
@@ -116,7 +121,18 @@ public class Haptics {
 
         final VibrationEffect eff;
         final long legacyMs;
-        if (isTick) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && hasAmp && strengthPct != 75) {
+            int baseAmp;
+            long baseMs;
+            if (isTick) { baseMs = 11L; baseAmp = 75; }
+            else if (isLp) { baseMs = 28L; baseAmp = 215; }
+            else if ("soft".equals(feel)) { baseMs = strong ? 20L : 16L; baseAmp = strong ? 120 : 95; }
+            else if ("heavy".equals(feel)) { baseMs = strong ? 40L : 34L; baseAmp = 255; }
+            else { baseMs = strong ? 30L : 24L; baseAmp = strong ? 215 : 185; }
+            int scaledAmp = Math.max(12, Math.min(255, Math.round(baseAmp * (strengthPct / 75f))));
+            legacyMs = Math.max(8L, Math.round(baseMs * (0.65f + 0.35f * (strengthPct / 75f))));
+            eff = VibrationEffect.createOneShot(legacyMs, scaledAmp);
+        } else if (isTick) {
             eff = effTick; legacyMs = 11L;
         } else if (isLp) {
             eff = effLp; legacyMs = 28L;

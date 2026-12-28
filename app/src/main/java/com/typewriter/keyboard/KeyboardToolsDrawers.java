@@ -156,7 +156,7 @@ public class KeyboardToolsDrawers {
                 badgeTv.setTextColor(Color.WHITE);
                 badgeTv.setBackground(KeyboardDrawers.roundBg(Color.parseColor("#4F46E5"), 0, 0, dpf(ctx, 10)));
             } else {
-                badgeTv.setText("v2.7.0");
+                badgeTv.setText("v2.8.0");
                 badgeTv.setTextColor(t.accentInk);
                 badgeTv.setBackground(KeyboardDrawers.roundBg(t.accentSoft, t.accent, dp(ctx, 1), dpf(ctx, 10)));
             }
@@ -504,6 +504,31 @@ public class KeyboardToolsDrawers {
             grid.setPadding(dp(ctx, 8), 0, dp(ctx, 8), dp(ctx, land ? 4 : 8));
             grid.removeAllViews();
 
+            // Compact Scientific row: √, π, sin, cos, tan, log, ln
+            String[] sciKeys = {"√", "π", "sin(", "cos(", "tan(", "log(", "ln("};
+            LinearLayout sciRow = new LinearLayout(ctx);
+            sciRow.setOrientation(HORIZONTAL);
+            for (int c = 0; c < sciKeys.length; c++) {
+                final String sk = sciKeys[c];
+                TextView btn = new TextView(ctx);
+                btn.setText(sk.endsWith("(") ? sk.substring(0, sk.length() - 1) : sk);
+                btn.setTextSize(land ? 10.5f : 11.5f);
+                btn.setTypeface(Typeface.DEFAULT_BOLD);
+                btn.setGravity(Gravity.CENTER);
+                btn.setTextColor(t.accentInk);
+                btn.setBackground(KeyboardDrawers.roundBg(t.accentSoft, t.drawerBorder, dp(ctx, 1), dpf(ctx, 7)));
+                btn.setOnClickListener(v -> {
+                    expr += sk;
+                    updateDisplay();
+                });
+                LayoutParams lp = new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f);
+                if (c < sciKeys.length - 1) lp.setMarginEnd(dp(ctx, 3));
+                sciRow.addView(btn, lp);
+            }
+            LayoutParams srp = new LayoutParams(LayoutParams.MATCH_PARENT, 0, 0.78f);
+            srp.bottomMargin = dp(ctx, 4);
+            grid.addView(sciRow, srp);
+
             String[][] rows = {
                 {"7", "8", "9", "÷", "⌫"},
                 {"4", "5", "6", "×", "^"},
@@ -736,6 +761,32 @@ public class KeyboardToolsDrawers {
 
             listWrap.setPadding(dp(ctx, 10), dp(ctx, land ? 2 : 5), dp(ctx, 10), dp(ctx, land ? 5 : 10));
             listWrap.removeAllViews();
+
+            // 1-tap Date & Time quick-insert strip (Roadmap §9.2)
+            LinearLayout dtRow = new LinearLayout(ctx);
+            dtRow.setOrientation(HORIZONTAL);
+            String[] dtLabels = {"📅 Date", "🕒 Time", "🗓 Now", "ISO"};
+            String[] dtTokens = {"{date}", "{time}", "{datetime}", "{iso}"};
+            for (int d = 0; d < dtLabels.length; d++) {
+                final String tok = dtTokens[d];
+                TextView chip = new TextView(ctx);
+                chip.setText(dtLabels[d]);
+                chip.setTextSize(land ? 10.5f : 11f);
+                chip.setTypeface(Typeface.DEFAULT_BOLD);
+                chip.setGravity(Gravity.CENTER);
+                chip.setSingleLine(true);
+                chip.setTextColor(t.accentInk);
+                chip.setBackground(KeyboardDrawers.roundBg(t.accentSoft, t.accent, dp(ctx, 1), dpf(ctx, 9)));
+                chip.setPadding(dp(ctx, 4), dp(ctx, land ? 5 : 7), dp(ctx, 4), dp(ctx, land ? 5 : 7));
+                chip.setOnClickListener(v -> onInsert.accept(Prefs.resolveExpansionVars(tok)));
+                LayoutParams dlp = new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f);
+                if (d < dtLabels.length - 1) dlp.setMarginEnd(dp(ctx, 5));
+                dtRow.addView(chip, dlp);
+            }
+            LayoutParams dtrp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
+            dtrp.bottomMargin = dp(ctx, 7);
+            listWrap.addView(dtRow, dtrp);
+
             List<String> list = prefs.getSnippets();
             if (list.isEmpty()) {
                 TextView empty = new TextView(ctx);

@@ -49,7 +49,7 @@ No contacts, location, camera, SMS, call log, or external storage permissions ar
 - **Local App Preferences (`typewriter_kb_prefs`, `MODE_PRIVATE`):** Stored privately in app sandboxed `SharedPreferences`:
   - Appearance and feature settings (theme, backspace accent, height, spacing, sound pack, volume, enabled languages, toggles).
   - Personal learned dictionary (`user_words_<lang>`).
-  - Clipboard history (`clips_json`, capped at **40 items**).
+  - Clipboard history (`clips_json`, capped at **80 items**).
   - Quick snippets (`snippets_json`).
   - Recent emojis (`recent_emojis`, capped at **24 items**).
   - Optional user-provided custom GIPHY key (`giphy_api_key`, empty by default).
@@ -65,9 +65,9 @@ No contacts, location, camera, SMS, call log, or external storage permissions ar
 
 ### 1. Voice Dictation (`VoiceEngine.java` + `HinglishFlowEngine.java`)
 - Voice Dictation only activates after you grant `RECORD_AUDIO` permission and tap the microphone button.
-- It delegates audio capture and speech-to-text recognition to **your device's configured Android `SpeechRecognizer` service** (for example, Google Speech Services).
+- It delegates audio capture and speech-to-text recognition to **your device's configured Android `SpeechRecognizer` service** (for example, Google Speech Services) using the device's native OS mic pipeline by default (`DSP NC` is opt-in on Android 13+).
 - Note that `VoiceEngine.java` sets `RecognizerIntent.EXTRA_PREFER_OFFLINE = false` so the recognizer can use cloud neural acoustic models for better quiet-speech and Hinglish accuracy. That means microphone audio may be transmitted to and processed by your device's speech recognition provider under **their** privacy policy.
-- On **Android 13+ (API 33+)**, the app passes up to 100 biasing strings via `EXTRA_BIASING_STRINGS` to improve recognition accuracy (curated Hinglish vocabulary from `HinglishFlowEngine.BIAS_PHRASES` for Hinglish/Hindi modes, plus words from your local `user_words_en` learned dictionary).
+- On **Android 13+ (API 33+)**, the app passes up to 100 biasing strings via `EXTRA_BIASING_STRINGS` to improve recognition accuracy (97 curated Hinglish, English, and clean slang phrases from `HinglishFlowEngine.BIAS_PHRASES` for Hinglish/Hindi/English modes, plus words from your local `user_words_en` learned dictionary).
 - Once text transcripts are returned to the keyboard, **all Flow polishing** (Devanagari-to-Roman Hinglish conversion, filler/stutter removal, self-correction cleanup, ₹/time formatting, and smart punctuation) runs **100% offline on-device**.
 
 ### 2. Online Translation (`TranslatorEngine.java`)
@@ -84,7 +84,7 @@ No contacts, location, camera, SMS, call log, or external storage permissions ar
 
 ### 4. One-Tap AI Model Download (`LocalAiEngine.kt`) *(opt-in)*
 - No network request is made unless you explicitly tap **Download** (or **Resume**) on a model in the companion app's **AI** tab.
-- Downloads fetch ungated Apache 2.0 `.litertlm` files strictly over HTTPS from `huggingface.co` (and its HTTPS CDN redirects) directly into private app storage (`files/models/`). Only standard HTTP metadata (`User-Agent: TypewriterKeyboard-Android/2.7.0`, IP address, optional `Range` resume header) is sent — **never** typed text, clipboard contents, or device identifiers.
+- Downloads fetch ungated Apache 2.0 `.litertlm` files strictly over HTTPS from `huggingface.co` (and its HTTPS CDN redirects) directly into private app storage (`files/models/`). Only standard HTTP metadata (`User-Agent: TypewriterKeyboard-Android/2.8.0`, IP address, optional `Range` resume header) is sent — **never** typed text, clipboard contents, or device identifiers.
 - Once downloaded, all AI inference runs **100% offline on-device** with LiteRT-LM `0.20.0`.
 
 ---
@@ -98,7 +98,7 @@ No contacts, location, camera, SMS, call log, or external storage permissions ar
 
 ## Backups & Current Limitations
 
-To be transparent about how the current codebase behaves (`v2.7.0`):
+To be transparent about how the current codebase behaves (`v2.8.0`):
 
 1. **Android Auto Backup Disabled (`android:allowBackup="false"`):** Starting in `v2.5.0`, `AndroidManifest.xml` disables cloud Auto Backup so `typewriter_kb_prefs` (clipboard history, snippets, and learned words) stay strictly on your device.
 2. **Optional Local Backup & Restore (`v2.6.0`):** Companion app → **Settings → Backup & Restore** lets you export/restore settings, custom theme colors, text expansions, personal dictionaries, snippets, and pinned clips as a local `.json` file via Android's document picker. API keys (`giphy_api_key`) and device-local model paths are excluded.
