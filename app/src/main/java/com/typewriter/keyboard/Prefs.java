@@ -4,16 +4,22 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Date;
+import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Pattern;
 
 public class Prefs {
     public static class ClipItem {
         public final String id;
-        public final String text;
+        public String text;
         public boolean pinned;
         public long timestamp;
 
@@ -25,10 +31,28 @@ public class Prefs {
         }
     }
 
+    public static class ExpansionItem {
+        public String shortcut;
+        public String expansion;
+
+        public ExpansionItem(String shortcut, String expansion) {
+            this.shortcut = shortcut;
+            this.expansion = expansion;
+        }
+    }
+
+    private static final Pattern PAT_URL = Pattern.compile("(?i)(https?://\\S+|www\\.\\S+)");
+    private static final Pattern PAT_EMAIL = Pattern.compile("(?i)^[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}$");
+    private static final Pattern PAT_PHONE = Pattern.compile("^[+]?[0-9][0-9\\s\\-().]{6,18}[0-9]$");
+    private static final Pattern PAT_OTP_STANDALONE = Pattern.compile("^\\d{4,8}$");
+    private static final Pattern PAT_OTP_KEYWORD = Pattern.compile("(?i)\\b(otp|one[\\s-]?time|verification\\s*code|verif(?:y|ication)|passcode|security\\s*code|2fa|auth\\s*code)\\b");
+    private static final Pattern PAT_OTP_DIGITS = Pattern.compile("\\b\\d{4,8}\\b");
+
     private final SharedPreferences sp;
 
     public Prefs(Context context) {
         sp = context.getSharedPreferences("typewriter_kb_prefs", Context.MODE_PRIVATE);
+        TypewriterTheme.syncCustom(this);
     }
 
     public String getThemeId() { return sp.getString("theme_id", "ivory"); }
@@ -160,7 +184,7 @@ public class Prefs {
 
     public void addUserWord(String lang, String word) {
         String clean = word == null ? "" : word.trim();
-        if (clean.length() < 3 || clean.length() > 32) return;
+        if (clean.length() < 2 || clean.length() > 32) return;
         String key = "user_words_" + (lang == null || lang.isEmpty() ? "en" : lang);
         List<String> list = getUserWords(lang);
         list.removeIf(w -> w.equalsIgnoreCase(clean));
@@ -168,6 +192,27 @@ public class Prefs {
         JSONArray arr = new JSONArray();
         for (int i = 0; i < Math.min(300, list.size()); i++) arr.put(list.get(i));
         sp.edit().putString(key, arr.toString()).apply();
+    }
+
+    public void removeUserWord(String lang, String word) {
+        if (word == null) return;
+        String key = "user_words_" + (lang == null || lang.isEmpty() ? "en" : lang);
+        List<String> list = getUserWords(lang);
+        String target = word.trim();
+        boolean removed = list.removeIf(w -> w.equalsIgnoreCase(target));
+        if (!removed) return;
+        JSONArray arr = new JSONArray();
+        for (String w : list) arr.put(w);
+        sp.edit().putString(key, arr.toString()).apply();
+    }
+
+    public List<String> getUserWordLangs() {
+        List<String> out = new ArrayList<>();
+        for (String k : sp.getAll().keySet()) {
+            if (k.startsWith("user_words_")) out.add(k.substring("user_words_".length()));
+        }
+        Collections.sort(out);
+        return out;
     }
 
     public void clearUserWords() {
@@ -334,27 +379,37 @@ public class Prefs {
             ));
         }
         List<ClipItem> list = new ArrayList<>();
+        int expDays = getClipExpiryDays();
+        long cutoff = expDays > 0 ? (System.currentTimeMillis() - expDays * 86_400_000L) : 0L;
+        boolean pruned = false;
         try {
             JSONArray arr = new JSONArray(raw);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 String t = o.optString("text", "");
+                boolean pinned = o.optBoolean("pinned", false);
+                long ts = o.optLong("ts", 0L);
                 if (!t.isEmpty()) {
+                    if (!pinned && cutoff > 0L && ts > 0L && ts < cutoff) {
+                        pruned = true;
+                        continue;
+                    }
                     list.add(new ClipItem(
                         o.optString("id", "c_" + i),
                         t,
-                        o.optBoolean("pinned", false),
-                        o.optLong("ts", 0L)
+                        pinned,
+                        ts
                     ));
                 }
             }
         } catch (Exception ignored) {}
+        if (pruned) saveClips(list);
         return list;
     }
 
     public void saveClips(List<ClipItem> clips) {
         JSONArray arr = new JSONArray();
-        int limit = Math.min(40, clips.size());
+        int limit = Math.min(80, clips.size());
         for (int i = 0; i < limit; i++) {
             ClipItem item = clips.get(i);
             try {
@@ -372,6 +427,7 @@ public class Prefs {
     public void addClip(String text, boolean pinned) {
         String clean = text == null ? "" : text.trim();
         if (clean.isEmpty()) return;
+        if (!pinned && isClipSkipOtp() && isLikelyOtp(clean)) return;
         List<ClipItem> list = getClips();
         boolean found = false;
         for (ClipItem item : list) {
@@ -392,6 +448,248 @@ public class Prefs {
             }
         });
         saveClips(list);
+    }
+
+    public void updateClipText(String id, String newText) {
+        String clean = newText == null ? "" : newText.trim();
+        if (id == null || clean.isEmpty()) return;
+        List<ClipItem> list = getClips();
+        for (ClipItem item : list) {
+            if (item.id.equals(id)) {
+                item.text = clean;
+                item.timestamp = System.currentTimeMillis();
+                break;
+            }
+        }
+        saveClips(list);
+    }
+
+    // --- v2.6.0 Clipboard 2.0: Privacy, Expiry & Auto-Categorization ---
+    public boolean isClipSkipOtp() { return sp.getBoolean("clip_skip_otp", true); }
+    public void setClipSkipOtp(boolean v) { sp.edit().putBoolean("clip_skip_otp", v).apply(); }
+
+    public int getClipExpiryDays() { return sp.getInt("clip_expiry_days", 7); } // 0 = never
+    public void setClipExpiryDays(int days) { sp.edit().putInt("clip_expiry_days", Math.max(0, days)).apply(); }
+
+    public static boolean isLikelyOtp(String text) {
+        if (text == null) return false;
+        String t = text.trim();
+        if (t.isEmpty() || t.length() > 160) return false;
+        if (PAT_OTP_STANDALONE.matcher(t).matches()) return true;
+        return PAT_OTP_KEYWORD.matcher(t).find() && PAT_OTP_DIGITS.matcher(t).find();
+    }
+
+    /** Returns one of: "link", "email", "phone", "code", "note". */
+    public static String classifyClip(String text) {
+        if (text == null) return "note";
+        String t = text.trim();
+        if (PAT_EMAIL.matcher(t).matches()) return "email";
+        if (PAT_URL.matcher(t).find()) return "link";
+        if (PAT_PHONE.matcher(t).matches()) return "phone";
+        if (t.contains("{") && t.contains("}")
+            || t.contains("function ") || t.contains("def ")
+            || t.contains("class ") || t.contains("SELECT ")
+            || t.contains("=>") || t.contains(";\n")
+            || t.contains("import ") || t.contains("public ")) {
+            return "code";
+        }
+        return "note";
+    }
+
+    // --- v2.6.0 Text Expansion Shortcuts ---
+    public boolean isTextExpandEnabled() { return sp.getBoolean("text_expand_enabled", true); }
+    public void setTextExpandEnabled(boolean v) { sp.edit().putBoolean("text_expand_enabled", v).apply(); }
+
+    public List<ExpansionItem> getTextExpansions() {
+        String raw = sp.getString("text_expansions_json", null);
+        if (raw == null || raw.isEmpty()) {
+            return new ArrayList<>(Arrays.asList(
+                new ExpansionItem("ty", "Thank you!"),
+                new ExpansionItem("omw", "On my way!"),
+                new ExpansionItem("brb", "Be right back!"),
+                new ExpansionItem("gm", "Good morning!"),
+                new ExpansionItem("gn", "Good night!"),
+                new ExpansionItem("td", "{date}"),
+                new ExpansionItem("tm", "{time}"),
+                new ExpansionItem("now", "{datetime}")
+            ));
+        }
+        List<ExpansionItem> out = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                String sc = o.optString("s", "").trim();
+                String ex = o.optString("e", "");
+                if (!sc.isEmpty() && !ex.isEmpty()) out.add(new ExpansionItem(sc, ex));
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    public void saveTextExpansions(List<ExpansionItem> list) {
+        JSONArray arr = new JSONArray();
+        int limit = Math.min(120, list.size());
+        for (int i = 0; i < limit; i++) {
+            ExpansionItem item = list.get(i);
+            String sc = item.shortcut == null ? "" : item.shortcut.trim();
+            String ex = item.expansion == null ? "" : item.expansion;
+            if (sc.isEmpty() || ex.isEmpty()) continue;
+            try {
+                JSONObject o = new JSONObject();
+                o.put("s", sc);
+                o.put("e", ex);
+                arr.put(o);
+            } catch (Exception ignored) {}
+        }
+        sp.edit().putString("text_expansions_json", arr.toString()).apply();
+    }
+
+    public String findExpansion(String token) {
+        if (!isTextExpandEnabled() || token == null || token.isEmpty()) return null;
+        for (ExpansionItem item : getTextExpansions()) {
+            if (item.shortcut.equalsIgnoreCase(token)) {
+                return resolveExpansionVars(item.expansion);
+            }
+        }
+        return null;
+    }
+
+    public static String resolveExpansionVars(String template) {
+        if (template == null || !template.contains("{")) return template;
+        Date now = new Date();
+        String out = template;
+        if (out.contains("{date}")) {
+            out = out.replace("{date}", new SimpleDateFormat("dd MMM yyyy", Locale.getDefault()).format(now));
+        }
+        if (out.contains("{time}")) {
+            out = out.replace("{time}", new SimpleDateFormat("HH:mm", Locale.getDefault()).format(now));
+        }
+        if (out.contains("{datetime}")) {
+            out = out.replace("{datetime}", new SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault()).format(now));
+        }
+        if (out.contains("{iso}")) {
+            out = out.replace("{iso}", new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now));
+        }
+        return out;
+    }
+
+    // --- v2.6.0 Custom Theme Creator Slot ---
+    public String getCustomThemeName() { return sp.getString("custom_theme_name", "My Custom"); }
+    public String getCustomThemeBg() { return sp.getString("custom_theme_bg", "#141821"); }
+    public String getCustomThemeKey() { return sp.getString("custom_theme_key", "#2A3242"); }
+    public String getCustomThemeAccent() { return sp.getString("custom_theme_accent", "#38BDF8"); }
+
+    public void setCustomTheme(String name, String bgHex, String keyHex, String accentHex) {
+        sp.edit()
+            .putString("custom_theme_name", (name == null || name.trim().isEmpty()) ? "My Custom" : name.trim())
+            .putString("custom_theme_bg", bgHex)
+            .putString("custom_theme_key", keyHex)
+            .putString("custom_theme_accent", accentHex)
+            .putString("theme_id", "custom")
+            .apply();
+        TypewriterTheme.syncCustom(this);
+    }
+
+    // --- v2.6.0 Local Backup & Restore (Excludes API keys & local model paths) ---
+    public String exportBackupJson() {
+        try {
+            JSONObject root = new JSONObject();
+            root.put("format", "typewriter_keyboard_backup");
+            root.put("version", 1);
+            root.put("exportedAt", System.currentTimeMillis());
+
+            JSONObject settings = new JSONObject();
+            Map<String, ?> all = sp.getAll();
+            for (Map.Entry<String, ?> e : all.entrySet()) {
+                String k = e.getKey();
+                if (k.equals("giphy_api_key") || k.equals("ai_model_path")
+                    || k.equals("ai_model_name") || k.equals("ai_model_size_bytes")
+                    || k.equals("clips_json")) {
+                    continue;
+                }
+                settings.put(k, e.getValue());
+            }
+            root.put("settings", settings);
+
+            JSONArray pinnedClips = new JSONArray();
+            for (ClipItem item : getClips()) {
+                if (!item.pinned) continue;
+                JSONObject o = new JSONObject();
+                o.put("id", item.id);
+                o.put("text", item.text);
+                o.put("pinned", true);
+                o.put("ts", item.timestamp);
+                pinnedClips.put(o);
+            }
+            root.put("pinnedClips", pinnedClips);
+            return root.toString(2);
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    /** Imports backup JSON; returns summary string like "34 settings, 4 pinned clips, 2 dicts". */
+    public String importBackupJson(String jsonStr) throws Exception {
+        JSONObject root = new JSONObject(jsonStr);
+        if (!"typewriter_keyboard_backup".equals(root.optString("format", ""))) {
+            throw new IllegalArgumentException("Not a valid Typewriter Keyboard backup file.");
+        }
+        SharedPreferences.Editor ed = sp.edit();
+        int settingCount = 0;
+        int dictCount = 0;
+        JSONObject settings = root.optJSONObject("settings");
+        if (settings != null) {
+            Iterator<String> keys = settings.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                if (k.equals("giphy_api_key") || k.equals("ai_model_path")
+                    || k.equals("ai_model_name") || k.equals("ai_model_size_bytes")) {
+                    continue;
+                }
+                Object val = settings.opt(k);
+                if (val instanceof Boolean) ed.putBoolean(k, (Boolean) val);
+                else if (val instanceof Integer) ed.putInt(k, (Integer) val);
+                else if (val instanceof Long) ed.putLong(k, (Long) val);
+                else if (val instanceof Number) ed.putLong(k, ((Number) val).longValue());
+                else if (val instanceof String) ed.putString(k, (String) val);
+                settingCount++;
+                if (k.startsWith("user_words_")) dictCount++;
+            }
+        }
+        ed.apply();
+
+        int pinnedImported = 0;
+        JSONArray pinnedClips = root.optJSONArray("pinnedClips");
+        if (pinnedClips != null) {
+            List<ClipItem> existing = getClips();
+            for (int i = 0; i < pinnedClips.length(); i++) {
+                JSONObject o = pinnedClips.optJSONObject(i);
+                if (o == null) continue;
+                String t = o.optString("text", "").trim();
+                if (t.isEmpty()) continue;
+                boolean dup = false;
+                for (ClipItem c : existing) {
+                    if (c.text.equals(t)) {
+                        c.pinned = true;
+                        dup = true;
+                        break;
+                    }
+                }
+                if (!dup) {
+                    existing.add(0, new ClipItem(
+                        o.optString("id", "c_b_" + i + "_" + System.currentTimeMillis()),
+                        t, true, o.optLong("ts", System.currentTimeMillis())));
+                }
+                pinnedImported++;
+            }
+            saveClips(existing);
+        }
+        TypewriterTheme.syncCustom(this);
+        for (String lang : getUserWordLangs()) {
+            PredictionEngine.refreshUserWords(this, lang);
+        }
+        return settingCount + " settings, " + pinnedImported + " pinned clips, " + dictCount + " dict(s)";
     }
 
     public List<String> getRecentEmojis() {

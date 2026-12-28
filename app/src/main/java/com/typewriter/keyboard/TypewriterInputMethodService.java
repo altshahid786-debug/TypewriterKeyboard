@@ -919,7 +919,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         }
 
         ic.finishComposingText();
-        if (applyAutoPunctuationBefore(ic, " ")) {
+        if (applyTextExpansionBefore(ic, " ") || applyAutoPunctuationBefore(ic, " ")) {
             lastSpaceMs = now;
             autoUpdateShift();
             updateSuggestions();
@@ -979,6 +979,44 @@ public class TypewriterInputMethodService extends InputMethodService {
         }
         autoUpdateShift();
         updateSuggestions();
+    }
+
+    /**
+     * Expands user-defined text shortcuts (e.g. ty, omw, @@, td -> {date}) right before Space.
+     * Supports Backspace undo via lastAutoOriginal/lastAutoReplaced and skips sensitive fields.
+     */
+    private boolean applyTextExpansionBefore(InputConnection ic, String trigger) {
+        if (!prefs.isTextExpandEnabled() || isPasswordField || isNumericField || isEmailOrUri || hasSelection) {
+            return false;
+        }
+        String liveBefore = textBefore(40);
+        String before = (liveBefore != null && !liveBefore.isEmpty()) ? liveBefore : typedBuffer.toString();
+        if (before.isEmpty() || Character.isWhitespace(before.charAt(before.length() - 1))) {
+            return false;
+        }
+        int end = before.length();
+        int curStart = end;
+        while (curStart > 0 && !Character.isWhitespace(before.charAt(curStart - 1))) curStart--;
+        String rawTok = before.substring(curStart, end);
+        if (rawTok.isEmpty() || rawTok.length() > 24) return false;
+        String expanded = prefs.findExpansion(rawTok);
+        if (expanded == null || expanded.isEmpty()) return false;
+
+        int delLen = rawTok.length();
+        String repl = expanded + trigger;
+        markSelfEdit();
+        try {
+            ic.beginBatchEdit();
+            ic.deleteSurroundingText(delLen, 0);
+            ic.commitText(repl, 1);
+        } finally {
+            try { ic.endBatchEdit(); } catch (Exception ignored) {}
+        }
+        replaceBufferEnd(before, delLen, repl);
+        lastAutoOriginal = rawTok;
+        lastAutoReplaced = repl;
+        lastWasSuggestionSpace = true;
+        return true;
     }
 
     /**
@@ -1436,6 +1474,7 @@ public class TypewriterInputMethodService extends InputMethodService {
         cachedHapticEnabled = prefs.isHapticEnabled();
         cachedKeyFeel = prefs.getKeyFeel();
         PredictionEngine.blockExplicit = prefs.isBlockExplicitEnabled();
+        if ("custom".equals(prefs.getThemeId())) TypewriterTheme.syncCustom(prefs);
         if (sound != null) sound.refreshPrefs();
         if (root != null) root.setBackgroundColor(prefs.getTheme().deckBottom);
         toolbar.setIncognito(prefs.isIncognitoMode());

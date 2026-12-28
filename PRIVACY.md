@@ -16,7 +16,7 @@ Typewriter Keyboard does **not** run any developer-operated backend servers, ana
 | Typing, layouts (18), key sound & haptics | On-device | No | Nothing |
 | Predictions, autocorrect, contractions & Glide (449,146-word offline dicts) | On-device | No | Nothing |
 | Explicit-word filter (855 terms) | On-device | No | Nothing |
-| Clipboard history (max 40 items), snippets & recent emojis (max 24) | On-device (`SharedPreferences`) | No | Nothing* |
+| Clipboard history (max 80 items, OTP skipped), snippets & recent emojis (max 24) | On-device (`SharedPreferences`) | No | Nothing* |
 | Offline translation glossary | On-device | No | Nothing |
 | **Local AI Writing Assistant (`LiteRT-LM 0.20.0`, `.litertlm`)** | On-device | No (inference) | Nothing (typed text never leaves device) |
 | **One-Tap AI Model Download** *(opt-in)* | Hugging Face HTTPS CDN | Yes (only when tapped) | Standard HTTPS GET request (`User-Agent`, IP, optional `Range` header); zero typed text |
@@ -26,7 +26,7 @@ Typewriter Keyboard does **not** run any developer-operated backend servers, ana
 | **Online Translation** *(off by default)* | Google Translate endpoint | Yes | Up to 200 characters before the cursor sent when toggled **ON** |
 | **Live GIF Search / Trending** | GIPHY API & CDN | Yes | Search query & standard HTTP metadata sent when GIF drawer is opened/searched |
 
-\* *See [Backups & Current Limitations](#backups--current-limitations) for `android:allowBackup="true"` and clipboard sensitivity details.*  
+\* *`android:allowBackup="false"` keeps app storage off Android cloud Auto Backup. Optional manual JSON Backup & Restore exports only to the local location you pick and excludes API keys & model paths.*  
 \*\* *Depends on your device's configured Android `SpeechRecognizer` service.*
 
 ---
@@ -84,25 +84,26 @@ No contacts, location, camera, SMS, call log, or external storage permissions ar
 
 ### 4. One-Tap AI Model Download (`LocalAiEngine.kt`) *(opt-in)*
 - No network request is made unless you explicitly tap **Download** (or **Resume**) on a model in the companion app's **AI** tab.
-- Downloads fetch ungated Apache 2.0 `.litertlm` files strictly over HTTPS from `huggingface.co` (and its HTTPS CDN redirects) directly into private app storage (`files/models/`). Only standard HTTP metadata (`User-Agent: TypewriterKeyboard-Android/2.5.0`, IP address, optional `Range` resume header) is sent — **never** typed text, clipboard contents, or device identifiers.
+- Downloads fetch ungated Apache 2.0 `.litertlm` files strictly over HTTPS from `huggingface.co` (and its HTTPS CDN redirects) directly into private app storage (`files/models/`). Only standard HTTP metadata (`User-Agent: TypewriterKeyboard-Android/2.6.0`, IP address, optional `Range` resume header) is sent — **never** typed text, clipboard contents, or device identifiers.
 - Once downloaded, all AI inference runs **100% offline on-device** with LiteRT-LM `0.20.0`.
 
 ---
 
 ## Sensitive Fields & Incognito Mode
 
-- **Password / PIN fields** (detected via `EditorInfo.inputType` password variations): automatically pause **suggestions, autocorrect, personal-word learning, double-space period, live translation, and the Local AI Writing Assistant**.
+- **Password / PIN fields** (detected via `EditorInfo.inputType` password variations): automatically pause **suggestions, autocorrect, text expansion, personal-word learning, double-space period, live translation, and the Local AI Writing Assistant**.
 - **Incognito Mode** (toggle in Tools Hub or Settings): pauses **clipboard auto-capture** and **personal-word learning**.
 
 ---
 
 ## Backups & Current Limitations
 
-To be transparent about how the current codebase behaves (`v2.5.0`):
+To be transparent about how the current codebase behaves (`v2.6.0`):
 
 1. **Android Auto Backup Disabled (`android:allowBackup="false"`):** Starting in `v2.5.0`, `AndroidManifest.xml` disables cloud Auto Backup so `typewriter_kb_prefs` (clipboard history, snippets, and learned words) stay strictly on your device.
-2. **Sensitive Clipboard Filtering:** Starting in `v2.5.0`, the clipboard listener skips capture while inside detected **password fields** and ignores copies marked with Android 13+ **`ClipDescription.EXTRA_IS_SENSITIVE`** (plus `"android.content.extra.IS_SENSITIVE"` on older APIs). *Some legacy apps may not flag copied secrets as sensitive — enable **Incognito Mode** when copying untagged passwords or OTPs.*
-3. **Unofficial Translation Endpoint:** When Online Translation is toggled ON, it calls `translate.googleapis.com/translate_a/single` directly over HTTPS. Do not enable Online Translation while typing confidential information.
+2. **Optional Local Backup & Restore (`v2.6.0`):** Companion app → **Settings → Backup & Restore** lets you export/restore settings, custom theme colors, text expansions, personal dictionaries, snippets, and pinned clips as a local `.json` file via Android's document picker. API keys (`giphy_api_key`) and device-local model paths are excluded.
+3. **Sensitive & OTP Clipboard Filtering (`v2.5.0`–`v2.6.0`):** The clipboard listener skips capture inside detected **password fields**, ignores copies marked with Android 13+ **`ClipDescription.EXTRA_IS_SENSITIVE`** (plus `"android.content.extra.IS_SENSITIVE"` on older APIs), skips likely **OTP / verification codes** by default (toggleable), and expires unpinned clips automatically (`7d` default; `Off`/`24h`/`7d`/`30d`). *Some legacy apps may not flag secrets — enable **Incognito Mode** when copying untagged passwords.*
+4. **Unofficial Translation Endpoint:** When Online Translation is toggled ON, it calls `translate.googleapis.com/translate_a/single` directly over HTTPS. Do not enable Online Translation while typing confidential information.
 
 ---
 

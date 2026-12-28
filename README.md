@@ -1,10 +1,28 @@
 # Typewriter Keyboard (Android APK)
 
-A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (✨ Local AI Write, Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **optional on-device LiteRT-LM AI (`v2.5.0`, one-tap Hugging Face download or BYO `.litertlm`)**, **5 synthesized mechanical switch sound packs**, **SHARK² Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **Squircle / Wide Ergonomic Spacing + Smart Tap Border Correction**, **18 universal layouts & scripts**, **449,146-word clean `CC BY-SA 4.0` explicit-filtered offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **Wispr Flow–style Hinglish Voice Dictation**, **36-language live translation + Auto-Detect**, and **53 color themes (26 Classic + 27 Cinematic Dark) + 12 backspace accents**.
+A real system-wide Android `InputMethodService` mechanical typewriter keyboard — **hardware-accelerated with offscreen bitmap deck caching**, **true ergonomic landscape mode with Android 15 edge-to-edge & cutout insets**, a **Tools Hub control center** (✨ Local AI Write, Cursor D-Pad, Calculator, NumPad, Quick Snippets, Unicode Symbols, Fancy Fonts, One-Handed Mode, Split Landscape, Top Number Row, Incognito Mode), **optional on-device LiteRT-LM AI (`v2.6.0`, one-tap Hugging Face download or BYO `.litertlm`)**, **persistently signed release APKs**, **local JSON Backup & Restore**, **Text Expansion shortcuts (`{date}`/`{time}`)**, **Personal Dictionary editor**, **Clipboard Manager 2.0 (categories, search, edit, OTP exclusion & expiry)**, **Custom Theme Creator**, **5 synthesized mechanical switch sound packs**, **SHARK² Glide / Swipe-to-Type**, **Spacebar Trackpad Cursor Scrubbing**, **Backspace Swipe-Delete-Word**, **Squircle / Wide Ergonomic Spacing + Smart Tap Border Correction**, **18 universal layouts & scripts**, **449,146-word clean `CC BY-SA 4.0` explicit-filtered offline dictionaries**, **1,064 unique emojis**, **built-in live GIPHY search + 12 offline animated GIF stickers**, **Wispr Flow–style Hinglish Voice Dictation**, **36-language live translation + Auto-Detect**, and **53 color themes (26 Classic + 27 Cinematic Dark) + Custom Theme slot + 12 backspace accents**.
 
 ## Download APK
-- **Latest (`v2.5.0` — First `GPL-3.0-or-later` Release):** Grab **`TypewriterKeyboard-v2.5.0.apk`** directly from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (automatically attached by GitHub Actions CI; ~57 MB APK, no `.litertlm` model bundled).
+- **Latest (`v2.6.0` — `GPL-3.0-or-later`, Persistently Signed):** Grab **`TypewriterKeyboard-v2.6.0.apk`** directly from the **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** tab (automatically built & signed by GitHub Actions CI with a permanent RSA-4096 certificate; no `.litertlm` model bundled).
+  - *One-time upgrade note:* If updating from older debug-signed builds (`v1.0.0`–`v2.5.0`), uninstall the old app once. From `v2.6.0` onward, **every update installs cleanly in-place** without losing settings, dictionary words, clips, or your imported `.litertlm` model!
 - **Previous lightweight build (`v2.2.5`, `1.9 MB`, MIT, no AI runtime):** Still available on **[Releases](https://github.com/altshahid786-debug/TypewriterKeyboard/releases)** (`TypewriterKeyboard-v2.2.5.apk`) for easy rollback if needed.
+
+## What's New in v2.6.0 (Persistent Signing & Priority 1 Roadmap)
+- **Persistent Release Signing (Fixes Package Conflicts Forever)**:
+  - GitHub Actions now builds signed **`release`** APKs using a permanent RSA-4096 PKCS12 keystore stored securely in GitHub Actions Secrets (`SHA-256: AC:5D:37:4A:10:DB:03:3D:56:30:CF:98:AC:64:B5:F7:ED:17:92:41:60:28:83:28:9F:B7:A4:82:EF:C8:31:8A`).
+  - Forks without signing secrets automatically fall back to debug builds.
+- **Local Backup & Restore (`Prefs.java` & `MainActivity.java`)**:
+  - Export and restore themes, custom palette, languages, typing/sound/voice preferences, text expansions, personal dictionaries, snippets, and pinned clips as a local `.json` file via Android's file picker (`Settings → Backup & Restore`). API keys and local model paths are excluded.
+- **Text Expansion Shortcuts (`Prefs.java`, `TypewriterInputMethodService.java`, `MainActivity.java`)**:
+  - Expand custom shortcuts automatically on **`Space`** (with Backspace undo!) and use dynamic variables: **`{date}`**, **`{time}`**, **`{datetime}`**, and **`{iso}`** (defaults include `ty`, `omw`, `brb`, `gm`, `gn`, `td`, `tm`, `now`). Manage under **Settings → Text Expansion Shortcuts**.
+- **Personal Dictionary Manager (`Prefs.java`, `PredictionEngine.java`, `MainActivity.java`)**:
+  - View, add custom names/tech terms (`2–32` chars), and remove individual learned words per language under **Settings → Personal Dictionary**, plus confirmation before resetting all words.
+- **Clipboard Manager 2.0 (`Prefs.java`, `KeyboardDrawers.java`, `MainActivity.java`)**:
+  - Automatic categorization (**Links**, **Email**, **Phone**, **Code**, **Notes**) with filter chips and badges inside the keyboard drawer.
+  - Smart **OTP / verification-code exclusion** toggle (default ON) and configurable **unpinned clip expiry** (`Off` / `24h` / `7d` / `30d`; pinned clips never expire).
+  - Full **Search, Edit, Pin & Delete** dialog inside **Settings → Clipboard Manager**.
+- **Custom Theme Creator (`TypewriterTheme.java` & `MainActivity.java`)**:
+  - Build and live-preview your own theme (Background, Key, and Accent colors via HEX input or quick presets) from the **Themes** tab with automatic contrast-safe rims, text, and drawer styling.
 
 ## What's New in v2.5.0 (First GPL-3.0 Release, Clean 449k Dicts & Privacy Hardening)
 - **Clean `CC BY-SA 4.0` Dictionaries (`449,146` Words — Zero Unlicensed / LDC Data)**:

@@ -911,11 +911,31 @@ public class PredictionEngine {
     /** Learn a word when user explicitly keeps it (left chip) or types it cleanly twice. */
     public static void learnWordExplicit(Prefs prefs, String lang, String word) {
         String code = (lang == null || lang.isEmpty()) ? "en" : lang;
-        if (word == null || word.length() < 3) return;
-        String low = word.toLowerCase(Locale.ROOT);
+        if (word == null || word.trim().length() < 2) return;
+        String clean = word.trim();
+        String low = clean.toLowerCase(Locale.ROOT);
         if (isExplicit(low)) return;
         USER_WORDS.computeIfAbsent(code, k -> Collections.synchronizedSet(new HashSet<>())).add(low);
-        if (prefs != null) prefs.addUserWord(code, word);
+        if (prefs != null) prefs.addUserWord(code, clean);
+    }
+
+    /** Remove a single word from personal dictionary and in-memory prediction cache. */
+    public static void removeUserWord(Prefs prefs, String lang, String word) {
+        String code = (lang == null || lang.isEmpty()) ? "en" : lang;
+        if (word == null || word.trim().isEmpty()) return;
+        String low = word.trim().toLowerCase(Locale.ROOT);
+        Set<String> set = USER_WORDS.get(code);
+        if (set != null) set.remove(low);
+        Map<String, Integer> pending = PENDING_COUNTS.get(code);
+        if (pending != null) pending.remove(low);
+        if (prefs != null) prefs.removeUserWord(code, word);
+    }
+
+    /** Reload personal dictionary words for a language after backup restore. */
+    public static void refreshUserWords(Prefs prefs, String lang) {
+        if (prefs == null) return;
+        String code = (lang == null || lang.isEmpty()) ? "en" : lang;
+        USER_WORDS.put(code, Collections.synchronizedSet(new HashSet<>(lowerAll(prefs.getUserWords(code)))));
     }
 
     public static void noteTypedWord(Prefs prefs, String lang, String word) {

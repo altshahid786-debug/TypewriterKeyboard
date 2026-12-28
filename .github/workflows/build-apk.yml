@@ -30,20 +30,40 @@ jobs:
         with:
           gradle-version: '9.4.1'
 
-      - name: Build Debug APK with LiteRT-LM 0.20.0
+      - name: Build Signed APK with LiteRT-LM 0.20.0
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           TAG_VER="${GITHUB_REF_NAME}"
           if [[ "${GITHUB_REF_TYPE}" != "tag" ]]; then
-            TAG_VER="v2.5.0"
+            TAG_VER="v2.6.0"
           fi
           echo "APK_FILE=TypewriterKeyboard-${TAG_VER}.apk" >> "${GITHUB_ENV}"
           echo "ARTIFACT_NAME=TypewriterKeyboard-${TAG_VER}" >> "${GITHUB_ENV}"
-          gradle :app:dependencies --configuration debugRuntimeClasspath --no-daemon > /tmp/transitive-deps.txt || true
+          gradle :app:dependencies --configuration releaseRuntimeClasspath --no-daemon > /tmp/transitive-deps.txt || true
           echo "=== UNIQUE RUNTIME DEPENDENCIES ==="
           grep -E '^[+\\|]' /tmp/transitive-deps.txt | sed -E 's/^[^A-Za-z0-9]+//; s/ \(.*\)$//; s/ -> .*//' | sort -u | head -n 150 || true
-          gradle assembleDebug --stacktrace --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk "TypewriterKeyboard-${TAG_VER}.apk"
+
+          if [[ -n "${ANDROID_KEYSTORE_B64}" && -n "${ANDROID_KEYSTORE_PASSWORD}" && -n "${ANDROID_KEY_ALIAS}" && -n "${ANDROID_KEY_PASSWORD}" ]]; then
+            export ANDROID_KEYSTORE_PATH="${RUNNER_TEMP}/typewriter-release.jks"
+            printf '%s' "${ANDROID_KEYSTORE_B64}" | tr -d ' \n\r' | base64 -d > "${ANDROID_KEYSTORE_PATH}"
+            echo "Building PERSISTENTLY SIGNED Release APK..."
+            gradle assembleRelease --stacktrace --no-daemon
+            cp app/build/outputs/apk/release/app-release.apk "TypewriterKeyboard-${TAG_VER}.apk"
+            "${ANDROID_HOME}/build-tools/36.0.0/apksigner" verify --print-certs "TypewriterKeyboard-${TAG_VER}.apk" | grep -E "Signer #1|SHA-256 digest"
+          else
+            echo "No signing secrets found (e.g., fork); falling back to debug APK."
+            gradle assembleDebug --stacktrace --no-daemon
+            cp app/build/outputs/apk/debug/app-debug.apk "TypewriterKeyboard-${TAG_VER}.apk"
+          fi
           ls -lh "TypewriterKeyboard-${TAG_VER}.apk"
+
+      - name: Cleanup temporary keystore
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/typewriter-release.jks"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -56,34 +76,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if ! gh release view v2.2.5 --json assets -q '.assets[].name' | grep -q 'TypewriterKeyboard-v2.2.5.apk'; then
-            curl -sSfL "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/v2.2.5/TypewriterKeyboard-v2.2.5.apk" -o TypewriterKeyboard-v2.2.5.apk || true
-            if [[ -s TypewriterKeyboard-v2.2.5.apk ]]; then
-              gh release upload v2.2.5 TypewriterKeyboard-v2.2.5.apk --clobber || true
-            fi
-          fi
           cat << 'EOF' > release-notes.md
-          Typewriter Keyboard **`v2.5.0`** — the **first `GPL-3.0-or-later` release** with clean `CC BY-SA 4.0` dictionaries (`449,146` words), upgraded Marathi/Gujarati/Punjabi wordlists, strengthened clipboard/backup privacy, and an in-app **Open-Source Licenses** view!
+          Typewriter Keyboard **`v2.6.0`** — **Persistent Release Signing** (no more package conflicts on future updates!) plus **Priority 1 Roadmap Upgrades**: Backup & Restore, Text Expansion Shortcuts, Personal Dictionary Editor, Clipboard Manager 2.0, and Custom Theme Creator!
 
-          ### What's New in v2.5.0
-          - **Clean `CC BY-SA 4.0` Dictionaries (Zero LDC / Unlicensed Lists — `449,146` total words)**:
-            - Rebuilt `en.txt` (`80,000` words) purely from **hermitdave/FrequencyWords** (`OpenSubtitles 2018`, `CC BY-SA 4.0`) + original curated contractions & Hinglish vocabulary (removed `first20hours/google-10000-english` LDC-restricted data).
-            - Rebuilt **`mr.txt` (`19,999`), `gu.txt` (`20,000`), and `pa.txt` (`20,000`)** from official **Wikimedia Foundation Wikipedia dumps** (`2026-12`, `CC BY-SA 4.0`), upgrading them from ~900 words each to **~20,000 words each** (removed unlicensed `JackShannon/1000-most-common-words`).
-          - **Stronger Privacy Protections (`TypewriterInputMethodService.java` & `AndroidManifest.xml`)**:
-            - Disabled `android:allowBackup="false"` so clipboard history, snippets, and learned words are excluded from Android cloud Auto Backup.
-            - Clipboard listener now ignores copies flagged with `EXTRA_IS_SENSITIVE` (Android 13+, plus `"android.content.extra.IS_SENSITIVE"` on API 24–32) and skips capture inside detected **password fields**.
-          - **In-App Open-Source Licenses & Notices (`MainActivity.java`)**:
-            - Added **Settings → Open-Source Licenses & Notices** dialog summarizing `GPL-3.0-or-later`, historical `MIT` releases, `CC BY-SA 4.0` wordlists, `Apache-2.0` LiteRT-LM, and unofficial Cinematic Dark palette notices.
-          - **Cleaner Repository Root**:
-            - Removed the prebuilt `TypewriterKeyboard-v2.2.5.apk` binary from `main` root (kept permanently on tag/Release `v2.2.5` for rollback).
+          ### What's New in v2.6.0
+          - **Persistent Release Signing (Fixes Update Conflicts Forever)**:
+            - Releases are now built as `release` APKs signed with a permanent RSA-4096 PKCS12 keystore stored securely in GitHub Actions Secrets (`SHA-256: AC:5D:37:4A:10:DB:03:3D:56:30:CF:98:AC:64:B5:F7:ED:17:92:41:60:28:83:28:9F:B7:A4:82:EF:C8:31:8A`).
+            - **One-time migration:** If upgrading from older debug-signed builds (`v1.0.0`–`v2.5.0`), uninstall the old app once. **Every release after `v2.6.0` updates cleanly in-place**, preserving all settings, learned dictionary, clipboard history, and your imported `.litertlm` model!
+          - **Local Settings Backup & Restore (`Prefs.java` & `MainActivity.java`)**:
+            - Export and restore themes, custom palette, languages, typing/sound/voice preferences, text expansions, personal dictionary words, snippets, and pinned clipboard items as a local `.json` file via Android's file picker.
+            - API keys and non-portable local model paths are excluded from backups; `android:allowBackup="false"` stays enabled.
+          - **Text Expansion Shortcuts (`Prefs.java`, `TypewriterInputMethodService.java`, `MainActivity.java`)**:
+            - Auto-expands shortcuts on `Space` (with Backspace undo!) and supports dynamic variables: `{date}`, `{time}`, `{datetime}`, and `{iso}` (starters: `ty`, `omw`, `brb`, `gm`, `gn`, `td`, `tm`, `now`). Manage shortcuts under **Settings → Text Expansion**.
+          - **Personal Dictionary Manager (`Prefs.java`, `PredictionEngine.java`, `MainActivity.java`)**:
+            - Browse, add custom words/names/tech terms (2–32 chars), and delete individual learned words per language under **Settings → Personal Dictionary**, with confirmation before resetting all words.
+          - **Clipboard Manager 2.0 (`Prefs.java`, `KeyboardDrawers.java`, `MainActivity.java`)**:
+            - Automatic categorization (**Links**, **Email**, **Phone**, **Code**, **Notes**) with filter chips and badges in the keyboard drawer.
+            - Smart **OTP / verification-code exclusion** toggle (default ON) + configurable **auto-expiry** (`Off`, `24h`, `7d`, `30d`) for unpinned items (pinned clips never expire).
+            - Full **Search, Edit, Pin & Delete** inside **Settings → Clipboard Manager**.
+          - **Custom Theme Creator (`TypewriterTheme.java` & `MainActivity.java`)**:
+            - Create and live-preview your own theme (Background, Key, and Accent colors via HEX input or curated swatches) directly from the **Themes** tab!
 
-          ### Licensing & Rollback Notes
-          - **`v2.5.0`+:** Licensed under **`GPL-3.0-or-later`** (see `LICENSE`, `LICENSING.md`, `NOTICE`, and `THIRD_PARTY_NOTICES.md`).
-          - **Historical releases (`v1.0.0` – `v2.4.0`):** Remain under the **MIT License** (past permissions intact).
-          - Lightweight `v2.2.5` (`1.9 MB`, no AI runtime) remains available on Releases for rollback.
-          - *Signing note:* GitHub Actions debug builds generate a fresh keystore per run, so upgrading over an earlier CI-built APK may require uninstalling the previous build first.
+          ### Licensing & Notes
+          - **`v2.5.0`+:** Licensed under **`GPL-3.0-or-later`** (`v1.0.0`–`v2.4.0` remain MIT-licensed).
+          - No `.litertlm` model weights are bundled in git or the APK; all AI inference runs 100% on-device.
+          - Lightweight `v2.2.5` (`1.9 MB`, no AI runtime) remains on Releases for rollback.
           EOF
           gh release create "${GITHUB_REF_NAME}" "${APK_FILE}" \
-            --title "Typewriter Keyboard ${GITHUB_REF_NAME} — First GPL-3.0 Release, Clean Dicts & Privacy Hardening" \
+            --title "Typewriter Keyboard ${GITHUB_REF_NAME} — Persistent Signing & Priority 1 Roadmap" \
             --notes-file release-notes.md \
             --latest

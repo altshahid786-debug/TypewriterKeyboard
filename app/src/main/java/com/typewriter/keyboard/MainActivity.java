@@ -17,6 +17,7 @@ import android.os.Bundle;
 import android.provider.Settings;
 import android.text.Editable;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.inputmethod.InputMethodInfo;
@@ -29,15 +30,25 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
 
 /**
- * Clean tabbed companion app for Typewriter Keyboard (v2.5.0).
+ * Clean tabbed companion app for Typewriter Keyboard (v2.6.0).
  * Organizes Setup/Preview, Themes, Languages, Local AI, and Settings into 5 focused tabs
  * with crisp capsule switches, balanced whitespace, and zero clutter.
  */
 public class MainActivity extends Activity {
     private static final int REQ_MIC = 101;
     private static final int REQ_PICK_MODEL = 102;
+    private static final int REQ_EXPORT_BACKUP = 103;
+    private static final int REQ_IMPORT_BACKUP = 104;
 
     private static final int BG_PAGE = 0xFFF4F6F9;
     private static final int BG_HEADER = 0xFF14181E;
@@ -76,7 +87,7 @@ public class MainActivity extends Activity {
     private LinearLayout styleShapeRow, styleSpacingRow, styleHeightRow, styleTogglesWrap;
     private LinearLayout voiceModeRow, voiceStyleRow, voiceTogglesWrap;
     private LinearLayout soundPackRow, soundVolRow, feelRow, soundTogglesWrap;
-    private LinearLayout spaceRow, oneHandRow, typingTogglesWrap;
+    private LinearLayout spaceRow, oneHandRow, typingTogglesWrap, clipExpiryRow;
 
     // AI Tab views
     private TextView aiStatusPill, aiModelNameTv, aiModelMetaTv, aiImportBtn, aiLoadBtn, aiUnloadBtn, aiRemoveBtn;
@@ -322,7 +333,7 @@ public class MainActivity extends Activity {
         ft.setGravity(Gravity.CENTER);
 
         TextView fs = new TextView(this);
-        fs.setText("Developed by Md Shahid · v2.5.0");
+        fs.setText("Developed by Md Shahid · v2.6.0");
         fs.setTextSize(11f);
         fs.setTextColor(INK_SOFT);
         fs.setGravity(Gravity.CENTER);
@@ -634,7 +645,38 @@ public class MainActivity extends Activity {
         hRow.addView(hText, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         hRow.addView(previewLink);
         hero.addView(hRow);
-        addCard(page, hero, 14);
+        addCard(page, hero, 10);
+
+        // Custom Theme Creator launcher
+        LinearLayout customCard = makeCard(14, 12);
+        LinearLayout cRow = new LinearLayout(this);
+        cRow.setOrientation(LinearLayout.HORIZONTAL);
+        cRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout cText = new LinearLayout(this);
+        cText.setOrientation(LinearLayout.VERTICAL);
+        TextView cTitle = new TextView(this);
+        cTitle.setText("Custom Theme Creator");
+        cTitle.setTextSize(13.5f);
+        cTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        cTitle.setTextColor(INK_DARK);
+        TextView cSub = new TextView(this);
+        cSub.setText("Pick your own Background, Key & Accent colors");
+        cSub.setTextSize(11.5f);
+        cSub.setTextColor(INK_MUTED);
+        cText.addView(cTitle);
+        cText.addView(cSub);
+        TextView cBtn = new TextView(this);
+        cBtn.setText("Customize");
+        cBtn.setTextSize(12f);
+        cBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        cBtn.setTextColor(ACCENT_DARK);
+        cBtn.setBackground(roundBg(ACCENT_SOFT, ACCENT, dp(1), 10));
+        cBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
+        cBtn.setOnClickListener(v -> showCustomThemeDialog());
+        cRow.addView(cText, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        cRow.addView(cBtn);
+        customCard.addView(cRow);
+        addCard(page, customCard, 14);
 
         // Keycap & Appearance card
         page.addView(sectionLabel("Keycap Style"));
@@ -1384,7 +1426,40 @@ public class MainActivity extends Activity {
         tCard.addView(typingTogglesWrap);
         addCard(page, tCard, 14);
 
-        // Reset dictionary button
+        // Productivity & Data (Roadmap Priority 1)
+        page.addView(sectionLabel("Productivity & Data"));
+        LinearLayout pCard = makeCard(16, 12);
+        addActionRow(pCard, "Text Expansion Shortcuts", "Auto-expand ty, omw, {date}, {time}", "Manage ›", () -> showTextExpansionDialog());
+        pCard.addView(hairline(), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
+        addActionRow(pCard, "Personal Dictionary", "Add or remove custom words per language", "Manage ›", () -> showPersonalDictDialog());
+        pCard.addView(hairline(), new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
+        addActionRow(pCard, "Clipboard Manager", "Search, edit, pin & filter saved clips", "Open ›", () -> showClipboardManagerDialog());
+        clipExpiryRow = addChoiceSection(pCard, "Unpinned Clip Expiry", true);
+        addCard(page, pCard, 16);
+
+        // Local Backup & Restore (Roadmap §14)
+        page.addView(sectionLabel("Backup & Restore"));
+        LinearLayout bCard = makeCard(16, 12);
+        TextView bHint = new TextView(this);
+        bHint.setText("Save themes, settings, shortcuts, dictionary, snippets & pinned clips to a local JSON file (API keys & model paths excluded).");
+        bHint.setTextSize(11.5f);
+        bHint.setTextColor(INK_MUTED);
+        bHint.setPadding(0, 0, 0, dp(10));
+        bCard.addView(bHint);
+        LinearLayout bRow = new LinearLayout(this);
+        bRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView expBtn = makePillAction("Export Backup", true);
+        expBtn.setOnClickListener(v -> launchExportBackup());
+        TextView impBtn = makePillAction("Restore Backup", false);
+        impBtn.setOnClickListener(v -> launchImportBackup());
+        LinearLayout.LayoutParams eLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        eLp.setMarginEnd(dp(8));
+        bRow.addView(expBtn, eLp);
+        bRow.addView(impBtn, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        bCard.addView(bRow);
+        addCard(page, bCard, 14);
+
+        // Reset dictionary button (with confirmation)
         TextView resetWordsBtn = new TextView(this);
         resetWordsBtn.setText("Reset Learned Dictionary");
         resetWordsBtn.setTextSize(13f);
@@ -1393,10 +1468,15 @@ public class MainActivity extends Activity {
         resetWordsBtn.setTextColor(0xFF475569);
         resetWordsBtn.setBackground(roundBg(BG_CARD, BORDER_CARD, dp(1), 14));
         resetWordsBtn.setPadding(dp(12), dp(12), dp(12), dp(12));
-        resetWordsBtn.setOnClickListener(v -> {
-            PredictionEngine.clearUserWords(prefs);
-            Toast.makeText(this, "Learned dictionary cleared", Toast.LENGTH_SHORT).show();
-        });
+        resetWordsBtn.setOnClickListener(v -> new AlertDialog.Builder(this)
+            .setTitle("Reset Learned Dictionary?")
+            .setMessage("This removes all learned and custom words across every language. Consider exporting a backup first.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Reset", (d, w) -> {
+                PredictionEngine.clearUserWords(prefs);
+                Toast.makeText(this, "Learned dictionary cleared", Toast.LENGTH_SHORT).show();
+            })
+            .show());
         addCard(page, resetWordsBtn, 10);
 
         // Open-Source Licenses & Ownership button
@@ -1412,7 +1492,7 @@ public class MainActivity extends Activity {
         addCard(page, licensesBtn, 14);
 
         TextView priv = new TextView(this);
-        priv.setText("Clipboard history, snippets, and learned words stay strictly on your device (Auto Backup disabled). Password fields, Incognito Mode, and Android sensitive-clipboard flags pause capture.");
+        priv.setText("Clipboard history, snippets, and learned words stay strictly on your device (Auto Backup disabled). Password fields, Incognito Mode, OTP codes, and Android sensitive-clipboard flags pause capture.");
         priv.setTextSize(11.5f);
         priv.setTextColor(INK_MUTED);
         priv.setGravity(Gravity.CENTER);
@@ -1423,11 +1503,504 @@ public class MainActivity extends Activity {
         return page;
     }
 
+    private void addActionRow(LinearLayout parent, String title, String sub, String cta, Runnable onClick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(10), 0, dp(10));
+        row.setOnClickListener(v -> onClick.run());
+        LinearLayout text = new LinearLayout(this);
+        text.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(title);
+        t.setTextSize(13.5f);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(INK_DARK);
+        TextView s = new TextView(this);
+        s.setText(sub);
+        s.setTextSize(11.5f);
+        s.setTextColor(INK_MUTED);
+        text.addView(t);
+        text.addView(s);
+        TextView b = new TextView(this);
+        b.setText(cta);
+        b.setTextSize(12f);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(ACCENT_DARK);
+        row.addView(text, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(b);
+        parent.addView(row);
+    }
+
+    private TextView makePillAction(String label, boolean primary) {
+        TextView btn = new TextView(this);
+        btn.setText(label);
+        btn.setTextSize(12.5f);
+        btn.setTypeface(Typeface.DEFAULT_BOLD);
+        btn.setGravity(Gravity.CENTER);
+        btn.setTextColor(primary ? Color.WHITE : ACCENT_DARK);
+        btn.setBackground(roundBg(primary ? ACCENT : ACCENT_SOFT, primary ? 0 : ACCENT, primary ? 0 : dp(1), 12));
+        btn.setPadding(dp(10), dp(10), dp(10), dp(10));
+        return btn;
+    }
+
+    private void launchExportBackup() {
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("application/json");
+        intent.putExtra(Intent.EXTRA_TITLE, "typewriter-keyboard-backup.json");
+        try {
+            startActivityForResult(intent, REQ_EXPORT_BACKUP);
+        } catch (Exception e) {
+            Toast.makeText(this, "No file saver available", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void launchImportBackup() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/json", "text/plain", "application/octet-stream"});
+        try {
+            startActivityForResult(intent, REQ_IMPORT_BACKUP);
+        } catch (Exception e) {
+            Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showCustomThemeDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(14), dp(18), dp(6));
+
+        LinearLayout previewStrip = new LinearLayout(this);
+        previewStrip.setOrientation(LinearLayout.HORIZONTAL);
+        previewStrip.setGravity(Gravity.CENTER);
+        previewStrip.setPadding(dp(12), dp(14), dp(12), dp(14));
+        TextView pKey1 = new TextView(this); pKey1.setText("Q"); pKey1.setTextSize(15f); pKey1.setTypeface(Typeface.DEFAULT_BOLD); pKey1.setGravity(Gravity.CENTER);
+        TextView pKey2 = new TextView(this); pKey2.setText("W"); pKey2.setTextSize(15f); pKey2.setTypeface(Typeface.DEFAULT_BOLD); pKey2.setGravity(Gravity.CENTER);
+        TextView pKey3 = new TextView(this); pKey3.setText("⌫"); pKey3.setTextSize(15f); pKey3.setTypeface(Typeface.DEFAULT_BOLD); pKey3.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams kLp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        kLp.setMarginEnd(dp(8));
+        previewStrip.addView(pKey1, kLp);
+        previewStrip.addView(pKey2, kLp);
+        previewStrip.addView(pKey3, new LinearLayout.LayoutParams(dp(48), dp(42)));
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        pLp.bottomMargin = dp(12);
+        box.addView(previewStrip, pLp);
+
+        EditText nameIn = makeDialogInput("Theme Name", prefs.getCustomThemeName());
+        EditText bgIn = makeDialogInput("Background HEX (e.g. #141821)", prefs.getCustomThemeBg());
+        EditText keyIn = makeDialogInput("Key Color HEX (e.g. #2A3242)", prefs.getCustomThemeKey());
+        EditText accIn = makeDialogInput("Accent HEX (e.g. #38BDF8)", prefs.getCustomThemeAccent());
+        box.addView(nameIn);
+        box.addView(bgIn);
+        box.addView(keyIn);
+        box.addView(accIn);
+
+        Runnable updatePreview = () -> {
+            TypewriterTheme t = TypewriterTheme.buildCustom(
+                nameIn.getText().toString(), bgIn.getText().toString(),
+                keyIn.getText().toString(), accIn.getText().toString());
+            previewStrip.setBackground(roundBg(t.deckTop, t.accent, dp(1), 12));
+            pKey1.setTextColor(t.keyInk); pKey1.setBackground(roundBg(t.capCenter, t.rimMid, dp(1.5f), 10));
+            pKey2.setTextColor(t.keyInk); pKey2.setBackground(roundBg(t.capCenter, t.rimMid, dp(1.5f), 10));
+            pKey3.setTextColor(t.bsInk); pKey3.setBackground(roundBg(t.bsMid, t.bsTop, dp(1.5f), 10));
+        };
+        TextWatcher watcher = new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { updatePreview.run(); }
+            @Override public void afterTextChanged(Editable s) {}
+        };
+        bgIn.addTextChangedListener(watcher);
+        keyIn.addTextChangedListener(watcher);
+        accIn.addTextChangedListener(watcher);
+        updatePreview.run();
+
+        // Quick preset chips
+        TextView pLbl = new TextView(this);
+        pLbl.setText("Quick Presets:");
+        pLbl.setTextSize(11f);
+        pLbl.setTextColor(INK_MUTED);
+        pLbl.setPadding(0, dp(6), 0, dp(4));
+        box.addView(pLbl);
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        LinearLayout presetsRow = new LinearLayout(this);
+        presetsRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[][] presets = {
+            {"Cyberpunk", "#130F24", "#35205C", "#FF4FD8"},
+            {"Emerald", "#10241C", "#244D3A", "#64DDA0"},
+            {"Arctic", "#172633", "#29465B", "#8DDCFF"},
+            {"Sunset", "#38201E", "#743C35", "#FFA66E"},
+            {"Ivory", "#E8DDC6", "#F7F1E3", "#654F39"},
+            {"Rose", "#35232D", "#65424F", "#E6A6B9"}
+        };
+        for (String[] pr : presets) {
+            TextView chip = new TextView(this);
+            chip.setText(pr[0]);
+            chip.setTextSize(11f);
+            chip.setTextColor(Color.WHITE);
+            chip.setBackground(roundBg(TypewriterTheme.safeParseHex(pr[2], 0xFF334155),
+                TypewriterTheme.safeParseHex(pr[3], ACCENT), dp(1.5f), 10));
+            chip.setPadding(dp(10), dp(5), dp(10), dp(5));
+            chip.setOnClickListener(v -> {
+                nameIn.setText(pr[0]);
+                bgIn.setText(pr[1]);
+                keyIn.setText(pr[2]);
+                accIn.setText(pr[3]);
+                updatePreview.run();
+            });
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            cLp.setMarginEnd(dp(6));
+            presetsRow.addView(chip, cLp);
+        }
+        hs.addView(presetsRow);
+        box.addView(hs);
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(box);
+        new AlertDialog.Builder(this)
+            .setTitle("Custom Theme Creator")
+            .setView(sc)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save & Apply", (d, w) -> {
+                String bg = normalizeHex(bgIn.getText().toString(), "#141821");
+                String key = normalizeHex(keyIn.getText().toString(), "#2A3242");
+                String acc = normalizeHex(accIn.getText().toString(), "#38BDF8");
+                prefs.setCustomTheme(nameIn.getText().toString(), bg, key, acc);
+                refreshAll();
+                Toast.makeText(this, "Custom theme applied!", Toast.LENGTH_SHORT).show();
+            })
+            .show();
+    }
+
+    private EditText makeDialogInput(String hint, String value) {
+        EditText et = new EditText(this);
+        et.setHint(hint);
+        et.setText(value);
+        et.setSingleLine(true);
+        et.setTextSize(13f);
+        et.setPadding(dp(10), dp(8), dp(10), dp(8));
+        et.setBackground(roundBg(BG_SUBTLE, BORDER_CARD, dp(1), 10));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        et.setLayoutParams(lp);
+        return et;
+    }
+
+    private String normalizeHex(String raw, String fallback) {
+        int c = TypewriterTheme.safeParseHex(raw, Color.parseColor(fallback));
+        return String.format(Locale.US, "#%06X", (0xFFFFFF & c));
+    }
+
+    private void showTextExpansionDialog() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(12), dp(16), dp(6));
+
+        TextView tip = new TextView(this);
+        tip.setText("Type shortcut + Space to expand. Variables: {date}, {time}, {datetime}, {iso}.");
+        tip.setTextSize(11.5f);
+        tip.setTextColor(INK_MUTED);
+        tip.setPadding(0, 0, 0, dp(8));
+        root.addView(tip);
+
+        EditText scIn = makeDialogInput("Shortcut (e.g. @@ or addr)", "");
+        EditText exIn = makeDialogInput("Expanded text (e.g. me@example.com)", "");
+        TextView addBtn = makePillAction("+ Save Shortcut", true);
+        LinearLayout listWrap = new LinearLayout(this);
+        listWrap.setOrientation(LinearLayout.VERTICAL);
+        listWrap.setPadding(0, dp(10), 0, 0);
+
+        Runnable[] rebuild = new Runnable[1];
+        rebuild[0] = () -> {
+            listWrap.removeAllViews();
+            List<Prefs.ExpansionItem> items = prefs.getTextExpansions();
+            for (int i = 0; i < items.size(); i++) {
+                final int idx = i;
+                Prefs.ExpansionItem it = items.get(i);
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setBackground(roundBg(BG_SUBTLE, BORDER_CARD, dp(1), 10));
+                row.setPadding(dp(10), dp(7), dp(6), dp(7));
+                TextView tv = new TextView(this);
+                tv.setText(it.shortcut + "  →  " + it.expansion);
+                tv.setTextSize(12.5f);
+                tv.setTextColor(INK_DARK);
+                tv.setMaxLines(2);
+                tv.setEllipsize(TextUtils.TruncateAt.END);
+                tv.setOnClickListener(v -> {
+                    scIn.setText(it.shortcut);
+                    exIn.setText(it.expansion);
+                });
+                TextView del = new TextView(this);
+                del.setText("✕");
+                del.setTextSize(13f);
+                del.setTextColor(INK_MUTED);
+                del.setPadding(dp(8), dp(4), dp(8), dp(4));
+                del.setOnClickListener(v -> {
+                    List<Prefs.ExpansionItem> cur = prefs.getTextExpansions();
+                    if (idx < cur.size()) cur.remove(idx);
+                    prefs.saveTextExpansions(cur);
+                    rebuild[0].run();
+                });
+                row.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                row.addView(del);
+                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rLp.bottomMargin = dp(6);
+                listWrap.addView(row, rLp);
+            }
+        };
+
+        addBtn.setOnClickListener(v -> {
+            String sc = scIn.getText().toString().trim().replaceAll("\\s+", "");
+            String ex = exIn.getText().toString();
+            if (sc.isEmpty() || ex.trim().isEmpty()) {
+                Toast.makeText(this, "Enter both shortcut and expansion", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            List<Prefs.ExpansionItem> cur = prefs.getTextExpansions();
+            cur.removeIf(item -> item.shortcut.equalsIgnoreCase(sc));
+            cur.add(0, new Prefs.ExpansionItem(sc, ex));
+            prefs.saveTextExpansions(cur);
+            scIn.setText("");
+            exIn.setText("");
+            rebuild[0].run();
+        });
+
+        root.addView(scIn);
+        root.addView(exIn);
+        root.addView(addBtn);
+        root.addView(listWrap);
+        rebuild[0].run();
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(root);
+        new AlertDialog.Builder(this)
+            .setTitle("Text Expansion Shortcuts")
+            .setView(sc)
+            .setPositiveButton("Done", null)
+            .show();
+    }
+
+    private void showPersonalDictDialog() {
+        String lang = prefs.getActiveLang();
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(12), dp(16), dp(6));
+
+        TextView info = new TextView(this);
+        info.setTextSize(11.5f);
+        info.setTextColor(INK_MUTED);
+        info.setPadding(0, 0, 0, dp(8));
+        root.addView(info);
+
+        EditText wordIn = makeDialogInput("Add name, slang, or tech term (2–32 chars)", "");
+        TextView addBtn = makePillAction("+ Add Word (" + lang.toUpperCase(Locale.US) + ")", true);
+        LinearLayout listWrap = new LinearLayout(this);
+        listWrap.setOrientation(LinearLayout.VERTICAL);
+        listWrap.setPadding(0, dp(10), 0, 0);
+
+        Runnable[] rebuild = new Runnable[1];
+        rebuild[0] = () -> {
+            List<String> words = prefs.getUserWords(lang);
+            Collections.sort(words, String::compareToIgnoreCase);
+            info.setText("Active language: " + lang.toUpperCase(Locale.US) + " · " + words.size() + " custom/learned word(s)");
+            listWrap.removeAllViews();
+            if (words.isEmpty()) {
+                TextView empty = new TextView(this);
+                empty.setText("No custom words saved for " + lang.toUpperCase(Locale.US) + " yet.");
+                empty.setTextSize(12f);
+                empty.setTextColor(INK_MUTED);
+                empty.setPadding(0, dp(8), 0, dp(8));
+                listWrap.addView(empty);
+                return;
+            }
+            for (String w : words) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setBackground(roundBg(BG_SUBTLE, BORDER_CARD, dp(1), 10));
+                row.setPadding(dp(10), dp(6), dp(6), dp(6));
+                TextView tv = new TextView(this);
+                tv.setText(w);
+                tv.setTextSize(13f);
+                tv.setTextColor(INK_DARK);
+                TextView del = new TextView(this);
+                del.setText("✕");
+                del.setTextSize(13f);
+                del.setTextColor(INK_MUTED);
+                del.setPadding(dp(8), dp(4), dp(8), dp(4));
+                del.setOnClickListener(v -> {
+                    PredictionEngine.removeUserWord(prefs, lang, w);
+                    rebuild[0].run();
+                });
+                row.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                row.addView(del);
+                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rLp.bottomMargin = dp(5);
+                listWrap.addView(row, rLp);
+            }
+        };
+
+        addBtn.setOnClickListener(v -> {
+            String w = wordIn.getText().toString().trim();
+            if (w.length() < 2 || w.length() > 32) {
+                Toast.makeText(this, "Enter 2 to 32 characters", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (PredictionEngine.isExplicit(w.toLowerCase(Locale.ROOT))) {
+                Toast.makeText(this, "Word is blocked by Explicit filter", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            PredictionEngine.learnWordExplicit(prefs, lang, w);
+            wordIn.setText("");
+            rebuild[0].run();
+        });
+
+        root.addView(wordIn);
+        root.addView(addBtn);
+        root.addView(listWrap);
+        rebuild[0].run();
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(root);
+        new AlertDialog.Builder(this)
+            .setTitle("Personal Dictionary")
+            .setView(sc)
+            .setPositiveButton("Done", null)
+            .show();
+    }
+
+    private void showClipboardManagerDialog() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(16), dp(12), dp(16), dp(6));
+
+        EditText searchIn = makeDialogInput("Search clipboard history…", "");
+        LinearLayout listWrap = new LinearLayout(this);
+        listWrap.setOrientation(LinearLayout.VERTICAL);
+        listWrap.setPadding(0, dp(4), 0, 0);
+
+        Runnable[] rebuild = new Runnable[1];
+        rebuild[0] = () -> {
+            String q = searchIn.getText().toString().trim().toLowerCase(Locale.ROOT);
+            listWrap.removeAllViews();
+            List<Prefs.ClipItem> clips = prefs.getClips();
+            Collections.sort(clips, (a, b) -> a.pinned != b.pinned ? (a.pinned ? -1 : 1) : Long.compare(b.timestamp, a.timestamp));
+            int shown = 0;
+            for (Prefs.ClipItem item : clips) {
+                if (!q.isEmpty() && !item.text.toLowerCase(Locale.ROOT).contains(q)) continue;
+                shown++;
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setBackground(roundBg(BG_SUBTLE, BORDER_CARD, dp(1), 10));
+                row.setPadding(dp(10), dp(7), dp(6), dp(7));
+                LinearLayout col = new LinearLayout(this);
+                col.setOrientation(LinearLayout.VERTICAL);
+                col.setOnClickListener(v -> showEditClipDialog(item, rebuild[0]));
+                TextView catTv = new TextView(this);
+                catTv.setText(Prefs.classifyClip(item.text).toUpperCase(Locale.US) + (item.pinned ? " · PINNED" : ""));
+                catTv.setTextSize(9.5f);
+                catTv.setTypeface(Typeface.DEFAULT_BOLD);
+                catTv.setTextColor(ACCENT_DARK);
+                TextView tv = new TextView(this);
+                tv.setText(item.text);
+                tv.setTextSize(12.5f);
+                tv.setTextColor(INK_DARK);
+                tv.setMaxLines(2);
+                tv.setEllipsize(TextUtils.TruncateAt.END);
+                col.addView(catTv);
+                col.addView(tv);
+
+                TextView pin = new TextView(this);
+                pin.setText(item.pinned ? "📌" : "📍");
+                pin.setTextSize(14f);
+                pin.setAlpha(item.pinned ? 1f : 0.45f);
+                pin.setPadding(dp(6), dp(4), dp(6), dp(4));
+                pin.setOnClickListener(v -> {
+                    List<Prefs.ClipItem> all = prefs.getClips();
+                    for (Prefs.ClipItem c : all) if (c.id.equals(item.id)) c.pinned = !c.pinned;
+                    prefs.saveClips(all);
+                    rebuild[0].run();
+                });
+                TextView del = new TextView(this);
+                del.setText("✕");
+                del.setTextSize(13f);
+                del.setTextColor(INK_MUTED);
+                del.setPadding(dp(6), dp(4), dp(6), dp(4));
+                del.setOnClickListener(v -> {
+                    List<Prefs.ClipItem> keep = new ArrayList<>();
+                    for (Prefs.ClipItem c : prefs.getClips()) if (!c.id.equals(item.id)) keep.add(c);
+                    prefs.saveClips(keep);
+                    rebuild[0].run();
+                });
+                row.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                row.addView(pin);
+                row.addView(del);
+                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rLp.bottomMargin = dp(6);
+                listWrap.addView(row, rLp);
+            }
+            if (shown == 0) {
+                TextView empty = new TextView(this);
+                empty.setText(q.isEmpty() ? "No saved clips." : "No clips matching \"" + q + "\".");
+                empty.setTextSize(12f);
+                empty.setTextColor(INK_MUTED);
+                empty.setPadding(0, dp(10), 0, dp(10));
+                listWrap.addView(empty);
+            }
+        };
+
+        searchIn.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { rebuild[0].run(); }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+
+        root.addView(searchIn);
+        root.addView(listWrap);
+        rebuild[0].run();
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(root);
+        new AlertDialog.Builder(this)
+            .setTitle("Clipboard Manager (Tap to Edit)")
+            .setView(sc)
+            .setPositiveButton("Done", null)
+            .show();
+    }
+
+    private void showEditClipDialog(Prefs.ClipItem item, Runnable onSaved) {
+        EditText et = makeDialogInput("Edit clip text", item.text);
+        et.setSingleLine(false);
+        et.setMinLines(2);
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(dp(16), dp(12), dp(16), dp(4));
+        wrap.addView(et);
+        new AlertDialog.Builder(this)
+            .setTitle("Edit Saved Clip")
+            .setView(wrap)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save", (d, w) -> {
+                String txt = et.getText().toString().trim();
+                if (!txt.isEmpty()) {
+                    prefs.updateClipText(item.id, txt);
+                    onSaved.run();
+                }
+            })
+            .show();
+    }
+
     private void showLicensesDialog() {
-        String msg = "Typewriter Keyboard v2.5.0\n"
+        String msg = "Typewriter Keyboard v2.6.0\n"
             + "Copyright © 2026 Md Shahid\n\n"
             + "• App License (v2.5.0+): GNU GPL v3.0 or later (GPL-3.0-or-later).\n"
             + "• Historical Releases (v1.0.0–v2.4.0): MIT License (permissions remain intact).\n"
+            + "• Release Signing: Persistent RSA-4096 certificate from v2.6.0 onward for conflict-free updates.\n"
             + "• Licensing Policy & Commercial Edition: See LICENSING.md on GitHub.\n\n"
             + "Third-Party Components:\n"
             + "• Wordlists (en, es, fr, de, pt, it, tr, id, ru, ar, hi, bn, ta, te, ur): "
@@ -1486,13 +2059,44 @@ public class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_PICK_MODEL && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            Uri uri = data.getData();
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        if (requestCode == REQ_PICK_MODEL) {
             aiProgressWrap.setVisibility(View.VISIBLE);
             aiProgressBar.setIndeterminate(true);
             aiProgressTv.setText("Preparing copy…");
             aiEngine.importModelFromUri(uri, makeModelTransferCallback(false, "model"));
             renderAiTab();
+        } else if (requestCode == REQ_EXPORT_BACKUP) {
+            try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                if (os == null) throw new IllegalStateException("Unable to open output stream");
+                String json = prefs.exportBackupJson();
+                os.write(json.getBytes(StandardCharsets.UTF_8));
+                os.flush();
+                Toast.makeText(this, "Backup saved!", Toast.LENGTH_LONG).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "Export failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        } else if (requestCode == REQ_IMPORT_BACKUP) {
+            try (InputStream is = getContentResolver().openInputStream(uri)) {
+                if (is == null) throw new IllegalStateException("Unable to open input stream");
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int n;
+                int total = 0;
+                while ((n = is.read(buf)) != -1) {
+                    total += n;
+                    if (total > 4 * 1024 * 1024) {
+                        throw new IllegalArgumentException("Backup file exceeds 4 MB limit.");
+                    }
+                    bos.write(buf, 0, n);
+                }
+                String summary = prefs.importBackupJson(bos.toString("UTF-8"));
+                refreshAll();
+                Toast.makeText(this, "Restored: " + summary, Toast.LENGTH_LONG).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "Restore failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
         }
     }
 
@@ -2061,9 +2665,20 @@ public class MainActivity extends Activity {
             prefs.getOneHandedMode(),
             id -> { prefs.setOneHandedMode(id); refreshAll(); }, 11.5f);
 
+        renderChoiceRow(clipExpiryRow,
+            new String[]{"0", "1", "7", "30"},
+            new String[]{"Off", "24h", "7d", "30d"},
+            String.valueOf(prefs.getClipExpiryDays()),
+            id -> {
+                try { prefs.setClipExpiryDays(Integer.parseInt(id)); } catch (Exception ignored) {}
+                renderTypingControls();
+            }, 11.5f);
+
         addSwitchList(typingTogglesWrap,
             new String[]{
                 "Auto-Correct & Contractions",
+                "Text Expansion on Space",
+                "Skip OTP Codes in Clipboard",
                 "Smart Tap Border Correction",
                 "Block Explicit Words",
                 "Long-Press Symbol Hints",
@@ -2080,6 +2695,8 @@ public class MainActivity extends Activity {
             },
             new boolean[]{
                 prefs.isAutoCorrectEnabled(),
+                prefs.isTextExpandEnabled(),
+                prefs.isClipSkipOtp(),
                 prefs.isSmartTapEnabled(),
                 prefs.isBlockExplicitEnabled(),
                 prefs.isKeyHintsEnabled(),
@@ -2096,6 +2713,8 @@ public class MainActivity extends Activity {
             },
             new Runnable[]{
                 () -> prefs.setAutoCorrectEnabled(!prefs.isAutoCorrectEnabled()),
+                () -> prefs.setTextExpandEnabled(!prefs.isTextExpandEnabled()),
+                () -> prefs.setClipSkipOtp(!prefs.isClipSkipOtp()),
                 () -> prefs.setSmartTapEnabled(!prefs.isSmartTapEnabled()),
                 () -> {
                     boolean next = !prefs.isBlockExplicitEnabled();

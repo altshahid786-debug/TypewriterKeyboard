@@ -301,7 +301,17 @@ public class KeyboardDrawers {
         private final Prefs prefs;
         private final StringCallback onInsert;
         private final TextView backBtn, titleTv, saveBtn, clearBtn;
-        private final LinearLayout listWrap;
+        private final LinearLayout filterBar, listWrap;
+        private String activeCat = "all";
+        private static final String[][] CATS = {
+            {"all", "All"},
+            {"pinned", "Pinned"},
+            {"link", "Links"},
+            {"email", "Email"},
+            {"phone", "Phone"},
+            {"code", "Code"},
+            {"note", "Notes"}
+        };
 
         public ClipboardDrawerView(Context ctx, Prefs prefs, StringCallback onInsert, Runnable onSaveCurrent, Runnable onClose) {
             super(ctx);
@@ -313,7 +323,7 @@ public class KeyboardDrawers {
             LinearLayout header = new LinearLayout(ctx);
             header.setOrientation(HORIZONTAL);
             header.setGravity(Gravity.CENTER_VERTICAL);
-            header.setPadding(dp(ctx, 10), dp(ctx, 8), dp(ctx, 10), dp(ctx, 8));
+            header.setPadding(dp(ctx, 10), dp(ctx, 7), dp(ctx, 10), dp(ctx, 6));
 
             backBtn = new TextView(ctx);
             backBtn.setText("← Keys"); backBtn.setTextSize(12.5f); backBtn.setTypeface(Typeface.DEFAULT_BOLD);
@@ -347,13 +357,31 @@ public class KeyboardDrawers {
             header.addView(clearBtn);
             addView(header);
 
+            HorizontalScrollView catScroll = new HorizontalScrollView(ctx);
+            catScroll.setHorizontalScrollBarEnabled(false);
+            filterBar = new LinearLayout(ctx);
+            filterBar.setOrientation(HORIZONTAL);
+            filterBar.setPadding(dp(ctx, 10), dp(ctx, 2), dp(ctx, 10), dp(ctx, 6));
+            catScroll.addView(filterBar);
+            addView(catScroll);
+
             ScrollView scroll = new ScrollView(ctx);
             listWrap = new LinearLayout(ctx);
             listWrap.setOrientation(VERTICAL);
-            listWrap.setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 10));
+            listWrap.setPadding(dp(ctx, 10), dp(ctx, 2), dp(ctx, 10), dp(ctx, 10));
             scroll.addView(listWrap);
             addView(scroll, new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
             refresh();
+        }
+
+        private static String catBadge(String cat) {
+            switch (cat) {
+                case "link": return "LINK";
+                case "email": return "MAIL";
+                case "phone": return "TEL";
+                case "code": return "CODE";
+                default: return null;
+            }
         }
 
         public void refresh() {
@@ -369,14 +397,43 @@ public class KeyboardDrawers {
             clearBtn.setTextColor(t.muted);
             clearBtn.setBackground(roundBg(t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 8)));
 
+            // Category filter pills
+            filterBar.removeAllViews();
+            for (String[] c : CATS) {
+                boolean active = c[0].equals(activeCat);
+                TextView pill = new TextView(ctx);
+                pill.setText(c[1]);
+                pill.setTextSize(11f);
+                pill.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                pill.setTextColor(active ? t.accentInk : t.muted);
+                pill.setBackground(roundBg(active ? t.accentSoft : t.drawerCard, active ? t.accent : t.drawerBorder, dp(ctx, 1), dpf(ctx, 14)));
+                pill.setPadding(dp(ctx, 10), dp(ctx, 4), dp(ctx, 10), dp(ctx, 4));
+                pill.setOnClickListener(v -> {
+                    activeCat = c[0];
+                    refresh();
+                });
+                LayoutParams pLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+                pLp.setMarginEnd(dp(ctx, 6));
+                filterBar.addView(pill, pLp);
+            }
+
             listWrap.removeAllViews();
-            List<Prefs.ClipItem> clips = prefs.getClips();
-            Collections.sort(clips, (a, b) -> a.pinned != b.pinned ? (a.pinned ? -1 : 1) : Long.compare(b.timestamp, a.timestamp));
+            List<Prefs.ClipItem> allClips = prefs.getClips();
+            Collections.sort(allClips, (a, b) -> a.pinned != b.pinned ? (a.pinned ? -1 : 1) : Long.compare(b.timestamp, a.timestamp));
+            List<Prefs.ClipItem> clips = new ArrayList<>();
+            for (Prefs.ClipItem item : allClips) {
+                if ("all".equals(activeCat)) clips.add(item);
+                else if ("pinned".equals(activeCat)) { if (item.pinned) clips.add(item); }
+                else if (activeCat.equals(Prefs.classifyClip(item.text))) clips.add(item);
+            }
+
             if (clips.isEmpty()) {
                 TextView empty = new TextView(ctx);
-                empty.setText("Copy text in any app to save it here automatically.");
-                empty.setTextSize(12.5f); empty.setGravity(Gravity.CENTER); empty.setTextColor(t.muted);
-                empty.setPadding(dp(ctx, 16), dp(ctx, 36), dp(ctx, 16), dp(ctx, 36));
+                empty.setText("all".equals(activeCat)
+                    ? "Copy text in any app to save it here (OTP & sensitive clips skipped)."
+                    : "No clips in this category yet.");
+                empty.setTextSize(12f); empty.setGravity(Gravity.CENTER); empty.setTextColor(t.muted);
+                empty.setPadding(dp(ctx, 16), dp(ctx, 30), dp(ctx, 16), dp(ctx, 30));
                 listWrap.addView(empty);
                 return;
             }
@@ -385,11 +442,30 @@ public class KeyboardDrawers {
                 row.setOrientation(HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setBackground(roundBg(t.drawerCard, t.drawerBorder, dp(ctx, 1), dpf(ctx, 11)));
-                row.setPadding(dp(ctx, 10), dp(ctx, 8), dp(ctx, 6), dp(ctx, 8));
+                row.setPadding(dp(ctx, 10), dp(ctx, 7), dp(ctx, 6), dp(ctx, 7));
+
+                LinearLayout col = new LinearLayout(ctx);
+                col.setOrientation(VERTICAL);
+                col.setOnClickListener(v -> onInsert.accept(item.text));
+
+                String badge = catBadge(Prefs.classifyClip(item.text));
+                if (badge != null) {
+                    TextView bTv = new TextView(ctx);
+                    bTv.setText(badge);
+                    bTv.setTextSize(9.5f);
+                    bTv.setTypeface(Typeface.DEFAULT_BOLD);
+                    bTv.setTextColor(t.accentInk);
+                    bTv.setBackground(roundBg(t.accentSoft, 0, 0, dpf(ctx, 6)));
+                    bTv.setPadding(dp(ctx, 5), dp(ctx, 1), dp(ctx, 5), dp(ctx, 1));
+                    LayoutParams bLp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
+                    bLp.bottomMargin = dp(ctx, 2);
+                    col.addView(bTv, bLp);
+                }
 
                 TextView txt = new TextView(ctx);
                 txt.setText(item.text); txt.setTextSize(12.5f); txt.setMaxLines(2); txt.setTextColor(t.text);
-                txt.setOnClickListener(v -> onInsert.accept(item.text));
+                txt.setEllipsize(TextUtils.TruncateAt.END);
+                col.addView(txt);
 
                 TextView pin = new TextView(ctx);
                 pin.setText(item.pinned ? "📌" : "📍"); pin.setTextSize(14f); pin.setAlpha(item.pinned ? 1f : 0.45f);
@@ -411,7 +487,7 @@ public class KeyboardDrawers {
                     refresh();
                 });
 
-                row.addView(txt, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+                row.addView(col, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
                 row.addView(pin);
                 row.addView(del);
                 LayoutParams rLp = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);

@@ -512,7 +512,89 @@ public class TypewriterTheme {
         return FEATURED_IDS.contains(t.id);
     }
 
+    private static volatile TypewriterTheme CUSTOM = buildCustom("My Custom", "#141821", "#2A3242", "#38BDF8");
+
+    public static void syncCustom(Prefs prefs) {
+        if (prefs == null) return;
+        CUSTOM = buildCustom(
+            prefs.getCustomThemeName(),
+            prefs.getCustomThemeBg(),
+            prefs.getCustomThemeKey(),
+            prefs.getCustomThemeAccent()
+        );
+    }
+
+    public static TypewriterTheme getCustom() { return CUSTOM; }
+
+    public static int safeParseHex(String hex, int fallback) {
+        if (hex == null) return fallback;
+        String clean = hex.trim();
+        if (!clean.startsWith("#")) clean = "#" + clean;
+        try {
+            if (clean.length() == 7 || clean.length() == 9) return Color.parseColor(clean);
+        } catch (Exception ignored) {}
+        return fallback;
+    }
+
+    private static int mix(int a, int b, float t) {
+        float inv = 1f - t;
+        int r = Math.round(Color.red(a) * inv + Color.red(b) * t);
+        int g = Math.round(Color.green(a) * inv + Color.green(b) * t);
+        int bl = Math.round(Color.blue(a) * inv + Color.blue(b) * t);
+        return Color.rgb(Math.max(0, Math.min(255, r)), Math.max(0, Math.min(255, g)), Math.max(0, Math.min(255, bl)));
+    }
+
+    private static int withAlpha(int col, int alpha) {
+        return Color.argb(Math.max(0, Math.min(255, alpha)), Color.red(col), Color.green(col), Color.blue(col));
+    }
+
+    private static double lum(int col) {
+        double r = Color.red(col) / 255.0;
+        double g = Color.green(col) / 255.0;
+        double b = Color.blue(col) / 255.0;
+        r = r <= 0.03928 ? r / 12.92 : Math.pow((r + 0.055) / 1.055, 2.4);
+        g = g <= 0.03928 ? g / 12.92 : Math.pow((g + 0.055) / 1.055, 2.4);
+        b = b <= 0.03928 ? b / 12.92 : Math.pow((b + 0.055) / 1.055, 2.4);
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    }
+
+    public static TypewriterTheme buildCustom(String name, String bgHex, String keyHex, String accentHex) {
+        int bg = safeParseHex(bgHex, 0xFF141821);
+        int key = safeParseHex(keyHex, 0xFF2A3242);
+        int acc = safeParseHex(accentHex, 0xFF38BDF8);
+        boolean dark = lum(bg) < 0.36;
+        int deckBottom = dark ? mix(bg, Color.BLACK, 0.28f) : mix(bg, Color.BLACK, 0.10f);
+        int toolbarBg = dark ? mix(bg, Color.BLACK, 0.14f) : mix(bg, Color.WHITE, 0.35f);
+        int text = dark ? 0xFFF4F6FA : 0xFF1A1E24;
+        int muted = dark ? mix(bg, Color.WHITE, 0.62f) : mix(bg, Color.BLACK, 0.56f);
+        int capCenter = key;
+        int capEdge = dark ? mix(key, Color.BLACK, 0.22f) : mix(key, Color.BLACK, 0.09f);
+        int keyInk = lum(key) < 0.38 ? 0xFFF5F7FA : 0xFF181C22;
+        int rimLight = mix(acc, Color.WHITE, dark ? 0.55f : 0.70f);
+        int rimMid = mix(acc, key, 0.45f);
+        int rimDark = dark ? mix(key, Color.BLACK, 0.48f) : mix(key, Color.BLACK, 0.30f);
+        int bsTop = mix(acc, Color.WHITE, 0.22f);
+        int bsBottom = mix(acc, Color.BLACK, 0.28f);
+        int bsInk = lum(acc) < 0.42 ? 0xFFF8FAFC : 0xFF14181F;
+        int drawerBg = dark ? mix(bg, Color.BLACK, 0.20f) : mix(bg, Color.WHITE, 0.18f);
+        int drawerCard = dark ? mix(key, bg, 0.45f) : Color.WHITE;
+        int border = withAlpha(acc, dark ? 0x42 : 0x33);
+        int accentSoft = withAlpha(acc, dark ? 0x38 : 0x26);
+        int accentInk = dark ? mix(acc, Color.WHITE, 0.30f) : mix(acc, Color.BLACK, 0.28f);
+        String label = (name == null || name.trim().isEmpty()) ? "My Custom" : name.trim();
+        return new TypewriterTheme("custom", label, "Custom", "User theme",
+            bg, deckBottom, toolbarBg, border, text, muted,
+            rimLight, rimMid, rimDark, capCenter, capEdge, withAlpha(acc, 0x46), keyInk,
+            bsTop, acc, bsBottom, bsInk,
+            mix(acc, Color.WHITE, 0.45f), mix(key, Color.GRAY, 0.45f), mix(bg, Color.BLACK, 0.40f),
+            dark ? 0x94000000 : 0x3D1A1E24, dark ? mix(bg, Color.BLACK, 0.50f) : mix(bg, Color.BLACK, 0.72f),
+            mix(acc, key, 0.50f), mix(acc, Color.WHITE, 0.55f), mix(bg, Color.BLACK, 0.25f),
+            drawerBg, drawerCard, border, acc, accentSoft, accentInk,
+            withAlpha(text, 0x6B), dark ? mix(key, Color.WHITE, 0.06f) : Color.WHITE, dark);
+    }
+
     public static TypewriterTheme byId(String id) {
+        if ("custom".equals(id)) return CUSTOM;
         for (TypewriterTheme t : ALL) if (t.id.equals(id)) return t;
         return ALL.get(0);
     }
